@@ -1165,7 +1165,9 @@ final class GPodderSync {
         let turn = Self.accountTurn
         defer { Self.forgetLateCookies(of: config, begunIn: turn) }
         do {
-            try await GPodderClient(config: config).uploadStand(action, heardAtMs: entryTs)
+            try await GPodderClient(config: config).uploadStand(action, heardAtMs: entryTs) {
+                round.holds && realtimeThrottle.isNewest(rssItemId, atMs: attemptedAtMs)
+            }
             if ItemNamespace.isABSPodcast(itemId), round.holds { Self.noteSentServerStands([itemId: entryTs]) }
         } catch {
             // Not silent: the position is not lost (the batch push carries

@@ -122,11 +122,19 @@ extension GPodderClient {
 
     /// Sends one stand unless the server holds one as new. Asked from just
     /// before its moment, so the answer names only the few heard since.
-    func uploadNextcloudStand(_ action: [String: Any], heardAtMs: Double) async throws {
+    /// `stillCounts` is asked after that answer: a stand overtaken meanwhile
+    /// could be written behind the newer one, and the last written stays.
+    func uploadNextcloudStand(_ action: [String: Any], heardAtMs: Double, stillCounts: () -> Bool) async throws {
         let episode = PodcastSubscriptions.normalizeEnclosure(action["episode"] as? String ?? "")
         let since = max(0, (WholeNumber.of((heardAtMs / 1000).rounded(.down)) ?? 0) - 1)
-        let held = Self.moments(of: try await nextcloudActions(since: since))[episode]
-        guard GPodderPushRules.goesOver(heardAtMs, held: held) else {
+        let there = try await nextcloudActions(since: since)
+            .filter { $0.episode.map(PodcastSubscriptions.normalizeEnclosure) == episode }
+        guard stillCounts() else {
+            Logger.gpodder.notice("GPODDER stand not sent: a later one is on its way, or the account was left")
+            return
+        }
+        guard GPodderPushRules.goesOverNow(heardAtMs, at: action["position"] as? Int, held: Self.moments(of: there)[episode],
+                                           heldPlace: there.last?.position) else {
             Logger.gpodder.notice("GPODDER stand not sent: the server holds one as new")
             return
         }

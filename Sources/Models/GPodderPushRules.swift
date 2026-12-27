@@ -51,6 +51,11 @@ nonisolated enum GPodderPushRules {
             guard marks[id] == Mark(position: position, atMs: nowMs) else { return }
             marks[id] = nil
         }
+
+        /// Whether no later push of the episode began since the one at `atMs`.
+        func isNewest(_ id: String, atMs: Double) -> Bool {
+            marks[id].map { $0.atMs <= atMs } ?? true
+        }
     }
 
     /// Whether a stored entry belongs in the batch after the cursor. The
@@ -79,6 +84,15 @@ nonisolated enum GPodderPushRules {
     static func goesOver(_ heardMs: Double, held: Double?) -> Bool {
         guard let held else { return true }
         return (heardMs / 1000).rounded(.down) > (held / 1000).rounded(.down)
+    }
+
+    /// The same for a place heard just now, `place`: within the second of the
+    /// one held (`held`, ms, at `heldPlace`) another place goes too, since two
+    /// quick jumps fall into one second and the later one counts. Not for a
+    /// round, where two devices would take turns over one second.
+    static func goesOverNow(_ heardMs: Double, at place: Int?, held: Double?, heldPlace: Int?) -> Bool {
+        if let held, (heardMs / 1000).rounded(.down) == (held / 1000).rounded(.down) { return place != heldPlace }
+        return goesOver(heardMs, held: held)
     }
 
     /// Where the cursor goes after a batch went out: to the moment the

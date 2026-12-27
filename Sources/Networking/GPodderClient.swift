@@ -263,9 +263,12 @@ final class GPodderClient {
     }
 
     /// Upload one stand, heard at `heardAtMs`. A Nextcloud keeps what was
-    /// written last, so it is asked first whether it holds a newer one.
-    func uploadStand(_ action: [String: Any], heardAtMs: Double) async throws {
-        try await spoken { _ = try await uploadToAPI([action]) } nextcloud: { try await uploadNextcloudStand(action, heardAtMs: heardAtMs) }
+    /// written last, so it is asked first whether it holds a newer one, and
+    /// `stillCounts` whether this one still goes.
+    func uploadStand(_ action: [String: Any], heardAtMs: Double, stillCounts: () -> Bool = { true }) async throws {
+        try await spoken { _ = try await uploadToAPI([action]) } nextcloud: {
+            try await uploadNextcloudStand(action, heardAtMs: heardAtMs, stillCounts: stillCounts)
+        }
     }
 
     private func uploadToAPI(_ actions: [[String: Any]]) async throws -> Int {
