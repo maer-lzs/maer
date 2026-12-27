@@ -167,7 +167,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         // Another user at the same address: the stands the user before
         // queued there stay theirs and are not written into the new account.
         let former = AppStorageKeys.jellyfinServerURLValue
-        CleartextConsent.forgetLeft(former, for: newURL)
+        ServerLeaving.forgetConsent(former, for: newURL)
         let userOnly = !ServerAddressSwitch.isSwitch(from: former, to: newURL)
         // Held at once, before the new account's access is stored: no
         // stand of the user before goes out with it, also after an end of

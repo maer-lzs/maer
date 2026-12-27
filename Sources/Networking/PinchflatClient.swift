@@ -54,7 +54,7 @@ enum PinchflatClient {
         guard let host = url.host else { return true }
         let (address, inAddress) = split(url)
         let typed = (user ?? "").isEmpty ? inAddress : (user: user ?? "", password: password ?? "")
-        if let former = serverURL?.absoluteString { CleartextConsent.forgetLeft(former, for: address.absoluteString) }
+        if let former = serverURL?.absoluteString { ServerLeaving.forgetConsent(former, for: address.absoluteString) }
         AppStorageKeys.set(address.absoluteString, for: serverDefaultsKey)
         var kept = true
         if let routeToken, !routeToken.isEmpty {

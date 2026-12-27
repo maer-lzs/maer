@@ -44,4 +44,13 @@ enum ServerLeaving {
         guard PodcastSubscriptions.holdsLogin(atOriginOf: address) else { return CleartextConsent.forget(address) }
         CleartextConsent.forgetAllButOrigin(address)
     }
+
+    /// A source that leaves its server for another one forgets the consent
+    /// to the address it left, by the same rule. The same address under
+    /// another user keeps it: the question before that sign-in has just
+    /// given it.
+    static func forgetConsent(_ former: String, for new: String) {
+        guard CleartextConsent.key(of: former) != CleartextConsent.key(of: new) else { return }
+        forgetConsent(former)
+    }
 }

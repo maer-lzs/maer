@@ -17,7 +17,7 @@ enum NamedMove {
         guard let account = AccountStamp.now(service),
               AddressMoves.isNamed(new, user: user, for: account.server, of: account.user ?? "") else { return false }
         AddressMoves(defaults: AppStorageKeys.store).noteNamed(account, to: new, id: id)
-        CleartextConsent.forgetLeft(account.server, for: new)
+        ServerLeaving.forgetConsent(account.server, for: new)
         if service == .subsonic { SubsonicKeyMove.follow(from: account.server, to: new) }
         Logger.music.notice("MUSICMOVE the server goes on at the address it named: its titles stay")
         return true

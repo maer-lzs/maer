@@ -786,7 +786,8 @@ refresh. Now closing a finished book you did not move changes nothing.
 **A private podcast keeps its permission when you sign out of a server.** When
 both live at the same address without encryption, signing out of the server
 also took the permission from the podcast, and it waited until you were asked
-again. Now it keeps it as long as its login is stored.
+again. Now it keeps it as long as its login is stored, also when you enter
+another address for the server.
 
 **Addresses never show a value.** Where Mär shows the address of a podcast or
 a station, you see the server, the path and the names of what follows, with

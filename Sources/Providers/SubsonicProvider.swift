@@ -143,7 +143,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             places.takeLastTitles(from: leaving, playing: nil, owns: ItemNamespace.isSubsonic)
             places.take(from: leaving, playing: nil, owns: ItemNamespace.isSubsonic)
         }
-        CleartextConsent.forgetLeft(former, for: newURL)
+        ServerLeaving.forgetConsent(former, for: newURL)
         // The libraries and what each feeds belong to the account: their ids
         // name nothing, or another folder, on the next one.
         AppStorageKeys.subsonicKnownLibraries = []

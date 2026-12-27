@@ -607,7 +607,7 @@ final class GPodderSync {
             Logger.gpodder.notice("GPODDER address drops encryption: the stored password is forgotten")
             return after.field
         }
-        CleartextConsent.forgetLeft(AppStorageKeys.gpodderServerURLValue, for: newURL)
+        ServerLeaving.forgetConsent(AppStorageKeys.gpodderServerURLValue, for: newURL)
         leaveAccount(at: AppStorageKeys.gpodderServerURLValue)
         for key in [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
                     AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderLeftOnServer,

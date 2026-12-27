@@ -142,8 +142,10 @@ nonisolated enum PodcastIdentity {
         guard let mark = address.firstIndex(of: "?") else { return String(address) }
         let pairs = address[address.index(after: mark)...].split(separator: "&").map { pair -> String in
             let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            guard parts.count == 2, isParameterName(parts[0]) else { return "…" }
-            return parts[1].isEmpty ? String(pair) : "\(parts[0])=••••"
+            // A pair with nothing but `=` behind its first part may be a
+            // Base64 value with the signs it ends with.
+            guard parts.count == 2, isParameterName(parts[0]), parts[1].contains(where: { $0 != "=" }) else { return "…" }
+            return "\(parts[0])=••••"
         }
         return address[..<mark] + (pairs.isEmpty ? "" : "?" + pairs.joined(separator: "&"))
     }
