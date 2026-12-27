@@ -20,7 +20,7 @@ struct ShelvesFailedLine: View {
 
     /// Beside shelves that arrived the genres did load, only not all.
     nonisolated static func sentence(someArrived: Bool) -> LocalizedStringKey {
-        "Genres could not be loaded."
+        someArrived ? "Could not load more." : "Genres could not be loaded."
     }
 
     var body: some View {

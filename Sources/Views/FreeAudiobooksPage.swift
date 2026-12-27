@@ -6,9 +6,9 @@
 import SwiftUI
 import OSLog
 
-/// The ONE merged catalog page. "Freie Hörbücher & Hörspiele". Radio-play
-/// feeds and public-domain catalogs share the surface; the German split
-/// Hörspiel/Hörbuch is not one the directories know, so the SOURCE is the
+/// The ONE merged catalog page, free audiobooks and radio plays. Radio-play
+/// feeds and public-domain catalogs share the surface; the split into
+/// radio plays and audiobooks is not one the directories know, so the SOURCE is the
 /// ordering axis (one row per source). The ACTION
 /// carries the remaining distinction: feed rows subscribe, catalog tiles play.
 nonisolated enum FreeAudiobooksRoute: Hashable {
@@ -17,19 +17,18 @@ nonisolated enum FreeAudiobooksRoute: Hashable {
     /// own page, so the overview stays an overview. Kept as an alias route:
     /// it now lands on the parameterised source page.
     case allPopular
-    /// One source's full page (fundgrube + the axis that carries).
+    /// One source's full page: its finds and the axis that carries.
     case source(CatalogSource)
-    /// The endless "Popular" browsing of ONE source. It left the
-    /// overview when the user decided that page is rows only. The scrolling
-    /// did not disappear, it moved to where scrolling is the form.
+    /// The endless "Popular" browsing of ONE source: the
+    /// overview is rows only, the scrolling lives on this page.
     case popular(CatalogSource)
-    /// H erweitert: one shelf of a genre-carrying source. The
+    /// One shelf of a genre-carrying source. The
     /// full grid behind a genre row (shelf = FILTER over the source's stock,
     /// no second client).
     case shelf(CatalogSource, String)
     /// The SHOW PAGE of an archive.org series bundle. The class is
-    /// read from the item's own collections (`ArchiveItemForm`). Tap stays
-    /// NACHSCHLAGEN; the page replaces the detail sheet for this class only.
+    /// read from the item's own collections (`ArchiveItemForm`). A tap only
+    /// looks it up; the page replaces the detail sheet for this class only.
     case series(itemId: String)
     /// The OERR sub-page. One tile row per COUNTRY (empty countries
     /// do not appear).
@@ -68,23 +67,30 @@ nonisolated struct ChartsRow {
 
     private(set) var shows: [PodcastSearchResult] = []
     private var failed = false
-    private var loading = false
+    private var chip: String?
+    private var runs = PageRuns()
 
     var step: Step {
         if !shows.isEmpty { return .ready }
-        if loading { return .loading }
+        if runs.isRunning { return .loading }
         return failed ? .failed : .empty
     }
 
-    /// Starts a load for a chip and names it.
+    /// Starts a load for a chip and names it. The shows of another chip go
+    /// at once, those of the same one stay until the answer.
     mutating func begin(chip: String) -> Int {
-        loading = true
+        if self.chip != chip { shows = [] }
+        self.chip = chip
         failed = false
-        return 0
+        let run = runs.reset()
+        _ = runs.begin()
+        return run
     }
 
+    /// The answer of a load; one that a later load overtook changes nothing.
     mutating func take(_ answer: FetchAnswer<[PodcastSearchResult]>, run: Int) {
-        loading = false
+        guard runs.isCurrent(run) else { return }
+        runs.end(run)
         switch answer {
         case .value(let pool):
             shows = pool
@@ -97,7 +103,11 @@ nonisolated struct ChartsRow {
     }
 
     /// Nothing is asked: Apple is off or the row is hidden.
-    mutating func clear() { self = ChartsRow() }
+    mutating func clear() {
+        runs.reset()
+        shows = []
+        failed = false
+    }
 }
 
 struct FreeAudiobooksPage: View {
@@ -108,8 +118,6 @@ struct FreeAudiobooksPage: View {
     var embedded = false
     /// Re-render when the live OERR entries land (calm-gated).
     @ObservedObject private var oerrStore = OERRLiveStore.shared
-    @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
-    @Environment(\.catalogFacts) private var catalogFacts
     /// The load layer lives in the store. One pass, all catalog
     /// sources, one visible failure per source. The page renders dumb.
     @ObservedObject var store = FreeCatalogStore.shared
@@ -180,8 +188,11 @@ struct FreeAudiobooksPage: View {
         }
     }
 
+    /// The network is back: what is missing is asked again.
     func connectionReturned() async {
-        await store.ensureSourcesLoaded()
+        async let sources: Void = store.ensureSourcesLoaded()
+        if charts.step == .failed { await loadCharts() }
+        await sources
     }
 
     private var sectionStack: some View {
@@ -241,8 +252,8 @@ struct FreeAudiobooksPage: View {
 
     /// Feed sources are TILE rows too. The list form belongs to
     /// search, the surface speaks ONE tile language. The action distinction
-    /// lives in the tap convention now (tile tap = show preview =
-    /// NACHSCHLAGEN; subscribing happens there). Hang risk assessed:
+    /// lives in the tap convention now (tile tap = show preview;
+    /// subscribing happens there). Hang risk assessed:
     /// this page is pushed, not a kept-alive tab root.
     @ViewBuilder
     private func feedSection(_ source: CatalogSource) -> some View {
@@ -368,11 +379,10 @@ struct FreeAudiobooksPage: View {
     @ViewBuilder
     private var chartsSection: some View {
         SwitchableTileRow(
-            state: charts.step == .loading ? .loading
-                : (charts.step == .failed ? .failed : (charts.step == .empty ? .empty : .ready)),
+            // A failure stands in the content, which can ask again.
+            state: charts.step == .loading ? .loading : (charts.step == .empty ? .empty : .ready),
             senderLine: "Apple Podcasts",
-            emptyText: "Nothing in this genre right now.",
-            failedText: "The charts could not be loaded. Check your connection."
+            emptyText: "Nothing in this genre right now."
         ) {
             // Same three levels as the 78s
             // row. The head means the AREA (charts overview, chevron
@@ -394,16 +404,23 @@ struct FreeAudiobooksPage: View {
 
     @ViewBuilder
     var chartsContent: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 12) {
-                ForEach(RowPreview.cut(charts.shows), id: \.feedURL) { result in
-                    RecommendationTile(result: result)
-                        .cardRowSlot()
-                }
+        if charts.step == .failed {
+            LoadFailedView(form: .row, sentence: "The charts could not be loaded. Check your connection.") {
+                Task { await loadCharts() }
             }
             .padding(.horizontal)
+        } else {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(RowPreview.cut(charts.shows), id: \.feedURL) { result in
+                        RecommendationTile(result: result)
+                            .cardRowSlot()
+                    }
+                }
+                .padding(.horizontal)
+            }
+            .rowReachesUnderSideColumn()
         }
-        .rowReachesUnderSideColumn()
     }
 
     private var activeChipTitle: String {

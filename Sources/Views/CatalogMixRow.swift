@@ -70,10 +70,17 @@ extension CatalogMix {
         static let session = Round()
 
         private var recorded = false
+        private var before: Set<String>?
 
-        /// What the round before this one showed.
+        /// What the round before this one showed, read once: the record
+        /// holds this round's own tiles as soon as they are written down,
+        /// and read again they would sort behind everything at the next
+        /// drawing.
         func previous() -> Set<String> {
-            Set(AppStorageKeys.stringArray(AppStorageKeys.catalogMixLastShown) ?? [])
+            if let before { return before }
+            let read = Set(AppStorageKeys.stringArray(AppStorageKeys.catalogMixLastShown) ?? [])
+            before = read
+            return read
         }
 
         func record(_ tiles: [Tile]) {

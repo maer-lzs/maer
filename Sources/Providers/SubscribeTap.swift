@@ -76,6 +76,7 @@ struct LocalFeedMark: Equatable {
             mark.refusal = String(localized: "Audiobookshelf could not be read, so shows that may be subscribed there were not added here. Try again when the server is reachable.")
         case .notSubscribed:
             mark.subscribed = false
+            mark.refusal = String(localized: "The feed could not be loaded.")
         case .keptApart(let title):
             mark.subscribed = false
             mark.refusal = PodcastSubscriptions.keptApartSentence(title)

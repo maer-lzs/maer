@@ -791,9 +791,6 @@ nonisolated enum AppStorageKeys {
     ///
     /// The names stay so the forty-odd read sites keep reading; what they
     /// mean is now honest.
-    nonisolated static var archiveServiceActive: Bool {
-        ExternalSources.isAllowed(ExternalSources.internetArchive)
-    }
     nonisolated static var librivoxActive: Bool {
         ExternalSources.isAllowed(ExternalSources.librivox)
     }

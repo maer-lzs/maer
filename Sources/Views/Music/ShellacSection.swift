@@ -49,10 +49,10 @@ struct ShellacSection: View {
 
     var body: some View {
         SwitchableTileRow(
+            // A failure stands in the content, which can ask again.
             state: isLoading && titles.isEmpty ? .loading
-                : (titles.isEmpty ? (failed ? .failed : .empty) : .ready),
-            emptyText: "Nothing in this shelf right now.",
-            failedText: "This shelf could not be loaded. Check your connection."
+                : (titles.isEmpty && !failed ? .empty : .ready),
+            emptyText: "Nothing in this shelf right now."
         ) {
             heading
         } content: {
@@ -69,7 +69,14 @@ struct ShellacSection: View {
 
     @ViewBuilder
     var rowContent: some View {
-        tileRow
+        if failed {
+            LoadFailedView(form: .row, sentence: "This shelf could not be loaded. Check your connection.") {
+                Task { await load() }
+            }
+            .padding(.horizontal)
+        } else {
+            tileRow
+        }
     }
 
     private var tileRow: some View {

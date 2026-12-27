@@ -21,9 +21,7 @@ struct CatalogTrackCell: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     /// A placeholder is a TRANSITION, not an end state: the resolution runs
     /// again whenever the placeholder cell appears (`.task` starts with each
-    /// appearance). Before, `try?` swallowed the failure, there was no
-    /// second attempt and no visible state, and the tile carried the
-    /// placeholder name permanently.
+    /// appearance), so a failed one does not leave the placeholder name for good.
     @State private var resolved: LibraryItem?
 
     /// Fetches the name afterwards. A transport error is something other
@@ -46,7 +44,7 @@ struct CatalogTrackCell: View {
             guard let reason = FreeCatalog.logReason(error) else { return }
             if FreeCatalog.isGone(error) {
                 DeadCatalogItems.note(.dead, for: itemId)
-                Logger.library.notice("FREECAT resolve \(LogId.of(itemId), privacy: .public) → weg: \(reason, privacy: .public)")
+                Logger.library.notice("FREECAT resolve \(LogId.of(itemId), privacy: .public) → gone: \(reason, privacy: .public)")
             } else {
                 Logger.library.error("FREECAT resolve \(LogId.of(itemId), privacy: .public) FAILED: \(reason, privacy: .public)")
             }

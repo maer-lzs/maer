@@ -35,7 +35,7 @@ struct MusicAlbumView: View {
     /// state is never an end state: a failure names itself and offers the
     /// honest next step (retry, or for an item the source withdrew, the
     /// EXPLICIT removal from Listen Again; never a silent delete).
-    enum LoadFailure { case transport(reason: String), gone, empty, offline }
+    enum LoadFailure { case transport(reason: String), gone, empty, offline, sourceOff }
     @State private var loadFailure: LoadFailure?
     @State private var starred = false
     /// Whether the server said it; without that `starred` is a guess.
@@ -238,6 +238,8 @@ struct MusicAlbumView: View {
                                    sentence: reason.isEmpty ? Text("The source did not answer.") : Text(verbatim: reason)) {
                         Task { await loadDetail() }
                     }
+                case .sourceOff:
+                    Self.sourceOffPage
                 case .offline:
                     // No network and nothing downloaded: said as such, never
                     // as a transport error (flight mode otherwise reads as a
@@ -558,6 +560,10 @@ struct MusicAlbumView: View {
                 Logger.library.notice("ALBUM detail refresh failed, stored kept reason=\(FailureReason.of(error), privacy: .public) ns=\(ItemNamespace.of(item.id) ?? "-", privacy: .public)")
                 return
             }
+            if error is FreeCatalog.SourceSwitchedOff {
+                loadFailure = .sourceOff
+                return
+            }
             // "Withdrawn" and "unreachable" are two different pages; the
             // loader tells them apart by measuring.
             loadFailure = await ArchiveMetadataLoader.isWithdrawn(itemId: item.id)
@@ -569,9 +575,7 @@ struct MusicAlbumView: View {
     /// button offers it; the page asks when it appears next.
     static var sourceOffPage: some View {
         EmptyStateView("Couldn't load tracks", systemImage: "music.note",
-                       description: Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? "")) {
-            RetryPill {}
-        }
+                       description: Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? ""))
     }
 
     /// Plays the album and jumps to the song at `start` (its chapter offset).

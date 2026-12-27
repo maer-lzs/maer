@@ -603,6 +603,9 @@ struct FreeJamendoPage: View {
     @State var items: [LibraryItem] = []
     @State private var isLoading = false
     @State private var loadFailed = false
+    /// The switch of the source, watched: the settings lie over the open
+    /// page, so it hears both ways of the switch without appearing again.
+    @AppStorage(ExternalSources.jamendo.storageKey, store: AppStorageKeys.store) private var sourceIsOn = true
     /// Server-loaded genre rows (shelf key → row items). Empty shelves
     /// hide themselves after the answer (an empty shelf would say there is
     /// nothing, which is not what the server answered).
@@ -614,7 +617,9 @@ struct FreeJamendoPage: View {
 
     var body: some View {
         ScrollView {
-            if items.isEmpty && isLoading {
+            if items.isEmpty && !sourceIsOn {
+                SourceOffPage(title: Text("Music (Jamendo)"), systemImage: "music.note")
+            } else if items.isEmpty && isLoading {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 200)
             } else if items.isEmpty && loadFailed {
                 // Same rule as the shelves: a failed load is not "no music".
@@ -643,7 +648,10 @@ struct FreeJamendoPage: View {
                             }
                         }
                     }
-                    if shelfRows.values.allSatisfy(\.isEmpty), ShelvesFailedLine.isShown(failed: shelfFailures.count) {
+                    if !sourceIsOn && Self.lacksShelves(rows: shelfRows, failures: shelfFailures) {
+                        TitleProblem.sourceOffLine
+                    }
+                    if ShelvesFailedLine.isShown(failed: shelfFailures.count) {
                         ShelvesFailedLine(someArrived: shelfRows.values.contains { !$0.isEmpty }) { Task { await loadAll() } }
                     }
                     RowHeading.plain("Popular This Week")
@@ -675,7 +683,7 @@ struct FreeJamendoPage: View {
             await CatalogShuffle.playJamendo(coordinator: playerCoordinator)
         }
         .bottomBarClearance()
-        .task {
+        .loads(whileOn: sourceIsOn) { _ in
             if items.isEmpty {
                 await loadAll()
             } else if Self.lacksShelves(rows: shelfRows, failures: shelfFailures) {
@@ -692,11 +700,11 @@ struct FreeJamendoPage: View {
     }
 
     func loadAll() async {
+            guard sourceIsOn else { return }
             isLoading = true
             loadFailed = false
             defer { isLoading = false }
-            let trove = await JamendoLoader.trove(limit: 60, using: clients)
-            switch trove {
+            switch await JamendoLoader.trove(limit: 60, using: clients) {
             case .loaded(let loaded, _): items = loaded
             case .failed: loadFailed = true
             case .cancelled: return
@@ -709,6 +717,7 @@ struct FreeJamendoPage: View {
     /// absent. Each row shows as soon as its shelf answered, while the next
     /// one is still being asked.
     private func loadShelves() async {
+        guard sourceIsOn else { return }
         let shelves = await JamendoLoader.shelves(using: clients) { key, row in shelfRows[key] = row }
         shelfFailures = shelves.failures
     }
@@ -755,6 +764,8 @@ struct JamendoShelfPage: View {
     @State private var reachedEnd = false
     @State private var loadFailed = false
     @State private var offset = 0
+    /// The switch of the source, watched as on `FreeJamendoPage`.
+    @AppStorage(ExternalSources.jamendo.storageKey, store: AppStorageKeys.store) private var sourceIsOn = true
     /// The active choice of mood, tempo and instrumental.
     @State var filter = JamendoFilter.none
 
@@ -786,7 +797,9 @@ struct JamendoShelfPage: View {
                         CatalogQueueButtons(itemId: item.id)
                     }
                 }
-                if !reachedEnd && !loadFailed {
+                // The next page only: the first one belongs to `loads`, whose
+                // run ends when the switch of the source goes off.
+                if !items.isEmpty && !reachedEnd && !loadFailed {
                     Color.clear.frame(height: 1)
                         .onAppear { Task { await load() } }
                 }
@@ -797,6 +810,9 @@ struct JamendoShelfPage: View {
             // back in, and a truly empty shelf says that instead.
             if runs.isRunning {
                 ProgressView().frame(maxWidth: .infinity).padding()
+            } else if items.isEmpty && !sourceIsOn {
+                SourceOffPage(title: Text(verbatim: title), systemImage: "music.note")
+                    .padding(.top, 40)
             } else if items.isEmpty && !loadFailed && !runs.isRunning && filter.isActive {
                 // A filter that leads to zero hits SAYS so instead of
                 // showing an empty surface, and it can be taken back from
@@ -815,6 +831,8 @@ struct JamendoShelfPage: View {
             } else if items.isEmpty && reachedEnd {
                 EmptyStateView("Nothing in this shelf right now.", systemImage: "music.note")
                     .padding(.top, 40)
+            } else if !sourceIsOn && !reachedEnd {
+                TitleProblem.sourceOffLine.padding(.horizontal)
             } else if LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty) {
                 // A failed next page took the trigger away; it is said under
                 // the titles, with a way back in.
@@ -827,7 +845,7 @@ struct JamendoShelfPage: View {
         }
         .navigationTitle(Text(verbatim: title))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .loads(whileOn: sourceIsOn) { _ in await load() }
     }
 
     /// Mood and tempo as FILTERS on a shelf's full page, instrumental as a
@@ -915,6 +933,7 @@ struct JamendoShelfPage: View {
 
     func load(retry: Bool = false) async {
         guard !runs.isRunning, !reachedEnd else { return }
+        guard sourceIsOn else { return }
         if retry { loadFailed = false }
         guard !loadFailed, let run = runs.begin() else { return }
         defer { runs.end(run) }

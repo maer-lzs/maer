@@ -42,11 +42,14 @@ struct UnifiedDownloadRing: View {
 struct DownloadRing: View {
     let fraction: Double
     var tint: Color = .secondary
+    /// Half of its control at the standard text size; it grows with the
+    /// text and stops at the control's edge.
+    @ScaledMetric(relativeTo: .body) private var scaledSide: CGFloat = 22
 
     var body: some View {
+        let side = min(scaledSide, CoverBadge.detailControl)
         UnifiedDownloadRing(fraction: fraction, lineWidth: 2.5, tint: tint)
-            // Matches the former ProgressView footprint in the 44pt controls.
-            .frame(width: 22, height: 22)
+            .frame(width: side, height: side)
     }
 }
 

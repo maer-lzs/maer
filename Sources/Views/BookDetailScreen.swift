@@ -597,6 +597,7 @@ struct BookDetailScreen: View {
             detailFailed = BookPageDetail.of(fetched: nil, kept: kept, wasCancelled: error.isCancellation).failed
             if !error.isCancellation {
                 Logger.library.notice("BOOK detail failed item=\(entry.id, privacy: .private(mask: .hash)) reason=\(FailureReason.of(error), privacy: .public)")
+                sourceIsOff = error is FreeCatalog.SourceSwitchedOff
             }
         }
         isLoading = false

@@ -61,6 +61,7 @@ extension SourceFences {
         static let emptied: [String: (count: Int, reason: String)] = [
             "RadioView.swift": (1, "the run that asked checks for its cancellation behind the call and applies nothing"),
             "LocalFilesView.swift": (1, "the person closed the picker: no files and no failure"),
+            "ArchiveMusicPages.swift": (1, "whether the pass over the shelves came to its end; a cancelled one did not"),
             "FetchHoldback.swift": (1, "the question whether the failure holds the next fetch back; a cancelled one does not"),
             "SearchDoor.swift": (1, "the shows of a genre whose directory was switched off while the question waited; it answers as one that was off before"),
             "FreeCatalogProvider.swift": (1, "the songs of a release for a play that was called off; an empty list there means the title alone"),

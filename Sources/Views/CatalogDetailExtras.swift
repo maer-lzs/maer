@@ -104,6 +104,7 @@ struct LibriVoxTakeoverSection: View {
     @Environment(\.catalogFacts) private var catalogFacts
     let item: LibraryItem
     @ObservedObject private var importer = LibriVoxImporter.shared
+    @ScaledMetric(relativeTo: .caption) private var ringSide: CGFloat = 34
     @State private var absLibraries: [ABSLibrary] = []
     /// The server's libraries could not be listed: said, with a retry,
     /// instead of hiding the offer to the server as if there were none.
@@ -156,7 +157,7 @@ struct LibriVoxTakeoverSection: View {
                 // language), the part line stays as the detail text.
                 UnifiedDownloadRing(fraction: LibriVoxImporter.ringFraction(importer.phase) ?? -1,
                                     lineWidth: 3, tint: .accentColor)
-                    .frame(width: 34, height: 34)
+                    .frame(width: ringSide, height: ringSide)
                 Text("Downloading part \(section) of \(of)…")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Cancel", role: .cancel) { importer.cancel() }

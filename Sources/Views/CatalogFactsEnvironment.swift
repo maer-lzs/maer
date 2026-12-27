@@ -33,9 +33,6 @@ struct CatalogFacts: Sendable {
     var librivoxBook: @MainActor @Sendable (String) -> LibriVoxBook? = {
         CatalogFacts.register.librivoxBook(forId: $0)
     }
-    var jamendoTrack: @MainActor @Sendable (String) -> JamendoTrack? = {
-        CatalogFacts.register.jamendoTrack(forId: $0)
-    }
     /// The page at the source that the item came from.
     var sourceURL: @MainActor @Sendable (String) -> URL? = {
         CatalogFacts.register.sourceURL(forItemId: $0)
@@ -62,12 +59,11 @@ struct CatalogFacts: Sendable {
         readingVersion: { _ in nil },
         archiveForm: { _ in nil },
         librivoxBook: { _ in nil },
-        jamendoTrack: { _ in nil },
         sourceURL: { _ in nil },
         curatedSeries: { _ in nil },
         archiveSource: { _ in ExternalSources.internetArchive })
 
-    /// The one decision five tiles made word for word: an item with a parts
+    /// The one rule of every tile: an item with a parts
     /// list opens the list, every other item its own page.
     nonisolated static func route(itemId: String, hasParts: Bool) -> FreeAudiobooksRoute {
         hasParts ? .series(itemId: itemId) : .catalogBook(itemId: itemId)

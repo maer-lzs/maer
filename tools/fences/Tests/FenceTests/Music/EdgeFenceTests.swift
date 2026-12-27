@@ -60,7 +60,7 @@ extension SourceFences {
             "retryPill": ["Sources/Views/LoadFailedView.swift": 4],
             // In a section of a list a failure is a row.
             "LoadFailedView(form: .row": ["Sources/Views/Radio/RadioComponents.swift": 1, "Sources/Views/PodcastSourceView.swift": 1, "Sources/Views/LibraryView.swift": 1, "Sources/Views/ABSSourceView.swift": 1,
-                                          "Sources/Views/FreeAudiobooksPage.swift": 1, "Sources/Views/Music/AddToPlaylistSheet.swift": 1,
+                                          "Sources/Views/FreeAudiobooksPage.swift": 2, "Sources/Views/Music/ShellacSection.swift": 1, "Sources/Views/Music/AddToPlaylistSheet.swift": 1,
                                           "Sources/Views/BookmarksSheet.swift": 1],
             "if Self.rowStacks(accessibilitySize: typeSize.isAccessibilitySize)": ["Sources/Views/LoadFailedView.swift": 1],
             // Past the door of Up Next (`UpNextDoor`) go only episodes and the

@@ -93,6 +93,11 @@ nonisolated struct CatalogPaging {
     var languageFallback = false
     var failure: String?
 
+    /// Whether the page asks when it appears: while it holds nothing, and
+    /// while its first page is unanswered (left early, or its source was
+    /// off). A failure over titles waits for Retry.
+    var asksOnAppear: Bool { items.isEmpty || (page == 1 && !reachedEnd && failure == nil) }
+
     mutating func apply(_ answer: CatalogPopularSource.Answer) {
         switch answer {
         case .cancelled:

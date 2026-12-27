@@ -494,8 +494,9 @@ the folders of the library you chose, it names the reason.
 middle, loading stops, keeps what it has and goes on when the Wi-Fi is back.
 Where nothing was there yet, Mär asks before it uses cellular.
 
-**A source you switched off is not asked for its catalog.** An open page no
-longer loads the stock of a source that is off.
+**A source you switched off is not asked for its catalog.** A page that is
+still open asks for nothing any more and says that its source is switched off.
+Switched on again, the page loads by itself.
 
 **A title says when its source is switched off.** A title of Jamendo or
 Musopen whose source you switched off used to count as gone. Now it says that
@@ -507,7 +508,7 @@ language cannot be loaded, the list says so and Retry asks again.
 
 **What you start while a shuffle is still drawing keeps playing.** The shuffle
 no longer takes its place a moment later, and neither does a tile you tapped
-before it.
+before it, nor an album of a free catalog whose songs came late.
 
 **Titles you opened keep their cover.** After a restart, titles of LibriVox and
 Jamendo stood without their picture. Now they keep it.
@@ -536,6 +537,21 @@ stands there from the start.
 **A damaged list of the open catalogs is made anew.** When the file on this
 device was broken inside, the start page and the catalogs could keep nothing
 any more. Now Mär finds that at the next start and loads the titles again.
+
+**A free catalog says what did not load.** When a next page fails, the page
+says so and offers Retry, and so does a page on which only some of the genres
+or decades arrived. The radio play charts and the row of old records can be
+loaded again; the charts also load by themselves when the network is back.
+When a feed cannot be loaded, subscribing to it from a catalog says so.
+
+**The popular titles of a catalog stand at once.** They no longer wait
+until the whole collection is loaded. The mixed row on Start keeps its order
+while you look at it, and the language of your device stays on the list of
+content languages.
+
+**A title whose source is switched off offers no Retry.** Its page no longer
+blames the connection and says that the source is off. The track numbers and
+the ring of a running download grow with the text size.
 
 **A source you switch off falls silent at once.** A request that was still
 waiting for its turn, or for a second try after an error, used to go out

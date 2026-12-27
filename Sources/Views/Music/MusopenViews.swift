@@ -158,6 +158,9 @@ struct MusopenPage: View {
     /// (`MusopenPageReading`).
     @State var reading = MusopenPageReading()
     @State private var isLoading = false
+    /// The switch of the source, watched: the settings lie over the open
+    /// page, so it hears both ways of the switch without appearing again.
+    @AppStorage(ExternalSources.musopen.storageKey, store: AppStorageKeys.store) private var sourceIsOn = true
 
     private let columns = CoverGridLayout.columns
 
@@ -165,7 +168,9 @@ struct MusopenPage: View {
 
     var body: some View {
         Group {
-            if items.isEmpty && (isLoading || (reading.cursor != nil && !reading.failed)) {
+            if items.isEmpty && !sourceIsOn {
+                SourceOffPage(title: Text(verbatim: "Musopen"), systemImage: MusopenTile.placeholderSystemImage)
+            } else if items.isEmpty && (isLoading || (reading.cursor != nil && !reading.failed)) {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 200)
             } else if items.isEmpty {
                 if reading.failed {
@@ -193,6 +198,9 @@ struct MusopenPage: View {
                         .padding(.horizontal)
                         if isLoading {
                             ProgressView().frame(maxWidth: .infinity).padding()
+                        } else if !sourceIsOn && reading.cursor != nil {
+                            // A part of the catalog must not look like the whole.
+                            TitleProblem.sourceOffLine.padding()
                         } else if reading.showsFailedLine {
                             // A failure in the middle: what was read stays,
                             // and the retry reads on from where it stood.
@@ -206,9 +214,10 @@ struct MusopenPage: View {
             }
         }
         .navigationTitle(Text(verbatim: "Musopen"))
-        .task {
-            // Also when the page appears again after being left in the
-            // middle of its reading (`readsOnAppear`).
+        .loads(whileOn: sourceIsOn) { _ in
+            // Also when the source is on again, and when the page appears
+            // again after being left in the middle of its reading
+            // (`readsOnAppear`).
             if reading.readsOnAppear { await readAll() }
         }
     }
@@ -218,6 +227,7 @@ struct MusopenPage: View {
     /// at a time.
     func readAll() async {
         guard !isLoading else { return }
+        guard sourceIsOn else { return }
         isLoading = true
         defer { isLoading = false }
         reading = await MusopenLoader.readAll(reading, using: clients) { reading = $0 }

@@ -344,6 +344,18 @@ final class CatalogStockService: ObservableObject {
         }
     }
 
+    /// `ensureStock` for a page that waits for it. The run keeps a task of
+    /// its own and can take minutes; a page that is left, or whose switch
+    /// turns, waits no longer.
+    func ensureStockForPage(surface: String, archiveQuery: String?) async {
+        let (running, ended) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await ensureStock(surface: surface, archiveQuery: archiveQuery)
+            ended.finish()
+        }
+        for await _ in running {}
+    }
+
     /// Called by a surface when it appears. Does nothing when the stock is
     /// there and belongs to today.
     /// The gap after failed runs lives in `CatalogStockRetry`, per surface

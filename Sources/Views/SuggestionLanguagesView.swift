@@ -17,11 +17,14 @@ struct SuggestionLanguagesView: View {
 
     private var choices: [String] { Self.choices(selected: selected, stood: stood, device: device) }
 
-    /// The languages the page lists.
+    /// The languages the page lists: the common ones, the device's, even
+    /// when exotic, and what is or was chosen, so whatever is taken off can
+    /// be chosen again.
     nonisolated static func choices(selected: Set<String>, stood: Set<String>, device: String?) -> [String] {
         var list = SuggestionLanguages.choosable
-        // The device language is always choosable, even when exotic.
-        for code in selected where !list.contains(code) { list.append(code) }
+        for code in [device].compactMap(\.self) + stood.union(selected).sorted() where !list.contains(code) {
+            list.append(code)
+        }
         return list
     }
 

@@ -37,13 +37,17 @@ struct ArchiveMusicPage: View {
     @ObservedObject var stockService = CatalogStockService.shared
     /// Who answers for the area's titles; a witness hands in its own.
     var clients: CatalogClients = .live
+    /// The switch of the source, watched as on `FreeJamendoPage`.
+    @AppStorage(ExternalSources.internetArchive.storageKey, store: AppStorageKeys.store) private var sourceIsOn = true
 
     private let pageSize = 30
     private let columns = CoverGridLayout.columns
 
     var body: some View {
         Group {
-            if items.isEmpty && isLoading {
+            if items.isEmpty && !sourceIsOn {
+                SourceOffPage(title: Text(verbatim: area.title), systemImage: area.placeholderSystemImage)
+            } else if items.isEmpty && isLoading {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 200)
             } else if items.isEmpty {
                 if loadFailed {
@@ -101,7 +105,10 @@ struct ArchiveMusicPage: View {
                             if showsShelfPlaceholder {
                                 ShelfPlaceholderRow(title: String(localized: "Loading genres…"))
                             }
-                            if genreShelves.isEmpty, ShelvesFailedLine.isShown(failed: shelfFailures.count) {
+                            if !sourceIsOn {
+                                // A part of the page must not look like the whole.
+                                if !shelvesLoaded { TitleProblem.sourceOffLine.padding(.horizontal) }
+                            } else if ShelvesFailedLine.isShown(failed: shelfFailures.count) {
                                 ShelvesFailedLine(someArrived: !genreShelves.isEmpty) { Task { await loadShelves() } }
                             }
                         } else {
@@ -136,8 +143,13 @@ struct ArchiveMusicPage: View {
                             }
                         }
                             .padding(.horizontal)
-                            if isLoading && !items.isEmpty {
+                            if !sourceIsOn {
+                                if !reachedEnd { TitleProblem.sourceOffLine.padding() }
+                            } else if isLoading && !items.isEmpty {
                                 ProgressView().frame(maxWidth: .infinity).padding()
+                            } else if LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty) {
+                                LoadFailedView(form: .line, sentence: "Could not load more.") { Task { await loadMore() } }
+                                    .padding()
                             }
                         }
                     }
@@ -151,11 +163,16 @@ struct ArchiveMusicPage: View {
         .catalogShuffleActions {
             await CatalogShuffle.play(area: area, coordinator: playerCoordinator)
         }
-        .task {
-            async let stockTask: Void = stockService.ensureStock(
+        .loads(whileOn: sourceIsOn) { turnedOn in
+            async let stockTask: Void = stockService.ensureStockForPage(
                 surface: area.key, archiveQuery: area.query)
             async let shelvesTask: Void = loadShelves()
-            if items.isEmpty { await loadMore(reset: true) }
+            if items.isEmpty {
+                await loadMore(reset: true)
+            } else if turnedOn, !area.hasGenreShelves {
+                // The last tile's question went nowhere while the source was off.
+                await loadMore()
+            }
             await shelvesTask
             await stockTask
         }
@@ -202,7 +219,7 @@ struct ArchiveMusicPage: View {
     private var showsShelfPlaceholder: Bool {
         CatalogShelfSource.showsShelfPlaceholder(surface: area.key,
                                                  kept: KeptRead.placeholder(stockService.read(area.key)),
-                                                 passOutstanding: area.hasGenreShelves && !shelvesLoaded,
+                                                 passOutstanding: area.hasGenreShelves && !shelvesLoaded && sourceIsOn,
                                                  dayIsEmpty: CatalogShelfSource.storedDay(surface: area.key).isEmpty)
     }
 
@@ -261,7 +278,7 @@ struct ArchiveMusicPage: View {
     private func loadShelves() async {
         guard area.hasGenreShelves, !shelvesLoading,
               CatalogShelfSource.passIsDue(booked: shelvesLoaded, failed: shelfFailures.count) else { return }
-        guard AppStorageKeys.archiveServiceActive else { return }
+        guard sourceIsOn else { return }
         shelvesLoading = true
         defer { shelvesLoading = false }
         // The line of a failed pass goes, the placeholder comes back.
@@ -317,7 +334,7 @@ struct ArchiveMusicPage: View {
             previewLimit: RowPreview.limit)
         shelfFailures = failures
         if !Task.isCancelled { shelvesLoaded = true }
-        Logger.library.notice("FREECAT shelves area=\(area.key, privacy: .public) gefuellt=\(shelfStock.count) fehlgeschlagen=\(failures.count)")
+        Logger.library.notice("FREECAT shelves area=\(area.key, privacy: .public) filled=\(shelfStock.count) failed=\(failures.count)")
     }
 
     /// One answered shelf into the surface. Its own function because the cap
@@ -337,9 +354,10 @@ struct ArchiveMusicPage: View {
 
     private func loadMore(reset: Bool = false) async {
         // Source off ⇒ no traffic even if the route is still open.
-        guard AppStorageKeys.archiveServiceActive else { return }
+        guard sourceIsOn else { return }
         guard !isLoading, !reachedEnd || reset else { return }
-        if reset { page = 1; reachedEnd = false; loadFailed = false }
+        if reset { page = 1; reachedEnd = false }
+        loadFailed = false
         isLoading = true
         defer { isLoading = false }
         switch await ArchiveMusicLoader.areaPage(area, rows: pageSize, page: page, using: clients) {
@@ -350,7 +368,7 @@ struct ArchiveMusicPage: View {
             page += 1
             if fetched < pageSize { reachedEnd = true }
         case .failed:
-            loadFailed = items.isEmpty
+            loadFailed = true
         case .cancelled:
             return
         }
@@ -372,6 +390,8 @@ struct ArchiveMusicShelfPage: View {
     @State private var page = 1
     /// Who answers for the shelf; a witness hands in its own.
     var clients: CatalogClients = .live
+    /// The switch of the source, watched as on `FreeJamendoPage`.
+    @AppStorage(ExternalSources.internetArchive.storageKey, store: AppStorageKeys.store) private var sourceIsOn = true
 
     private let columns = CoverGridLayout.columns
     private let pageSize = 30
@@ -409,7 +429,13 @@ struct ArchiveMusicShelfPage: View {
             }
             .padding(.horizontal)
             .padding(.top, TabContentLayout.topInset)
-            if isLoading {
+            if !sourceIsOn {
+                if items.isEmpty {
+                    SourceOffPage(title: Text(verbatim: title), systemImage: "music.note").padding(.top, 40)
+                } else if !reachedEnd {
+                    TitleProblem.sourceOffLine.padding()
+                }
+            } else if isLoading {
                 ProgressView().frame(maxWidth: .infinity).padding()
             } else if items.isEmpty && loadFailed {
                 // A failure is not an empty shelf.
@@ -418,19 +444,26 @@ struct ArchiveMusicShelfPage: View {
                     Task { await load(reset: true) }
                 }
                 .padding(.top, 40)
+            } else if LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty) {
+                LoadFailedView(form: .line, sentence: "Could not load more.") { Task { await load() } }
+                    .padding()
             }
             Color.clear.frame(height: 1).bottomBarClearance()
         }
         .navigationTitle(Text(verbatim: title))
         .navigationBarTitleDisplayMode(.inline)
-        .task { if items.isEmpty { await load(reset: true) } }
+        .loads(whileOn: sourceIsOn) { turnedOn in
+            // The last tile's question went nowhere while the source was off.
+            if items.isEmpty { await load(reset: true) } else if turnedOn { await load() }
+        }
     }
 
     private func load(reset: Bool = false) async {
-        guard AppStorageKeys.archiveServiceActive else { return }
+        guard sourceIsOn else { return }
         guard !isLoading, !reachedEnd || reset else { return }
         guard let area else { reachedEnd = true; return }
-        if reset { page = 1; reachedEnd = false; loadFailed = false; items = [] }
+        if reset { page = 1; reachedEnd = false; items = [] }
+        loadFailed = false
         isLoading = true
         defer { isLoading = false }
         switch await ArchiveMusicLoader.shelfPage(area, shelfKey: shelfKey, rows: pageSize, page: page, using: clients) {
@@ -441,7 +474,7 @@ struct ArchiveMusicShelfPage: View {
             page += 1
             if fetched < pageSize { reachedEnd = true }
         case .failed:
-            loadFailed = items.isEmpty
+            loadFailed = true
         case .cancelled:
             return
         }
@@ -470,12 +503,15 @@ struct ShellacShelvesPage: View {
             area: shelf, rows: 12, page: page,
             storedDay: CatalogShelfSource.storedDay(surface: shelf.key))
     }
+    /// The switch of the source, watched as on `FreeJamendoPage`.
+    @AppStorage(ExternalSources.internetArchive.storageKey, store: AppStorageKeys.store) private var sourceIsOn = true
 
     /// Ten areas IN SERIES over the same endpoint. The wait is worth saying,
     /// and a stored day says nothing because its tiles are already there.
     /// The size and the threshold are the ones the book surfaces use.
     private var showsShelfPlaceholder: Bool {
         let key = ArchiveMusicCatalog.shellacAll.key
+        guard !passEnded else { return false }
         return CatalogShelfSource.showsShelfPlaceholder(surface: key,
                                                         kept: KeptRead.placeholder(stockService.read(key)),
                                                         passOutstanding: rows.isEmpty && !loadFailed,
@@ -483,8 +519,12 @@ struct ShellacShelvesPage: View {
     }
 
     /// Whether the popular row stands: with titles, or while it waits for
-    /// them.
-    nonisolated static func showsPopular(row: [LibraryItem]?, failed: Bool, passEnded: Bool) -> Bool { true }
+    /// them. An empty answer, a failure and a source that is off leave it
+    /// out, like every shelf below it.
+    nonisolated static func showsPopular(row: [LibraryItem]?, failed: Bool, passEnded: Bool) -> Bool {
+        if let row { return !row.isEmpty }
+        return !failed && !passEnded
+    }
 
     var body: some View {
         ScrollView {
@@ -499,9 +539,17 @@ struct ShellacShelvesPage: View {
                     state: stockService.state(ArchiveMusicCatalog.shellacAll.key),
                     collection: String(localized: "Old Records"),
                     lastUpdated: stockService.lastUpdated(ArchiveMusicCatalog.shellacAll.key))
+                // With the source off nobody was asked: no failure, no retry.
+                if !sourceIsOn {
+                    if rows.values.allSatisfy(\.isEmpty) {
+                        SourceOffPage(title: Text("Old Records"), systemImage: "opticaldisc.fill")
+                    } else if !Self.missing(in: rows).isEmpty {
+                        TitleProblem.sourceOffLine.padding(.horizontal)
+                    }
+                }
                 // A failed load says so and offers a retry. A
                 // caption-only page would read as "nothing here".
-                if rows.values.allSatisfy(\.isEmpty), loadFailed {
+                if sourceIsOn, rows.values.allSatisfy(\.isEmpty), loadFailed {
                     LoadFailedView(form: .page(title: Text("Old Records"), systemImage: "opticaldisc.fill"),
                                    sentence: "Could not load the catalog. Check your connection and try again.") {
                         Task { rows = [:]; loadFailed = false; await loadShelves() }
@@ -509,7 +557,7 @@ struct ShellacShelvesPage: View {
                 }
                 // A shelf that failed beside loaded ones is said too; the
                 // retry asks the missing shelves only.
-                if LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: rows.values.allSatisfy(\.isEmpty)) {
+                if sourceIsOn, LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: rows.values.allSatisfy(\.isEmpty)) {
                     LoadFailedView(form: .line, sentence: "Could not load more.") {
                         Task { await loadShelves() }
                     }
@@ -519,21 +567,24 @@ struct ShellacShelvesPage: View {
                 // a chevron, the nine shelves below it. The parent query has
                 // the SAME basis as the shelves (georgeblood), otherwise the
                 // row would be a second truth.
-                VStack(alignment: .leading, spacing: 10) {
-                    RowHeading.entry("Popular",
-                                     destination: MusicRoute.archiveMusicPopular(
-                                        ArchiveMusicCatalog.shellacAll.key))
-                        .catalogShuffle(area: ArchiveMusicCatalog.shellacAll,
-                                        coordinator: playerCoordinator)
-                    if let beliebt = rows[ArchiveMusicCatalog.shellacAll.key], !beliebt.isEmpty {
-                        tileRow(beliebt, shelf: ArchiveMusicCatalog.shellacAll)
-                    } else if showsShelfPlaceholder {
-                        // The bare spinner YIELDS to the placeholder instead
-                        // of standing beside it. Two loading indicators on one
-                        // surface would be two truths about the same wait.
-                        ShelfPlaceholderRow(title: String(localized: "Popular"))
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity).padding(.vertical, 8)
+                let popular = rows[ArchiveMusicCatalog.shellacAll.key]
+                if Self.showsPopular(row: popular, failed: loadFailed, passEnded: passEnded) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        RowHeading.entry("Popular",
+                                         destination: MusicRoute.archiveMusicPopular(
+                                            ArchiveMusicCatalog.shellacAll.key))
+                            .catalogShuffle(area: ArchiveMusicCatalog.shellacAll,
+                                            coordinator: playerCoordinator)
+                        if let popular {
+                            tileRow(popular, shelf: ArchiveMusicCatalog.shellacAll)
+                        } else if showsShelfPlaceholder {
+                            // The bare spinner YIELDS to the placeholder instead
+                            // of standing beside it. Two loading indicators on one
+                            // surface would be two truths about the same wait.
+                            ShelfPlaceholderRow(title: String(localized: "Popular"))
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 8)
+                        }
                     }
                 }
                 ForEach(ArchiveMusicCatalog.shellacShelves) { shelf in
@@ -561,8 +612,8 @@ struct ShellacShelvesPage: View {
         .catalogShuffleActions {
             await CatalogShuffle.play(area: ArchiveMusicCatalog.shellacAll, coordinator: playerCoordinator)
         }
-        .task {
-            async let stockTask: Void = stockService.ensureStock(
+        .loads(whileOn: sourceIsOn) { _ in
+            async let stockTask: Void = stockService.ensureStockForPage(
                 surface: ArchiveMusicCatalog.shellacAll.key,
                 archiveQuery: ArchiveMusicCatalog.shellacAll.query)
             await loadShelves()
@@ -615,9 +666,9 @@ struct ShellacShelvesPage: View {
     /// Asks the shelves still missing. True once there is nothing left to
     /// wait for; a cancelled pass has not come to its end.
     func askShelves() async -> Bool {
-        guard AppStorageKeys.archiveServiceActive else { return false }
+        guard sourceIsOn else { return true }
         let missing = Self.missing(in: rows)
-        guard !missing.isEmpty else { return false }
+        guard !missing.isEmpty else { return true }
         loadFailed = false
         for shelf in missing {
             do {
@@ -643,6 +694,6 @@ struct ShellacShelvesPage: View {
         rows = CatalogRotation.twinFree(
             rows, order: ArchiveMusicCatalog.shellacShelves.map(\.key),
             previewLimit: 12)
-        return false
+        return true
     }
 }

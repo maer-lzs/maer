@@ -84,7 +84,7 @@ struct HomeView: View {
     private var rediscoverRowVisible: Bool { settings.rediscoverRowVisible }
     private var recentlyAddedRowVisible: Bool { settings.recentlyAddedRowVisible }
 
-    /// Recently PLAYED music albums ("Zuletzt gehört (Musik)"). The
+    /// Recently PLAYED music albums. The
     /// provider's `.recent` shelf; empty (no music server / nothing played)
     /// hides the section.
     private var recentMusicItems: [LibraryItem] { lateMusic.recentAlbums }
@@ -497,12 +497,6 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
         }
     }
 
-    /// "Discover" (stage 1: podcast shows): one row from the existing
-    /// RecommendationsStore (PodcastIndex/charts, same as the podcast tab),
-    /// with an HONEST reason as the subtitle. Derived locally only. Already
-    /// subscribed shows never appear (filtered again at render time, the pool
-    /// may predate a subscription). The corner control is the SAME subscribe
-    /// flow as the podcast tab's Discover grid; the tile tap opens that grid.
     /// Browse shows while any of its three shares is switched on.
     private var browseVisible: Bool {
         recommendationsEnabled || discoverMusicRowVisible || discoverBooksRowVisible
@@ -729,13 +723,13 @@ RowHeading(title: "Rediscover",
             .map { (id: $0.id, ts: HomeSections.normalizedMs($0.progress?.lastUpdate ?? 0)) }
         let episodes = streams.episodes
         let episodeProgress = ABSPodcastProvider.shared.episodeProgress
-        // The music server is the source that vanished with the Tiny. Its
+        // The music server can be out of reach while the others answer. Its
         // absence must cost the start page nothing but the music rows.
         let musicProgressAnswer = await musicProgressTask
         let musicProgress = musicProgressAnswer ?? lateMusic.progress
         // Music never stands in Continue: a started album and every heard
         // server playlist go to "Listen Again" (with its position, the
-        // resume is unchanged; the one form question, asked once here).
+        // resume is unchanged; the one form question stands here).
         let startedMusic = RecentlyPlayedRow.musicCandidates(
             progress: musicProgress,
             kind: { key in

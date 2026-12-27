@@ -93,12 +93,27 @@ struct TitleProblem: View {
     let sourceIsOff: Bool
     let failure: LoadFailedView
 
-    var body: some View { failure }
+    var body: some View {
+        if sourceIsOff {
+            Self.sourceOffLine
+        } else {
+            failure
+        }
+    }
+
+    /// The one sentence as a line, also under the titles of a page that
+    /// cannot load the rest of them.
+    static var sourceOffLine: some View {
+        Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? "")
+            .frame(maxWidth: .infinity)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
 }
 
 /// The page of a catalogue whose source is switched off while it holds no
 /// title. Nobody was asked, so it says neither "nothing here" nor "failed",
-/// and offers no button; it asks when it appears with the source on.
+/// and offers no button; the page asks once the source is on again.
 struct SourceOffPage: View {
     let title: Text
     let systemImage: String
