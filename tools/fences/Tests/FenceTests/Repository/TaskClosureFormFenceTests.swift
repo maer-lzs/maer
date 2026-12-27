@@ -177,8 +177,12 @@ extension SourceFences {
     /// apart: an optional whose type is not written counts, and so does a
     /// condition of any kind (`do`, `switch`), of which `if` was measured.
     ///
-    /// The build setting `-Xllvm -dse-memoryssa-scanlimit=0` cured every
-    /// broken form in the probe. Whether the app takes it is not decided.
+    /// The app and the widgets are built with `-Xllvm
+    /// -dse-memoryssa-scanlimit=0`, which cured every broken form measured
+    /// (`ProjectFenceTests`, `scripts/optimizer-probe.py`). This fence and
+    /// the one for tuples stay all the same: the setting is an inner switch
+    /// of the compiler that a new Xcode may drop or no longer heed, and the
+    /// tests are built without it.
     @Suite struct TaskClosureFormFenceTests {
         private static func planted(_ text: String) -> TreeFile { TreeFile(path: "Sources/X.swift", text: text) }
 
