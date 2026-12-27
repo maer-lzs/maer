@@ -815,7 +815,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             resumeAfterInterruption = false
             return
         }
-        pause()
+        pause(byThePerson: false)
     }
 
     /// Where the system says that its media services were reset; a witness
@@ -2579,9 +2579,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// is left alone, so it is never stamped anew.
     func holdForAccountSwitch() {
         guard AccountSwitchHold.records(isPlaying: isPlaying, pauseRecordPending: pauseRecordPending) else { return }
-        // A running piece is recorded by its pause; a paused one whose
-        // record still waits is recorded here.
-        if isPlaying { pause(caller: "account switch") } else { recordHaltStand() }
+        // A running piece is recorded by its pause, unless nobody heard it;
+        // a paused one whose record still waits is recorded here.
+        if isPlaying { pause(caller: "account switch", byThePerson: false) } else { recordHaltStand() }
     }
 
     /// A halt while playing that no pause made: the system stopped the
@@ -2673,20 +2673,23 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The longest a start waits for the reconcile with the server.
     nonisolated static let reconcileWaitLimit: Duration = .milliseconds(1500)
 
-    func pause(caller: String = #function) {
+    /// - Parameter byThePerson: false where the app or the system ends the
+    ///   playing. A play nobody heard has no stand then, as with every other
+    ///   halt (`haltedWhilePlaying`); a pause of the person records the place.
+    func pause(caller: String = #function, byThePerson: Bool = true) {
         holds += 1
         notePlayback("pause", from: caller)
         // The person's pause outlasts an interruption: its end resumes
         // nothing the person paused.
         resumeAfterInterruption = false
-        let wasPlaying = isPlaying
-        player?.pause()
-        isPlaying = false
-        pausedAt = Date()
         // Only a pause of a running piece is the device's own stand; on a
         // device that only held the item (a pause from the lock screen or
         // a media key) a stand from another device keeps its weight.
-        if wasPlaying { recordHaltStand() }
+        let leavesAStand = isPlaying && (byThePerson || !playsUnheard)
+        player?.pause()
+        isPlaying = false
+        pausedAt = Date()
+        if leavesAStand { recordHaltStand() }
         // Pausing withdraws the claim actively, with the final stand for
         // the device that takes over, when there is one. The other device's
         // hint line dies in delivery seconds, the 90-s ageing stays the
@@ -2694,16 +2697,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if let item {
             PlaybackClaimSync.shared.release(
                 itemId: item.id,
-                position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && namesAPlace, currentTime: currentTime),
+                position: PlaybackClaimRules.releasePosition(wasPlaying: leavesAStand && namesAPlace, currentTime: currentTime),
                 duration: knownDuration, person: listenerNumber, epoch: standEpoch)
         }
         updateNowPlayingInfo()
         updateWidgetSnapshot()
         statsStore.flush()
         Haptics.tap()
-        // Only a pause of a running piece has a stand on its way; the run
-        // of `syncProgress` that writes it clears the mark when it ends.
-        if wasPlaying { pauseRecordPending = true }
+        // Only a pause that leaves a stand has one on its way; the run of
+        // `syncProgress` that writes it clears the mark when it ends.
+        if leavesAStand { pauseRecordPending = true }
         pauseRound = Task { await syncProgress(.pause) }
     }
 
@@ -3650,7 +3653,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let attempt = trackAttempts.failedWhilePlaying(index, online: isOnline())
         if attempt.spent {
             if goesPastTheSong(at: index, cause: .unknown) { return }
-            pause()
+            pause(byThePerson: false)
             // The hold every load failure leaves: nothing from the failed
             // track on waits in the queue, and the next play builds anew at
             // the held position instead of resuming the item that failed.

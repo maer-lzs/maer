@@ -31,7 +31,7 @@ extension PlayerViewModel {
     }
 
     private func finishSleepTimer() {
-        pause()
+        pause(byThePerson: false)
         player?.volume = 1
         sleepTimerRemaining = nil
         sleepUntilChapterEnd = false

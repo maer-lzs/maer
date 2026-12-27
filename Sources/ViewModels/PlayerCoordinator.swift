@@ -405,7 +405,7 @@ final class PlayerCoordinator: ObservableObject {
             let writer = sync.lastWriter as? PlayerViewModel
             guard let target = writer ?? self.viewModel else { return }
             Logger.player.notice("CLAIM pause via=\(writer != nil ? "writer" : "held", privacy: .public) vm=\(PlaybackClaimSync.instanceTag(target), privacy: .public)")
-            target.pause(caller: "takeover")
+            target.pause(caller: "takeover", byThePerson: false)
         }
         // The standby follows the fresh truth while the app runs. A
         // pointer adoption and every deliberate progress change re-ask the
