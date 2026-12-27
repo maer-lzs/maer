@@ -35,7 +35,8 @@ struct SpeedMenu: View {
                 Text(verbatim: text)
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    // Whole at the largest text too: "1.25×" takes 45 of the 52.
+                    .minimumScaleFactor(0.3)
                     // Not the style `.primary`: in the label of a menu that
                     // is the tint around it.
                     .foregroundStyle(Color.primary)

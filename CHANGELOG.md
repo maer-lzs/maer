@@ -73,6 +73,7 @@ it stays on small covers.
 now holds the speed as a number, Up Next, AirPlay and play, and no button wears
 a colour. You set the sleep timer in the full player; while it runs, the time
 left stands by the title, now also in episodes without chapters.
+The time left keeps to one line at every text size, and VoiceOver names it.
 
 **Folders and playlists fill their picture.** With two covers a folder or a
 playlist showed an empty field. Now two covers share the picture and four stand

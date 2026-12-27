@@ -344,6 +344,13 @@ private struct MiniPlayerLines: View {
                 // The bar's tint: the accent, or what plays (`SurfaceTint`).
                 .foregroundStyle(.tint)
                 .monospacedDigit()
+                // One line at every size: without this the time broke into
+                // pieces and the bar grew.
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .layoutPriority(1)
+                // Beside the title's own time only the moon says which is which.
+                .accessibilityLabel(Text(verbatim: "\(String(localized: "Sleep")), \(DurationText.remaining(seconds: sleep))"))
         }
     }
 
