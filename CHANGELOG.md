@@ -707,6 +707,10 @@ first. Now the title begins at the place you chose.
 the next one and says so in a short notice. It stops, and says why, when there
 is no network or three songs in a row cannot be reached.
 
+**The stations you hear most are yours.** When another person signed in to Mär
+Sync on this device, the Most Played row still showed the stations of the one
+before. Now each account finds its own again.
+
 **The podcast pages say what is so.** The Podcasts tab no longer says there
 are no podcasts before your server has answered, and offers Retry when it did
 not. Folders list and count every show they hold, also premium shows, shows

@@ -568,11 +568,13 @@ final class UserChoiceCloudSync {
 
     /// Every key the family keeps on this device: the travelling scalars,
     /// the keys of the travelling families, the element-wise stores and the
-    /// bookkeeping; and the title heard last, which stays on this device but
-    /// is one person's. The subscriptions are rows and follow on their own.
+    /// bookkeeping; and the title heard last and the stations heard most,
+    /// which stay on this device but are one person's. The subscriptions are
+    /// rows and follow on their own.
     func restingKeys() -> [String] {
         let stores = [RadioStore.favoritesKey, RadioStore.manualKey, RadioStore.recentsKey,
-                      RadioStore.recentTimesKey, RadioStore.variantSelectionKey, RecentSearches.storageKey,
+                      RadioStore.recentTimesKey, RadioStore.variantSelectionKey,
+                      RadioStore.mostPlayedKey, RadioStore.playCountsKey, RecentSearches.storageKey,
                       AppStorageKeys.continueHiddenMarkers, AppStorageKeys.premiumMarkedFeeds,
                       AppStorageKeys.blockedFeedKeys, KnownServers.storeKey,
                       AppStorageKeys.playlistPlays, AppStorageKeys.heardLastItemId, Self.removalRecordKey]

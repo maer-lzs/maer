@@ -379,7 +379,7 @@ nonisolated enum UserChoiceCatalog {
     /// Whether an adoption of these keys changes a list of stations: the
     /// favourites, the stations entered by hand, the recents.
     static func touchesStations(_ keys: [String]) -> Bool {
-        let lists: Set<String> = [RadioStore.favoritesKey, RadioStore.manualKey, RadioStore.recentsKey]
+        let lists: Set<String> = [RadioStore.favoritesKey, RadioStore.manualKey, RadioStore.recentsKey, RadioStore.mostPlayedKey]
         return keys.contains { lists.contains($0) || $0.hasPrefix(manualStationPrefix) }
     }
 
