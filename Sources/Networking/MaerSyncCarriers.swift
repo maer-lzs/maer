@@ -1889,6 +1889,41 @@ final class MaerSyncSession {
         write(statsFamily, scope: deviceId, body: body, by: caller)
     }
 
+    /// The pot of an id this device's listening was counted under before
+    /// (`FormerPots`): one write over the version seen here. A version that
+    /// moved is read, and the next publish asks again; a document in a form
+    /// this build does not read is never replaced.
+    func writeFormerStats(_ body: Data, deviceId scope: String, by caller: String) {
+        let family = statsFamily
+        guard !halted, !unreadKinds.contains(family.kind), formatHolds[family.kind] == nil, let access, scope != deviceId() else { return }
+        let seen = family.versions[scope]
+        guard seen == nil || family.bodies[scope].flatMap(MaerSyncStatsWire.decode) != nil else { return }
+        let generation = identityGeneration
+        Task {
+            do {
+                let answer = try await transport.write(kind: family.kind, scope: scope, body: body, format: family.format, ifMatch: seen,
+                                                       declaredShrink: family.declaredShrink, access: access)
+                guard stillAsked(generation, "\(family.kind) write", by: caller) else { return }
+                answered(on: "\(family.kind) write")
+                switch answer {
+                case .written(let etag):
+                    family.bodies[scope] = body
+                    family.versions[scope] = etag
+                    expectEcho(kind: family.kind, scope: scope, version: etag)
+                case .stale:
+                    guard await take(family, scope: scope, by: caller) else { return }
+                case .refused(let reason):
+                    Logger.library.error("MAERSYNC \(family.kind, privacy: .public) former pot refused reason=\(reason, privacy: .public) by=\(caller, privacy: .public)")
+                    return
+                }
+                family.onChange?()
+            } catch {
+                guard stillAsked(generation, "\(family.kind) write", by: caller) else { return }
+                note(error, on: "\(family.kind) write", by: caller, asked: access)
+            }
+        }
+    }
+
     /// The own document of a family, on its way at once.
     private func write(_ family: ScopedFamily, scope: String, body: Data, by caller: String) {
         checkEchoes()
@@ -2319,6 +2354,15 @@ final class MaerSyncStatsCarrier: StatsCarrier {
             session.writeStats(try MaerSyncStatsWire.encode(pot), deviceId: deviceId, by: caller)
         } catch {
             Logger.library.error("MAERSYNC stats not encodable by=\(caller, privacy: .public)")
+        }
+    }
+
+    func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String) {
+        guard session.carries(account, family: "stats", way: "write") else { return }
+        do {
+            session.writeFormerStats(try MaerSyncStatsWire.encode(pot), deviceId: deviceId, by: caller)
+        } catch {
+            Logger.library.error("MAERSYNC former pot not encodable by=\(caller, privacy: .public)")
         }
     }
 

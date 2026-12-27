@@ -20,8 +20,8 @@ let reachesOutside = [
     // Intents of iOS 26 and WidgetKit, and the two files that use their types.
     "WidgetShared.swift", "ContinueBySource.swift", "ResumeLinkCheck.swift",
     // The rows of the database and the carriers of the statistics, and the
-    // file that translates a pot of theirs.
-    "ListeningStats.swift", "ListeningStatsSync.swift", "EpisodeNameStats.swift",
+    // two files that work on a pot of theirs.
+    "ListeningStats.swift", "ListeningStatsSync.swift", "EpisodeNameStats.swift", "FormerPots.swift",
     // The names of the signposts.
     "MetricGate.swift", "ReviewPromptRules.swift",
     // Types and functions of the layers above, each named in one place.

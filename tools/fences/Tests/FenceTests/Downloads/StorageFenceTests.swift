@@ -18,9 +18,11 @@ extension SourceFences {
             }
         }
 
-        @Test("the four directories of fetchable data are marked, and no other")
+        @Test("the four directories of fetchable data and the sign of this device are marked, and nothing else")
         func theFourDirectoriesAreMarked() throws {
-            let expected: Set<String> = ["CatalogRowStore.swift", "CatalogStockStore.swift", "DownloadManager.swift", "ImageCache.swift"]
+            let expected: Set<String> = ["CatalogRowStore.swift", "CatalogStockStore.swift", "DownloadManager.swift", "ImageCache.swift",
+                                         // The sign that never travels tells rows out of a backup.
+                                         "RestingShelf.swift"]
             let files = try Tree.shared.shipped()
             let covers = try files.at("Sources/Networking/ImageCache.swift")
             let offenders = [TreeFile(path: "Sources/X.swift", text: "BackupExclusion.mark(folder, label: \"x\")"),

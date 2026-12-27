@@ -180,15 +180,20 @@ final class ListeningStatsStore: ObservableObject {
         // and publish, since without it the device's whole history would
         // count as the account's.
         var loadedLedger = Ledger()
+        var loadedFormer: (owner: String, value: FormerPots?) = (Self.ledgerOwner, nil)
         var ledgerFailed = false
         do {
             loadedLedger = try shelf?.rest(Ledger.self, of: Self.ledgerFamily, owner: Self.ledgerOwner) ?? Ledger()
+            loadedFormer = try shelf?.note(FormerPots.self, of: Self.formerFamily, beside: Self.shelfFamily,
+                                           nobody: Self.ledgerOwner) ?? loadedFormer
         } catch {
             ledgerFailed = true
             ledgerUnread = true
             Logger.library.error("STATS ledger unreadable reason=\(String(describing: error), privacy: .public)")
         }
         ledger = loadedLedger
+        let brought = loadedFormer.value ?? FormerPots()
+        (formerOwner, former) = (loadedFormer.owner, brought)
         // Rows first, synchronously through a reader (the init is
         // synchronous by contract: the first tick must find its pot).
         let started = Date()
@@ -196,10 +201,13 @@ final class ListeningStatsStore: ObservableObject {
         let (loaded, base) = Self.startBase(days: days, items: items)
         let stock = loaded ?? ListeningStatsData()
         ownData = stock
+        stockBeforeId = stock
         // What is shown is the holding account's part from the first read,
         // by the rule of `ownerPot`: nothing of this device's while the
         // ledger is unread.
-        composed = Self.ownerPot(device: stock, ledger: loadedLedger, unread: ledgerFailed)
+        composed = ListeningStatsSync.merged(
+            local: brought.own(of: Self.accountPart(device: stock, ledger: loadedLedger, unread: ledgerFailed)),
+            ownDeviceId: "", foreign: brought.pots)
         if case .unknown = base { startMissedRows = true } else { startMissedRows = false }
         unreadDays = days == nil
         unreadItems = items == nil
@@ -328,6 +336,10 @@ final class ListeningStatsStore: ObservableObject {
     /// be read the pot is shown and published, and nothing is written until
     /// the rows are read (`rowsReadForWrite`), since they may hold more.
     func start() {
+        // With the sync off too: what is counted from here on is counted
+        // under the id of now.
+        asksOnceMoreAfterABackup()
+        settlesTheDeviceId()
         guard AppStorageKeys.syncAcrossDevicesEnabled else {
             // Switched off while the app runs: the other devices leave the
             // sums now, as they are missing after the next start.
@@ -380,8 +392,8 @@ final class ListeningStatsStore: ObservableObject {
     /// The lasting device id, nil while the keychain does not give it out.
     private func lastingDeviceId() -> String? { deviceIds.lasting() }
     /// The id that tells own pots from foreign ones: the lasting one, before
-    /// it an id for this process.
-    private var ownDeviceId: String { lastingDeviceId() ?? SyncHistoryStore.deviceId }
+    /// it the one the rows are counted under, else an id for this process.
+    private var ownDeviceId: String { lastingDeviceId() ?? former.countedUnder ?? SyncHistoryStore.deviceId }
     /// The pot the carrier held under the lasting id at the last reading
     /// in this process, with the carrier and the owner it was read under:
     /// what another device's writing grows from. A reading under another
@@ -408,6 +420,9 @@ final class ListeningStatsStore: ObservableObject {
         own.secondsPerItem.merge(secondsBeforeMove, uniquingKeysWith: max)
         guard ListeningStatsSync.anotherDeviceWrites(observed: names.seconds(observed), previous: previous.map { names.seconds($0) },
                                                      own: own) else { return }
+        // The rows stay this device's under its next id: the pot under the
+        // shared one is the other device's.
+        guard forgetsTheId() else { return }
         Logger.library.notice("STATS another device writes under this device's id, it is left")
         _ = deviceIds.leave()
     }
@@ -636,6 +651,7 @@ final class ListeningStatsStore: ObservableObject {
         // Taken back under the lasting id only: under an id for this
         // process the carrier holds nothing of this device.
         guard let lasting = lastingDeviceId() else { return }
+        guard settlesTheDeviceId() else { return }
         // The published pot is the account's (`ownerPot`); the rows are the
         // device's. Without the ledger the two cannot be told apart.
         guard rereadLedgerIfUnread() else {
@@ -645,9 +661,7 @@ final class ListeningStatsStore: ObservableObject {
         // Read after the ledger, whose titles are matched too. Under the ids
         // and titles of now, or a pot from before the Navidrome move or with
         // outward names would count its titles beside the own.
-        let ownPot = readPots()[lasting].map {
-            ListeningStatsData(secondsPerDay: $0.secondsPerDay, secondsPerItem: NavidromeRekey.summed(names.seconds($0).secondsPerItem, titleNow))
-        }
+        let ownPot = readPots()[lasting].map(inTitlesOfNow)
         guard !potIsBeside else {
             potBeside = ownPot.map { (owedOwner, $0) }
             potMet = true
@@ -660,7 +674,11 @@ final class ListeningStatsStore: ObservableObject {
         // Without the mark gone nothing is taken in, and the publish waits.
         guard ownPot == nil || laysRowsMark(ownCountingAlone: false) else { return }
         let base = namedLedger
-        let devicePot = ownPot.map { ListeningStatsSync.deviceSpace(pot: $0, carried: base.carried, since: base.since) }
+        // The rows hold what was counted under the ids before as well.
+        let devicePot = ownPot.map {
+            ListeningStatsSync.deviceSpace(pot: ListeningStatsSync.combined($0, namedFormer.sum, ListeningStatsSync.adding),
+                                           carried: base.carried, since: base.since)
+        }
         // Rows that did not decode were read: the pot's value takes their
         // place once their bytes lie aside (`setUnreadAside`).
         let writes = asFreshStart || tablesRead || ListeningStatsSync.adoptionWrites(rowBase)
@@ -750,6 +768,7 @@ final class ListeningStatsStore: ObservableObject {
         // The chain takes the base of the read; a read beside the chain (the
         // move, `rekeyItems`) clears its mark too.
         rowChain.started(base: Self.startBase(days: days, items: items).base, skipped: 0)
+        if stockBeforeId != nil { stockBeforeId = ListeningStatsData(secondsPerDay: days.rows, secondsPerItem: items.rows) }
         if case .unknown = rowBase { startMissedRows = true } else { startMissedRows = false }
         Logger.library.notice("STATS rows read on save: days=\(days.rows.count) items=\(items.rows.count) plan=\(String(describing: self.rowBase.plan), privacy: .public)")
         potHeld = nil
@@ -804,12 +823,16 @@ final class ListeningStatsStore: ObservableObject {
     /// account's), and the statistics page says so.
     @Published private(set) var ledgerUnread = false
 
-    /// What the account that holds the device listened to here: what is
+    /// What the account that holds the device listened to here under the id
+    /// of now (`FormerPots` has the rest): what is
     /// shown beside the other devices, and what is published. Nothing while
     /// the ledger is unread: no number of another account, and `publish`
     /// holds then, with or without an identity, so no empty pot goes up.
-    var ownerPot: ListeningStatsData {
-        Self.ownerPot(device: names.seconds(ownData), ledger: namedLedger, unread: ledgerUnread)
+    var ownerPot: ListeningStatsData { namedFormer.own(of: accountPart(of: ownData)) }
+
+    /// The holding account's part of `stock`, under every id it was counted.
+    private func accountPart(of stock: ListeningStatsData) -> ListeningStatsData {
+        Self.accountPart(device: names.seconds(stock), ledger: namedLedger, unread: ledgerUnread)
     }
 
     /// The ledger under the ids of this device. It and the rows can hold a
@@ -819,7 +842,7 @@ final class ListeningStatsStore: ObservableObject {
         Ledger(carried: names.seconds(ledger.carried), since: names.seconds(ledger.since))
     }
 
-    private static func ownerPot(device: ListeningStatsData, ledger: Ledger, unread: Bool) -> ListeningStatsData {
+    private static func accountPart(device: ListeningStatsData, ledger: Ledger, unread: Bool) -> ListeningStatsData {
         guard !unread else { return ListeningStatsData() }
         return ListeningStatsSync.owned(device: device, carried: ledger.carried, since: ledger.since)
     }
@@ -831,7 +854,10 @@ final class ListeningStatsStore: ObservableObject {
         guard ledgerUnread else { return true }
         guard let shelf else { return false }
         do {
-            ledger = try shelf.rest(Ledger.self, of: Self.ledgerFamily, owner: Self.ledgerOwner) ?? Ledger()
+            let read = try shelf.rest(Ledger.self, of: Self.ledgerFamily, owner: Self.ledgerOwner) ?? Ledger()
+            let note = try shelf.note(FormerPots.self, of: Self.formerFamily, beside: Self.shelfFamily, nobody: Self.ledgerOwner)
+            (formerOwner, former) = (note.owner, note.value ?? FormerPots())
+            ledger = read
             ledgerUnread = false
             Logger.library.notice("STATS ledger read again")
             recompose()
@@ -854,20 +880,29 @@ final class ListeningStatsStore: ObservableObject {
         rereadLedgerIfUnread()
         guard let step = follower.follow(
             to: scope, previous: previous, unread: unreadDays || unreadItems || ledgerUnread, landing: .now,
-            current: { ownerPot },
-            replace: { rest, _, _ in
+            current: { accountPart(of: ownData) },
+            replace: { rest, owner, _ in
                 let next = Ledger(carried: rest ?? ListeningStatsData(), since: ownData)
                 // Nothing rests here for the account: its pot at the far side
                 // may hold what this device heard under it before.
                 if rest == nil || owedPot().owed { note(OwedPot(owed: true)) }
                 guard laysRowsMark(ownCountingAlone: false) else { throw RowsHeld() }
+                let arriving = try shelf.rest(FormerPots.self, of: Self.formerFamily, owner: owner)
+                    ?? FormerPots(countedUnder: rest == nil ? lastingDeviceId() : nil)
+                if formerOwner == Self.ledgerOwner, let left = try shelf.holding(of: Self.shelfFamily)?.from, left != owner {
+                    try shelf.lay(former, of: Self.formerFamily, owner: left)
+                }
+                try shelf.lay(arriving, of: Self.formerFamily, owner: owner)
                 try shelf.lay(next, of: Self.ledgerFamily, owner: Self.ledgerOwner)
                 ledger = next
+                (formerOwner, former) = (owner, arriving)
+                stockBeforeId = ownData
             }) else { return false }
         switch step {
         case .kept: break
         case .first:
             potMet = false
+            takesTheFormerPots(scope)
             if !owedPot().owed { note(OwedPot(owed: true)) }
         case .unread:
             Logger.library.notice("STATS owner held: rows or ledger unread")
@@ -879,9 +914,140 @@ final class ListeningStatsStore: ObservableObject {
             publishedOrAddedPot = true
             heldStartAddsPot = false
             Logger.library.notice("STATS owner moved days=\(self.ownerPot.secondsPerDay.count)")
+            settlesTheDeviceId()
             recompose()
         }
         return true
+    }
+
+    // MARK: - The ids before
+
+    private static let formerFamily = "statsFormer"
+    /// What the rows hold that was counted under other ids, of the account
+    /// that holds the device, and under which name it lies.
+    private var former: FormerPots
+    private var formerOwner: String
+    private var namedFormer: FormerPots { former.mapped { names.seconds($0) } }
+    /// The rows as this process, or the account, found them: what an id that
+    /// arrives later does not get. Nil once the id is settled.
+    private var stockBeforeId: ListeningStatsData?
+    private var askedAfterABackup = false
+
+    /// The first account takes the device's listening, the note with it. Not
+    /// laid, the one from before any account still answers (`RestingShelf.note`).
+    private func takesTheFormerPots(_ owner: String) {
+        formerOwner = owner
+        do {
+            try shelf?.lay(former, of: Self.formerFamily, owner: owner)
+        } catch {
+            Logger.library.error("STATS former pots not laid reason=\(FailureReason.of(error), privacy: .public)")
+        }
+    }
+
+    /// Whether the rows are counted under the lasting id. Another id than the
+    /// noted one means that they came out of a backup of another device, or
+    /// that the keychain lost the id: what they hold stays the pot of the id
+    /// before, and nothing goes out until that is noted. True while no
+    /// lasting id is held; nothing goes out then either.
+    @discardableResult
+    private func settlesTheDeviceId() -> Bool {
+        guard let shelf else { return true }
+        guard rereadLedgerIfUnread() else { return false }
+        guard let id = lastingDeviceId() else { return true }
+        if former.countedUnder == id {
+            stockBeforeId = nil
+            return true
+        }
+        // Part of the rows would leave the rest to the id of now.
+        guard former.countedUnder == nil || tablesRead else { return false }
+        let next = former.settled(stock: accountPart(of: stockBeforeId ?? ownData), under: id)
+        do {
+            // The accounts that rest here were counted under this id as well.
+            for owner in try shelf.owners(of: Self.shelfFamily) where owner != formerOwner {
+                guard try shelf.rest(FormerPots.self, of: Self.formerFamily, owner: owner) == nil else { continue }
+                try shelf.lay(FormerPots(countedUnder: former.countedUnder ?? id), of: Self.formerFamily, owner: owner)
+            }
+            try shelf.lay(next, of: Self.formerFamily, owner: formerOwner)
+        } catch {
+            Logger.library.error("STATS device id not noted reason=\(FailureReason.of(error), privacy: .public)")
+            // Without a noted id the rows are this one's either way.
+            return former.countedUnder == nil
+        }
+        if former.countedUnder != nil {
+            Logger.library.notice("STATS another device id: the rows before stay the pot of the id before, ids=\(next.pots.count)")
+        }
+        former = next
+        stockBeforeId = nil
+        recompose()
+        return true
+    }
+
+    /// This device leaves its id: no account's rows are noted under it any
+    /// more, so the next id takes them whole. False when that did not land.
+    private func forgetsTheId() -> Bool {
+        do {
+            try changesFormerPots { FormerPots(countedUnder: nil, pots: $0.pots) }
+            return true
+        } catch {
+            Logger.library.error("STATS shared device id kept: its note does not go reason=\(FailureReason.of(error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// The same change to every account's note; the holder's last, with the
+    /// one in memory.
+    private func changesFormerPots(_ change: (FormerPots) -> FormerPots) throws {
+        guard let shelf else { return }
+        for owner in try shelf.owners(of: Self.formerFamily) where owner != formerOwner {
+            guard let rest = try shelf.rest(FormerPots.self, of: Self.formerFamily, owner: owner) else { continue }
+            let next = change(rest)
+            if next != rest { try shelf.lay(next, of: Self.formerFamily, owner: owner) }
+        }
+        let next = change(former)
+        if next != former { try shelf.lay(next, of: Self.formerFamily, owner: formerOwner) }
+        former = next
+    }
+
+    /// Rows out of a backup may hold less than this device sent since: its
+    /// own pot is read before it is written, for every account, and never
+    /// added to them. A backup can carry a mark that says otherwise.
+    private func asksOnceMoreAfterABackup() {
+        guard let shelf, !askedAfterABackup else { return }
+        do {
+            if try shelf.cameFromABackup() {
+                let owners = try [Self.shelfFamily, Self.formerFamily, Self.owedFamily].flatMap { try shelf.owners(of: $0) }
+                for owner in Set(owners + [owedOwner, Self.ledgerOwner]) {
+                    try shelf.lay(OwedPot(owed: true), of: Self.owedFamily, owner: owner)
+                }
+                owedHere = nil
+                guard laysRowsMark(ownCountingAlone: false) else { return }
+                Logger.library.notice("STATS rows out of a backup: the own pot is read before it is written")
+            }
+            try shelf.noteThisDevice()
+            askedAfterABackup = true
+        } catch {
+            Logger.library.error("STATS backup not asked reason=\(FailureReason.of(error), privacy: .public)")
+        }
+    }
+
+    /// A pot under the ids and titles of now.
+    private func inTitlesOfNow(_ pot: ListeningStatsData) -> ListeningStatsData {
+        ListeningStatsData(secondsPerDay: pot.secondsPerDay, secondsPerItem: NavidromeRekey.summed(names.seconds(pot).secondsPerItem, titleNow))
+    }
+
+    /// The pots of the ids before, where the carrier holds less of them than
+    /// this device. Over an unread far side nobody knows that.
+    private func publishFormerPots() {
+        guard !former.pots.isEmpty, carrier.hasDeliveredFirst else { return }
+        let there = readPots().filter { former.pots[$0.key] != nil }.mapValues(inTitlesOfNow)
+        for (id, pot) in namedFormer.missing(there: there, limited: limited) {
+            carrier.publishFormer(pot, deviceId: id, by: "stats")
+        }
+    }
+
+    /// A pot as this carrier takes it.
+    private func limited(_ pot: ListeningStatsData) -> ListeningStatsData {
+        carrier.hasRoomLimit ? ListeningStatsSync.publishable(pot, itemCap: ListeningStatsSync.itemPotCap) : pot
     }
 
     /// The carrier the access of this moment asks for, when it travels
@@ -919,7 +1085,7 @@ final class ListeningStatsStore: ObservableObject {
         let pots = carrier.pots()
         let stated = Array(pots.values) + [ownPotSeen?.pot].compactMap { $0 }
         names = episodes.names(in: stated.flatMap { Array($0.secondsPerItem.keys) },
-                               device: [ownData, ledger.carried, ledger.since, potBeside?.pot].compactMap { $0 }.flatMap { Array($0.secondsPerItem.keys) },
+                               device: ([ownData, ledger.carried, ledger.since, potBeside?.pot] + Array(former.pots.values)).compactMap { $0 }.flatMap { Array($0.secondsPerItem.keys) },
                                family: Self.shelfFamily) { [weak self] in
             self?.cloudChanged()
         }
@@ -928,11 +1094,15 @@ final class ListeningStatsStore: ObservableObject {
 
     /// Re-read the other devices and recompose the totals.
     func cloudChanged() {
+        settlesTheDeviceId()
         if firstStandMayEnd() { endFirstStandHold(by: carrier.hasDeliveredFirst ? "delivered" : "limit") }
         takeLatePot()
         let pots = readPots()
         // Switched off, no other device counts, over any carrier.
-        foreign = stationsTravel ? pots.mapValues { names.seconds($0) } : [:]
+        // The pot of an id before meets what is held here of it, title by title.
+        foreign = stationsTravel ? Dictionary(uniqueKeysWithValues: pots.map {
+            ($0.key, former.pots[$0.key] == nil ? names.seconds($0.value) : inTitlesOfNow($0.value))
+        }) : [:]
         noteOwnPot(pots)
         recompose()
     }
@@ -979,6 +1149,11 @@ final class ListeningStatsStore: ObservableObject {
             Logger.library.notice("STATS publish held: the ledger is unread")
             return
         }
+        // Under an id the rows were not counted under, they would count twice.
+        guard settlesTheDeviceId() else {
+            Logger.library.notice("STATS publish held: the device id is not settled")
+            return
+        }
         // A pot whose predecessor was not read is not written.
         if owesPot {
             guard carrier.hasDeliveredFirst else {
@@ -992,9 +1167,7 @@ final class ListeningStatsStore: ObservableObject {
         if let potBeside, potBeside.owner == owedOwner {
             owned = ListeningStatsSync.adoptedOwnPot(takesBack: true, own: owned, pot: names.seconds(potBeside.pot)) ?? owned
         }
-        let pot = carrier.hasRoomLimit
-            ? ListeningStatsSync.publishable(owned, itemCap: ListeningStatsSync.itemPotCap)
-            : owned
+        let pot = limited(owned)
         // From here a pot may hold these rows: no later start adds one to them.
         guard laysRowsMark(ownCountingAlone: false) else {
             Logger.library.notice("STATS publish held: the mark of the rows does not go")
@@ -1002,6 +1175,7 @@ final class ListeningStatsStore: ObservableObject {
         }
         carrier.publish(pot, deviceId: lasting, by: "stats")
         publishedOrAddedPot = true
+        publishFormerPots()
     }
 
     /// How often the pots were merged, counted for the witness of the
@@ -1019,7 +1193,7 @@ final class ListeningStatsStore: ObservableObject {
         let signpost = PerfSignpost.statsMerge()
         defer { signpost.end() }
         merges += 1
-        return ListeningStatsSync.merged(local: ownerPot, ownDeviceId: ownDeviceId, foreign: foreign)
+        return ListeningStatsSync.merged(local: ownerPot, ownDeviceId: ownDeviceId, foreign: namedFormer.shown(over: foreign))
     }
 
     /// The day key is STORED data, so it must not depend on the device.
@@ -1116,6 +1290,8 @@ final class ListeningStatsStore: ObservableObject {
                 let next = moved(rest)
                 if next != rest { try shelf.lay(next, of: Self.shelfFamily, owner: owner) }
             }
+            try changesFormerPots { $0.mapped(moved) }
+            stockBeforeId = stockBeforeId.map(moved)
             // The ledger last, right before the device's totals: its titles
             // move with the device's, or the subtraction would meet them
             // under two names.

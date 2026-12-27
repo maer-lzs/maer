@@ -39,6 +39,13 @@ sync between your devices, the statistics show this device alone at once, not
 only after the next start of the app. And Today is the new day when you come
 back to an open statistics page after midnight.
 
+**A new device set up from a backup no longer doubles your listening time.** The
+time of the old device came along and counted a second time. From now on it
+counts once, on all your devices, also when you go on using the old one, and a
+device you restore keeps what it had already sent. This holds for backups made
+from this version on; time that has already doubled stays as it is, because
+nothing tells it from time you heard.
+
 **Start over with Mär Sync.** When Mär Sync holds data that cannot be read and
 you use only one device, you can start over with the data on it. Mär asks
 first, because whatever only Mär Sync had is then gone.

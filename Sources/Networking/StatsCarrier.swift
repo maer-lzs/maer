@@ -17,9 +17,14 @@ import OSLog
 protocol StatsCarrier: AnyObject {
     /// A short name for the log line that says which carrier runs.
     var name: String { get }
-    /// Delivers this device's pot. Only the own pot is ever written;
-    /// another device's is untouchable.
+    /// Delivers this device's pot. Another device's is untouchable, but for
+    /// `publishFormer`.
     func publish(_ pot: ListeningStatsData, deviceId: String, by caller: String)
+    /// Delivers the pot of an id this device's rows were counted under
+    /// before (`FormerPots`), where the far side holds less of it. Tried
+    /// once: the next publish asks again. What stands there and does not
+    /// read is never replaced.
+    func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String)
     /// Every pot the carrier holds, by device, the own one included when
     /// the carrier has it (the rule skips it).
     func pots() -> [String: ListeningStatsData]
@@ -52,6 +57,9 @@ protocol StatsCarrier: AnyObject {
 
 extension StatsCarrier {
     var saysFirstRead: Bool { true }
+    func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String) {
+        publish(pot, deviceId: deviceId, by: caller)
+    }
 }
 
 /// Which carrier the statistics run on: the Mär sync service when the
@@ -121,6 +129,11 @@ final class KeyValueStatsCarrier: StatsCarrier {
             return
         }
         store.set(encoded, forKey: key)
+    }
+
+    func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String) {
+        guard store.dictionaryRepresentation[ListeningStatsSync.key(forDeviceId: deviceId)] == nil || pots()[deviceId] != nil else { return }
+        publish(pot, deviceId: deviceId, by: caller)
     }
 
     func pots() -> [String: ListeningStatsData] {

@@ -227,6 +227,44 @@ nonisolated struct RestingShelf: Sendable {
         try setHolding(.init(owner: scope), of: family)
     }
 
+    /// The note `family` keeps beside the stock of the family `stock`, for
+    /// the account whose stock stands on the device, and under which name.
+    /// `nobody` is the name before any account; its note answers for the
+    /// first account until that one has its own.
+    func note<Value: Decodable>(_ type: Value.Type, of family: String, beside stock: String,
+                                nobody: String) throws -> (owner: String, value: Value?) {
+        let holding = try holding(of: stock)
+        let owner = holding.map { $0.replacing ? $0.from ?? $0.owner : $0.owner } ?? nobody
+        return (owner, try rest(type, of: family, owner: owner) ?? rest(type, of: family, owner: nobody))
+    }
+
+    // MARK: - Back from a backup
+
+    /// Two notes of one sign: one travels with a backup, one never does.
+    private struct BackupSign: Codable, Equatable {
+        var id = UUID().uuidString
+    }
+    private static let backupFamily = "backup"
+    private static let travels = "travels"
+    private static let stays = "stays"
+
+    /// Whether what lies here came out of a backup, onto this device or
+    /// another one, since `noteThisDevice`. False where no note was laid.
+    func cameFromABackup() throws -> Bool {
+        guard let travelled = try rest(BackupSign.self, of: Self.backupFamily, owner: Self.travels) else { return false }
+        return try rest(BackupSign.self, of: Self.backupFamily, owner: Self.stays) != travelled
+    }
+
+    /// Notes that what lies here is this device's from now on. The note that
+    /// stays goes first: an end in between reads as a backup, which only
+    /// asks the far side once more.
+    func noteThisDevice() throws {
+        let sign = BackupSign()
+        try lay(sign, of: Self.backupFamily, owner: Self.stays)
+        BackupExclusion.mark(file(Self.backupFamily, Self.stays), label: "backup sign")
+        try lay(sign, of: Self.backupFamily, owner: Self.travels)
+    }
+
     private func file(_ family: String, _ name: String) -> URL {
         directory.appendingPathComponent(family, isDirectory: true).appendingPathComponent("\(name).json")
     }

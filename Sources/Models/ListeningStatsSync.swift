@@ -154,9 +154,10 @@ nonisolated enum ListeningStatsSync {
     static func addedHeldPot(own: ListeningStatsData, pot: ListeningStatsData?) -> ListeningStatsData? {
         guard let pot, !pot.secondsPerDay.isEmpty || !pot.secondsPerItem.isEmpty else { return nil }
         let checked = plausible(pot)
-        return ListeningStatsData(
-            secondsPerDay: own.secondsPerDay.merging(checked.secondsPerDay, uniquingKeysWith: adding),
-            secondsPerItem: own.secondsPerItem.merging(checked.secondsPerItem, uniquingKeysWith: adding))
+        // No more than this device holds, on every day and title: another
+        // device set up from this one's backup sent it (`FormerPots`).
+        guard above(own, in: checked) != ListeningStatsData() else { return nil }
+        return combined(own, checked, adding)
     }
 
     /// Whether another device writes under this device's id. The pot the
@@ -272,6 +273,13 @@ nonisolated enum ListeningStatsSync {
         let dayTotal = days.values.reduce(0, adding)
         let items = pot.secondsPerItem.mapValues { min(max($0, 0), dayTotal) }
         return ListeningStatsData(secondsPerDay: days, secondsPerItem: items)
+    }
+
+    /// Two pots as one, each key by `rule`: the larger value (`max`) or the
+    /// sum (`adding`).
+    static func combined(_ a: ListeningStatsData, _ b: ListeningStatsData, _ rule: (Int, Int) -> Int) -> ListeningStatsData {
+        ListeningStatsData(secondsPerDay: a.secondsPerDay.merging(b.secondsPerDay, uniquingKeysWith: rule),
+                           secondsPerItem: a.secondsPerItem.merging(b.secondsPerItem, uniquingKeysWith: rule))
     }
 
     /// A sum of seconds that stops at Int.max instead of overflowing.

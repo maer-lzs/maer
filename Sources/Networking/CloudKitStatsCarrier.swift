@@ -109,6 +109,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
     private func startAnew() {
         mirror = [:]
         queued = nil
+        formerPots = [:]
         fetchedOnce = false
         migrated = false
         defaults.removeObject(forKey: Self.migratedKey)
@@ -165,6 +166,48 @@ final class CloudKitStatsCarrier: StatsCarrier {
         Task { await self.flush(by: caller) }
     }
 
+    /// Beside the queue, which holds the own record alone, and only in
+    /// memory: what does not land is asked anew at the next publish.
+    func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String) {
+        guard !stopped else { return }
+        if fellBack || !migrated { fallback.publishFormer(pot, deviceId: deviceId, by: caller) }
+        let seen = mirror[deviceId]
+        guard !fellBack, seen.map({ MaerSyncStatsWire.decode($0.payload) != nil }) ?? true else { return }
+        do {
+            let record = CloudStatsRecord(deviceId: deviceId, payload: try MaerSyncStatsWire.encode(pot),
+                                          t: Date().timeIntervalSince1970 * 1000)
+            formerPots[deviceId] = (record, seen)
+        } catch {
+            Logger.library.error("STATS cloud former pot not encodable by=\(caller, privacy: .public)")
+            return
+        }
+        Task { await self.flush(by: caller) }
+    }
+
+    /// The pots of ids before on their way, each with the record it was made over.
+    private var formerPots: [String: (record: CloudStatsRecord, seen: CloudStatsRecord?)] = [:]
+
+    /// Each goes only over the record this device saw: one that a fetch
+    /// brought meanwhile stays.
+    private func flushFormer(by caller: String) async {
+        guard !stopped, !fellBack, round.zoneReady else { return }
+        let waits = formerPots
+        formerPots = [:]
+        for (deviceId, pot) in waits where mirror[deviceId] == pot.seen {
+            do {
+                try await round.database.modify(save: [pot.record], delete: [])
+            } catch {
+                round.noteUnsent(error, by: caller, waiting: waiting)
+                return
+            }
+            guard !stopped, mirror[deviceId] == pot.seen else { continue }
+            mirror[deviceId] = pot.record
+            persist()
+            Logger.library.notice("STATS cloud former pot written bytes=\(pot.record.payload.count) by=\(caller, privacy: .public)")
+            onChange?()
+        }
+    }
+
     func start(onChange: @escaping @MainActor () -> Void) {
         self.onChange = onChange
         // The pot's own delivery still counts: an older device writes it.
@@ -213,6 +256,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
     private func flush(by caller: String) async {
         await sends.run { [weak self] in
             await self?.flushNow(by: caller)
+            await self?.flushFormer(by: caller)
             return 0
         }
     }

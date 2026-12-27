@@ -216,7 +216,7 @@ extension SourceFences {
         @Test("every way that notes a failure records its answer under the same name")
         func everyWayRecordsItsAnswer() throws {
             let file = try Tree.shared.file(Self.carriers)
-            #expect(Self.notedWays(in: file.code).count == 8, "\(Self.notedWays(in: file.code))")
+            #expect(Self.notedWays(in: file.code).count == 9, "\(Self.notedWays(in: file.code))")
             Fence.eachFile([file], offenders: [
                 file.replacing("answered(on: \"stands write\")", with: ""),
                 TreeFile(path: Self.carriers, text: "note(error, on: \"new way\", by: caller)"),
@@ -341,7 +341,7 @@ extension SourceFences {
         @Test("every answer of the service is followed by the question whether it still belongs to the account, also what the line says")
         func everyAnswerAsksForItsAccount() throws {
             let file = try Tree.shared.file(Self.carriers)
-            #expect(file.code.components(separatedBy: "await transport.").count - 1 == 9, "the answers of the service are not the nine")
+            #expect(file.code.components(separatedBy: "await transport.").count - 1 == 10, "the answers of the service are not the ten")
             let caught = "do {\n    fetched = try await transport.fetch(kind: k)\n} catch {\n    guard stillAsked(g, \"x\", by: c) else { return false }\n    return false\n}"
             Fence.eachFile([file], offenders: [
                 file.appending("\nlet a = try await transport.fetch(kind: k)\nstands = a"),
