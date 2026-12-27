@@ -1112,6 +1112,7 @@ final class PodcastSubscriptions: ObservableObject {
         guard let url = normalizedFeedURL(trimmed) else { return .notFollowed(.unreadable, status: nil) }
         let key = PodcastIdentity.feedKey(url.absoluteString)
         let left = departures[key]
+        let arrivals = accessArrivals
         let outcome: FeedFetchOutcome
         #if DEBUG
         if let fetcher = _testFeedFetcher {
@@ -1160,8 +1161,19 @@ final class PodcastSubscriptions: ObservableObject {
                 Logger.rss.notice("FEEDURL adopted \(measured, privacy: .public) status=\(status ?? 0) reason=\(reason.rawValue, privacy: .public)")
             }
             if adopting {
+                /// Whether this feed is one a round for an arrived access asks.
+                func asksOnAccess() -> Bool {
+                    !FeedAdoptionPending.retryOnNewAccess(feedsNotFollowed.filter { $0.key == key }).isEmpty
+                }
+                // The access came while this request was on its way, and its
+                // round had not known the feed yet.
+                let passedBy = arrivals != accessArrivals && !asksOnAccess()
                 markNotFollowed(feedURL: url.absoluteString, reason: reason, status: status,
                                 statementT: statementT)
+                if passedBy, asksOnAccess() {
+                    Logger.rss.notice("SUBSCRIBE asked again, access arrived during the request: \(key, privacy: .private(mask: .hash))")
+                    retryAdoption(feedKey: key)
+                }
             }
             return .notFollowed(reason, status: status)
         }
@@ -1755,6 +1767,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// hand-over is held the feeds that wait are the account's before: it is
     /// tried first, and none is asked while it stays held.
     func retryAfterAccess(by occasion: String) {
+        accessArrivals += 1
         guard settlesHold() else {
             Logger.rss.notice("SUBSCRIBE no retry after access by=\(occasion, privacy: .public): the hand-over is held")
             return
@@ -1763,6 +1776,10 @@ final class PodcastSubscriptions: ObservableObject {
         Logger.rss.notice("SUBSCRIBE retry after access by=\(occasion, privacy: .public) feeds=\(keys.count)")
         for key in keys { retryAdoption(feedKey: key) }
     }
+
+    /// How often access arrived in this run. A feed refused after its request
+    /// saw another number than before it is asked once more (`follow`).
+    private var accessArrivals = 0
 
     private var accessObserver: NSObjectProtocol?
 

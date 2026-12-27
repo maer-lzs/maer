@@ -13,6 +13,10 @@ sync removes no podcast. If the app is missing in your Nextcloud, Mär says so.
 A refused password is not tried again until you sign in again, because
 Nextcloud locks you out after ten failed attempts.
 
+**A private feed arrives on your other device.** When its login came while
+Mär was already asking the feed there, the feed stayed under "Not followed
+yet" and asked for a sign-in. Now Mär asks it once more by itself.
+
 **Messages say what you can do next.** When a source is off, Mär tells you
 where to turn it on, also on the audiobooks page, which called the library
 empty. When a podcast, a file or a song could not be added, it says what to
