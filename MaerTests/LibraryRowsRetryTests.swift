@@ -77,7 +77,7 @@ struct LibraryRowsRetryTests {
 
     private struct ListNotReadForTheWitness: Error {}
 
-    @Test("a load that failed over shown books says why in the log, a cancelled one does not, and the books stay", .ownStores)
+    @Test("a load that failed over shown books says why on the page and in the log, a cancelled one does not, and the books stay", .ownStores)
     func aFailedLoadOverShownBooksSpeaks() async throws {
         let provider = MockProvider()
         provider.items = [Self.item("b1")]
@@ -89,12 +89,29 @@ struct LibraryRowsRetryTests {
         provider.listFailure = ListNotReadForTheWitness()
         let since = Date()
         await model.loadLibrary()
-        #expect(model.entries.contains { $0.id == "b1" } && model.errorMessage == nil)
+        #expect(model.entries.contains { $0.id == "b1" }, "the books are gone")
+        #expect(model.errorMessage == ErrorSentence.of(ListNotReadForTheWitness()) && !model.isShowingOfflineCache, "the page says \(model.errorMessage ?? "nothing")")
         #expect(try AppLogLines.library(since: since, prefix: "LIBRARY load failed: ListNotReadForTheWitness").count == 1)
         provider.listFailure = CancellationError()
         await model.loadLibrary()
-        #expect(model.entries.contains { $0.id == "b1" })
+        #expect(model.entries.contains { $0.id == "b1" } && model.errorMessage == nil)
         #expect(try AppLogLines.library(since: since, prefix: "LIBRARY load failed: CancellationError").isEmpty, "a cancelled load reads as a failure")
+    }
+
+    @Test("what the page says beside the kept books ends with the next list, also with one that came without a load", .ownStores, arguments: [true, false])
+    func theSentenceBesideTheBooksEnds(byLoad: Bool) async throws {
+        let provider = MockProvider()
+        provider.items = [Self.item("b1")]
+        let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        provider.listFailure = ListNotReadForTheWitness()
+        await model.loadLibrary()
+        #expect(model.errorMessage != nil, "the page says nothing beside the kept books")
+
+        provider.listFailure = nil
+        if byLoad { await model.loadLibrary() } else { await model.refreshProgress() }
+        #expect(model.errorMessage == nil && model.entries.map(\.id) == ["b1"], "the page still says \(model.errorMessage ?? "-")")
     }
 
     private static func item(_ id: String, title: String? = nil, author: String? = nil, series: String? = nil,

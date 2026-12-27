@@ -112,7 +112,7 @@ struct LibraryFallbackTests {
         provider.listFailure = ListNotRead()
         let model = LibraryViewModel(provider: provider, database: database)
         await model.loadLibrary()
-        #expect(shown(model) == ["b1"] && model.errorMessage == nil)
+        #expect(shown(model) == ["b1"] && model.errorMessage != nil, "the page says nothing beside the kept books")
     }
 
     @Test("after another library was chosen, a failed load takes the books of the one before off the page")
