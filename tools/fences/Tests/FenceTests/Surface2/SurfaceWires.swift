@@ -253,6 +253,8 @@ extension SourceFences.SurfacePlaceFenceTests {
                 otherwise: "the page fails over the kept detail"),
         Passage(text: "if BookDownloadShown.stored(deletable: downloadManager.isDeletableDownload(itemId: itemId), hasPhase: downloadManager.phase[itemId] != nil) {", places: ["Sources/Views/BookDetailScreen.swift": 1],
                 otherwise: "the stored form covers a running repair"),
+        Passage(text: "if downloadManager.isDeletableDownload(itemId: itemId) { deleteButton }", places: ["Sources/Views/BookDetailScreen.swift": 1],
+                otherwise: "a stored book whose check failed cannot be deleted on its page"),
         Passage(text: ".frame(width: percentWidth, alignment: .trailing)", places: ["Sources/Views/BookDetailScreen.swift": 1],
                 otherwise: "the percentage is cut in a large text size"),
         Passage(text: ".font(.system(size: playGlyph))", places: ["Sources/Views/BookGridComponents.swift": 1],
