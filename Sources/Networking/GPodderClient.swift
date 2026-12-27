@@ -109,6 +109,20 @@ final class GPodderClient {
         return try Self.logged(data, label: "subscriptions") { try Self.parseSubscriptions($0) }
     }
 
+    /// Whether the server's answer about changes covers every device of the
+    /// account. gpodder.net keeps the changes per device.
+    var answersForEveryDevice: Bool {
+        guard let host = config.baseURL.host()?.lowercased() else { return false }
+        return host != "gpodder.net" && !host.hasSuffix(".gpodder.net")
+    }
+
+    /// What changed in the subscriptions since a moment of the server's
+    /// clock, in seconds. An answer of another form throws.
+    func subscriptionChanges(since: Int) async throws -> GPodderSubscriptionChanges {
+        let data = try await send(request(subsPath, method: "GET", query: [URLQueryItem(name: "since", value: String(since))]))
+        return try Self.logged(data, label: "subscription changes") { try Self.parseChanges($0) }
+    }
+
     /// Upload subscription changes (add/remove of feed URLs).
     func uploadSubscriptions(add: [String], remove: [String]) async throws {
         let body = try JSONBody.data(["add": add, "remove": remove])
@@ -340,6 +354,16 @@ final class GPodderClient {
         if let arr = try? JSONDecoder().decode([String].self, from: data) { return arr }
         if let changes = try? JSONDecoder().decode(SubChanges.self, from: data) { return changes.add }
         throw GPodderError.badPayload
+    }
+
+    /// The answer about changes, whole: both lists and the server's time.
+    nonisolated static func parseChanges(_ data: Data) throws -> GPodderSubscriptionChanges {
+        do {
+            let changes = try JSONDecoder().decode(SubChanges.self, from: data)
+            return GPodderSubscriptionChanges(add: changes.add, remove: changes.remove, timestamp: changes.timestamp)
+        } catch {
+            throw GPodderError.badPayload
+        }
     }
 
     /// Wraps a parse with the line of a body that does not read: its size

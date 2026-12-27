@@ -250,6 +250,11 @@ final class PodcastSubscriptions: ObservableObject {
 
     /// The app's choice sync; nil for a store a test builds.
     private var choiceSync: UserChoiceCloudSync?
+    /// When a feed the account's list took away was left on the other device,
+    /// in milliseconds; nil when nobody knows. A witness hands in its own.
+    lazy var leftElsewhereMs: @MainActor (_ feedKey: String) -> Double? = { [weak self] feedKey in
+        self?.choiceSync?.localStamps()?[UserChoiceCatalog.subscriptionPrefix + feedKey]
+    }
     #if DEBUG
     /// Test seam: the directory the free twin is searched in.
     var _testDirectory: (any PodcastDirectory)?
@@ -2097,9 +2102,10 @@ final class PodcastSubscriptions: ObservableObject {
         Set(GPodderUnsubscribe.waiting(in: defaults).filter { $0.goesOut(in: defaults) }.map(\.feed))
     }
 
-    nonisolated static func recordUserRemovedFeed(_ norm: String, defaults: UserDefaults = AppStorageKeys.store) {
+    /// `leftOffMs`: when it was left, for one left while gpodder is off.
+    nonisolated static func recordUserRemovedFeed(_ norm: String, leftOffMs: Double? = nil, defaults: UserDefaults = AppStorageKeys.store) {
         let others = GPodderUnsubscribe.waiting(in: defaults).filter { !($0.feed == norm && $0.goesOut(in: defaults)) }
-        GPodderUnsubscribe.keep(others + [.init(feed: norm, account: AccountStamp.now(.gpodder, in: defaults))], in: defaults)
+        GPodderUnsubscribe.keep(others + [.init(feed: norm, account: AccountStamp.now(.gpodder, in: defaults), leftOffMs: leftOffMs)], in: defaults)
     }
 
     /// Takes the sent ones out, and those made with no gpodder set up once

@@ -6,12 +6,14 @@
 import Foundation
 import OSLog
 
-/// The two questions the subscription round asks the server, so a witness
+/// The questions the subscription round asks the server, so a witness
 /// can stand in for gpodder with a list in memory.
 @MainActor
 protocol GPodderSubscriptionTransport: AnyObject {
     func subscriptions() async throws -> [String]
     func uploadSubscriptions(add: [String], remove: [String]) async throws
+    var answersForEveryDevice: Bool { get }
+    func subscriptionChanges(since: Int) async throws -> GPodderSubscriptionChanges
 }
 
 extension GPodderClient: GPodderSubscriptionTransport {}

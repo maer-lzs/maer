@@ -14,6 +14,11 @@ nonisolated struct GPodderUnsubscribe: Codable, Equatable {
     let feed: String
     /// Nil when nobody was signed in to gpodder.
     var account: AccountStamp? = nil
+    /// When the feed was left while gpodder was switched off, by the device's
+    /// clock in milliseconds: the server is asked first who followed it since
+    /// (`GPodderLateUnsubscribe`). Nil for one made while it was on, and in an
+    /// entry of an earlier build.
+    var leftOffMs: Double? = nil
 
     /// Whether it is for the account signed in now. One of nobody goes out
     /// to nobody.
