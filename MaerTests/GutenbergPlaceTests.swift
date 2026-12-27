@@ -50,10 +50,13 @@ struct GutenbergPlaceTests {
         /// The durations count as real.
         var isReal: Bool { StandWrite.allowed(itemId: id, provider: provider) }
 
-        /// The next start: another player over the same places.
-        func again() async throws -> PlayerViewModel {
+        /// The next start: another player over the same places. `read`: the
+        /// title as it was answered before; without it the source is asked,
+        /// and with a stand it waits for every duration.
+        func again(over read: LibraryItemDetail? = nil) async throws -> PlayerViewModel {
             let next = GutenbergPlaceTests.player(provider, places)
-            await next.load(item: try await provider.fetchItemDetail(itemId: id))
+            let detail = if let read { read } else { try await provider.fetchItemDetail(itemId: id) }
+            await next.load(item: detail)
             OnThisMachine.holds(next)
             return next
         }
@@ -64,7 +67,9 @@ struct GutenbergPlaceTests {
     }
 
     /// Its parts lie at the held host, its cover nowhere: the case carries `.heldTrack`.
-    static func playing(failFrom: Int? = nil, kbps: [Int: Double] = [:], holdBehind: Bool = false) async throws -> Playing {
+    /// `places` in memory unless the case hands in its own.
+    static func playing(failFrom: Int? = nil, kbps: [Int: Double] = [:], holdBehind: Bool = false,
+                        places: EstimatedPlace = EstimatedPlace(database: nil)) async throws -> Playing {
         lastNumber += 1
         let id = FreeCatalog.gutenbergPrefix + String(lastNumber)
         let (works, reads, settings) = Self.parts(lastNumber, kbps: kbps, failFrom: failFrom, holdFrom: holdBehind ? behindFrom : nil,
@@ -73,7 +78,6 @@ struct GutenbergPlaceTests {
         let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
         GutenbergFirstSoundTests.giveNoCover(lastNumber, in: provider)
         let detail = try await provider.gutenbergDetail(itemId: id, works: works)
-        let places = EstimatedPlace(database: nil)
         let player = Self.player(provider, places)
         await player.load(item: detail)
         OnThisMachine.holds(player)

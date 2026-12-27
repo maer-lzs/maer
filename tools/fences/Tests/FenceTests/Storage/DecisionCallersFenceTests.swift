@@ -169,6 +169,7 @@ extension SourceFences {
             Row("self.noteListeningHistory(", ["ViewModels/PlayerViewModel.swift"], "the tick notes a hearing once"),
             Row("PodcastListenLog.shared.followAtStart()", ["ViewModels/AppHousekeeping.swift"], "the log follows its account at the start"),
             Row("ListenHistory.shared.followAtStart()", ["ViewModels/AppHousekeeping.swift"], "the history follows its account at the start"),
+            Row("EstimatedPlace.shared.followAtStart()", ["ViewModels/AppHousekeeping.swift"], "the kept places follow their account at the start"),
 
             // The hand-over of a stock to another account: one mantle, and
             // the logs hold none of it.

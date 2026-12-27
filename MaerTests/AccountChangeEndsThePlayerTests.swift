@@ -23,6 +23,13 @@ struct AccountChangeEndsThePlayerTests {
         coordinator.endForAnotherAccount()
     }
 
+    /// What the app does at its start, before anything plays or syncs
+    /// (`MaerApp`, held by the fence `OnePlaceFenceTests`).
+    private static func whatTheStartDoes(at register: AccessRegister, known: Bool = true) {}
+
+    /// Whether that start may judge by what the session read.
+    private static func knows(_ session: MaerSyncSession) -> Bool { session.identity != nil }
+
     /// Hands its runner's stock over and leaves the carrier as it is.
     private final class HandOverOnly: AccessFollower {
         let followerName: String
@@ -220,6 +227,104 @@ struct AccountChangeEndsThePlayerTests {
             }
             #expect(later.activeItem == nil && later.viewModel == nil, "the last title of the person before opened")
         }
+    }
+
+    @Test("a last title that still resolves when another person signs in opens for nobody, neither at a start nor in the bar, also while the choices could not be handed over",
+          arguments: [Asks.theBar, .theStart], [true, false])
+    func aLastTitleStillResolving(asks: Asks, held: Bool) async throws {
+        try await Self.with { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            // As after a start of the app: nothing is open.
+            let later = CoordinatorRig.make(provider: rig.source)
+            rig.follows(later)
+            defer { later.viewModel?.stop() }
+            let gate = BulkImportTests.Gate()
+            var resolves = false
+            later._testStandbyAnswer = { id in
+                resolves = true
+                await gate.pass()
+                return Rig.title(id)
+            }
+            let asking = Task {
+                if asks == .theBar { await later.refreshStandbyFromTruth() } else { await later.restoreLastSession(from: []) }
+            }
+            await eventually("the last title resolves") { resolves }
+            if held { rig.choices.subscriptionsFollow = { _, _ in false } }
+            rig.signsIn("account-b")
+            Self.whatTheAppDoes(at: later)
+            gate.open()
+            await asking.value
+            #expect(later.activeItem == nil && later.viewModel == nil, "the last title of the person before opened")
+        }
+    }
+
+    @Test("the app ends between the stored sign-in and the hand-over: the next start makes up for it, with the sync on and off, and the return of the person before is a change",
+          arguments: [true, false])
+    func theAppEndedBeforeTheHandOver(syncOn: Bool) async throws {
+        try await Self.with { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            try rig.hears(to: 30)
+            try await rig.pauses()
+            AppStorageKeys.set(syncOn, for: AppStorageKeys.podcastICloudSync)
+            // The access of the next person is stored, and the app ends.
+            rig.coordinator.endPlayback(ownedBy: { _ in true })
+            rig.scope = "account-b"
+
+            Self.whatTheStartDoes(at: rig.register)
+            rig.places.reconcile()
+            #expect(rig.place == nil, "the next person listens on the places of the one before: \(String(describing: rig.place))")
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            try rig.hears(to: 5)
+            try await rig.pauses()
+
+            // One more start of the same person changes nothing.
+            Self.whatTheStartDoes(at: rig.register)
+            #expect(rig.place == 5 && rig.coordinator.viewModel != nil, "a start of the same person is taken for a change")
+
+            rig.signsIn("account-a")
+            #expect(rig.coordinator.activeItem == nil && rig.coordinator.viewModel == nil, "the title of the person in between stands in the bar")
+            #expect(rig.place == 30, "at the return the place is \(String(describing: rig.place))")
+            rig.signsIn("account-b")
+            #expect(rig.place == 5, "the place of the person in between is \(String(describing: rig.place))")
+        }
+    }
+
+    /// What a start finds that says nothing of another person.
+    nonisolated enum Unsure: CaseIterable, Sendable {
+        /// The access or its account does not read yet.
+        case notRead
+        case signedOut
+        /// The device never had an account: the next sign-in takes its stock.
+        case noOwner
+    }
+
+    @Test("a start that does not know who is signed in moves nothing", arguments: Unsure.allCases)
+    func anUnsureStartMovesNothing(_ what: Unsure) async throws {
+        try await Self.with(what == .noOwner ? nil : "account-a") { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            try rig.hears(to: 30)
+            try await rig.pauses()
+            rig.scope = what == .signedOut ? nil : "account-b"
+            Self.whatTheStartDoes(at: rig.register, known: what != .notRead)
+            #expect(rig.place == 30 && rig.coordinator.viewModel != nil, "the stock moved")
+        }
+    }
+
+    @Test("the start judges only an access that reads, with an account whose service is known by its key")
+    func whenTheStartKnows() {
+        let settings = OwnDefaults()
+        defer { settings.remove() }
+        func session(_ identity: MaerSyncIdentity?, access: MaerSyncAccess?, unknown: Bool = false) -> MaerSyncSession {
+            MaerSyncSession(transport: MaerSyncCarrierTests.FakeTransport(), announcer: MaerSyncCarrierTests.FakeAnnouncer(),
+                            access: { access }, identity: { identity }, accessUnknown: { unknown }, deviceId: { "dev-a" }, defaults: settings.defaults)
+        }
+        let (account, access) = (MaerSyncIdentityTests.identityA, MaerSyncIdentityTests.accessA)
+        #expect(Self.knows(session(account, access: access)))
+        #expect(!Self.knows(session(account, access: nil, unknown: true)), "the keychain does not read")
+        #expect(!Self.knows(session(nil, access: access, unknown: true)), "the key of the service does not read")
+        #expect(!Self.knows(session(nil, access: nil)), "nobody is signed in")
+        #expect(!Self.knows(session(.init(service: "address:https://sync.example.test", owner: account.owner), access: access)),
+                "the service is known by its address alone")
     }
 
     nonisolated enum NoChange: CaseIterable, Sendable {

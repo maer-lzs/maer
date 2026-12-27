@@ -51,6 +51,10 @@ extension SourceFences {
                   stock: ["AccessFollowers.swift": 1]),
             Place(what: "the last word of the player before that end", forms: ["viewModel?.holdForAccountSwitch()"],
                   stock: ["PlayerCoordinator.swift": 1]),
+            Place(what: "the hand-over a start makes up for, before anything plays or syncs", forms: ["AccessFollowers.makeUpAtStart()"],
+                  stock: ["MaerApp.swift": 1]),
+            Place(what: "that start judges by what the session knows", forms: ["makesUpAtStart(known: MaerSyncCarriers.session.knowsItsAccount)"],
+                  stock: ["AccessFollowers.swift": 1]),
             // The scene coming back asks the runners in one function, whose
             // order the cases of the app hold.
             Place(what: "the runners asked when the scene comes back", forms: ["refreshCarriersOnReturn("],
