@@ -213,6 +213,24 @@ struct FastSkipsTests {
         #expect(asked.beforeTime == 20 && asked.afterTime == 45, "the question names \(asked.beforeTime) to \(asked.afterTime)")
     }
 
+    @Test("a place chosen while a skip waits for the other device ends that skip: the next one counts from the chosen place alone")
+    func aChosenPlaceEndsTheSkipsThatWait() async throws {
+        let still = try await Still()
+        defer { still.end() }
+        still.host.holds.insert(still.id)
+        still.model._testPaused(minutesAgo: 90)
+        still.model.skip(by: 15)
+        try #require(still.model.pendingSkipTarget == nil && still.model.currentTime == 10, "the precondition: the skip waits")
+        let chosen = Task { await still.model.seek(to: 30) }
+        await eventually("the chosen place stands") { still.model.currentTime == 30 }
+        still.model.skip(by: 5)
+        #expect(still.model.pendingSkipTarget == 35, "the skip from before still waits: \(String(describing: still.model.pendingSkipTarget))")
+        still.host.release(still.id)
+        await chosen.value
+        await eventually("the next skip lands") { still.model.currentTime == 35 }
+        #expect(still.model.currentTime == 35, "the title stands at \(still.model.currentTime)")
+    }
+
     @Test("a source that never answers holds the skip no longer than a start", arguments: Press.allCases)
     func aDeafSourceDoesNotHoldTheSkip(_ press: Press) async throws {
         let still = try await Still()

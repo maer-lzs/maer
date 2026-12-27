@@ -370,6 +370,26 @@ struct LostSongTests {
                 "each song is a title of its own, and nothing says that there were three")
     }
 
+    @Test("the third lost song in a row ends the walk through Up Next too, and the song behind it waits", arguments: [Lost.gone, .unnamed])
+    func threeInARowEndTheWalkThroughUpNext(_ lost: Lost) async throws {
+        let list = try List(5, lost: [1: lost, 2: lost, 3: lost])
+        defer { list.end() }
+        list.songs.dropFirst().forEach { list.coordinator.orders.playLast($0) }
+        await Reachability.$assumed.withValue(true) {
+            await list.coordinator.open(item: TitleHost.item(list.songs[0]))
+            list.coordinator.viewModel?.onBookFinished?(list.songs[0])
+            await eventually("the third lost song stands there with its sentence, or the walk went past it") {
+                list.host.asked.contains(list.songs[4])
+                    || (list.stands == 3 && list.notices.held != nil && !list.coordinator.isChangingTitle
+                        && list.coordinator.viewModel?.isPlaying == false)
+            }
+            for _ in 0..<20 { await Task.yield() }
+        }
+        #expect(list.stands == 3, "song \(list.stands ?? -1) stands in the player")
+        #expect(!list.host.asked.contains(list.songs[4]), "the walk went on behind the third lost song")
+        #expect(list.coordinator.orders.ids == Array(list.songs.dropFirst()), "Up Next lost \(4 - list.coordinator.orders.ids.count) songs")
+    }
+
     @Test("without a network the list stays at its song")
     func aListWithoutANetworkStays() async throws {
         let list = try List(3, lost: [0: .gone])
