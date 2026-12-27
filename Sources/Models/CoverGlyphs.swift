@@ -6,10 +6,13 @@
 import Foundation
 
 /// A state mark on a cover. All of them stand at the top right, one under
-/// the other, in the order of the cases: what the tile is, whether one may
-/// open it, whether it is here, what one did with it, the favourite, a
-/// count. What one taps stands at the bottom right and is no mark.
+/// the other, in the order of the cases: a count, what the tile is, whether
+/// one may open it, whether it is here, what one did with it, the
+/// favourite. What one taps stands at the bottom right and is no mark.
 nonisolated enum CoverGlyph: Int, CaseIterable, Comparable, Sendable {
+    /// New episodes or the number in a series, in its own signal colour. At
+    /// the very top, where every red number stands.
+    case count
     /// The kind of a tile in a mixed row.
     case kind
     /// Premium or refused.
@@ -20,8 +23,6 @@ nonisolated enum CoverGlyph: Int, CaseIterable, Comparable, Sendable {
     case finished
     /// The favourite station.
     case favourite
-    /// New episodes or the number in a series, in its own signal colour.
-    case count
 
     static func < (lhs: CoverGlyph, rhs: CoverGlyph) -> Bool { lhs.rawValue < rhs.rawValue }
 }
@@ -44,15 +45,16 @@ nonisolated enum CoverAvailability: Equatable, Sendable {
 /// Which marks a cover shows and which it only says.
 nonisolated enum CoverGlyphs {
     /// The marks in the order of the stack, as many as `room` shown, the
-    /// rest hidden (the tile says them to VoiceOver). Availability is never
-    /// the one hidden while there is room for a mark at all: a dimmed cover
-    /// alone does not carry the state, so the marks above it give way.
+    /// rest hidden (the tile says them to VoiceOver). The count is never the
+    /// one hidden while there is room for a mark at all. Availability is the
+    /// next to stay: a dimmed cover alone does not carry the state, so the
+    /// marks between the two give way.
     /// A mark given twice stands once.
     static func stack(_ present: [CoverGlyph], room: Int) -> (shown: [CoverGlyph], hidden: [CoverGlyph]) {
         let ordered = Array(Set(present)).sorted()
         let fits = min(max(room, 0), ordered.count)
         var shown = Array(ordered.prefix(fits))
-        if fits > 0, ordered.contains(.availability), !shown.contains(.availability) {
+        if ordered.contains(.availability), !shown.contains(.availability), let last = shown.last, last != .count {
             shown[fits - 1] = .availability
             shown.sort()
         }
@@ -65,8 +67,8 @@ nonisolated enum CoverGlyphs {
     /// of the room.
     static func marks(hasKind: Bool, locked: Bool, availability: CoverAvailability?,
                       finished: Bool, favourite: Bool, hasCount: Bool) -> [CoverGlyph] {
-        (hasKind ? [.kind] : []) + (locked ? [.lock] : []) + (availability == nil ? [] : [.availability])
-            + (finished ? [.finished] : []) + (favourite ? [.favourite] : []) + (hasCount ? [.count] : [])
+        (hasCount ? [.count] : []) + (hasKind ? [.kind] : []) + (locked ? [.lock] : []) + (availability == nil ? [] : [.availability])
+            + (finished ? [.finished] : []) + (favourite ? [.favourite] : [])
     }
 
     /// How many marks of `glyphSide` fit above the control at the bottom

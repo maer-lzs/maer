@@ -118,8 +118,8 @@ struct CoverGlyphStack<Glyph: View>: View {
 }
 
 /// THE marks of every tile: the stack with the standard view of each mark,
-/// from the states the tile hands over (kind, lock, availability, finished,
-/// favourite, count). Which marks stand comes from `CoverGlyphs.marks`; a
+/// from the states the tile hands over (count, kind, lock, availability,
+/// finished, favourite). Which marks stand comes from `CoverGlyphs.marks`; a
 /// mark is present only when it has something to say. No tile builds its
 /// own stack.
 struct StandardCoverMarks: View {

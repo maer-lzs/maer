@@ -35,6 +35,14 @@ same password again, Mär emptied the field without a word, and you had to type
 it twice. Now what you type counts. A password that only stood in the field
 still goes to no other server, and the page says why the field is empty.
 
+**The red number stands at the very top.** On every cover the number of new
+episodes now stands at the top right, above the lock and every other mark, and
+it stays on small covers.
+
+**Folders and playlists fill their picture.** With two covers a folder or a
+playlist showed an empty field. Now two covers share the picture and four stand
+as a grid, in the car too.
+
 **A busy Pocket Casts is named as such.** When Pocket Casts was overloaded or
 down during an import, Mär said that it had changed its interface. Now it says
 that Pocket Casts is not reachable, and you can try again later.

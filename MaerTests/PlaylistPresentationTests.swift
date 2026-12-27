@@ -55,6 +55,27 @@ struct PlaylistPresentationTests {
         }
     }
 
+    /// The pictures of the car are drawn, not laid out: the same fields.
+    @Test("the car draws the mosaic the app shows", arguments: [1, 2, 3, 4])
+    @MainActor func theCarDrawsTheSameMosaic(count: Int) async throws {
+        let colours = [UIColor.red, .blue, .green, .white].prefix(count)
+        var addresses: [URL] = []
+        for colour in colours { addresses.append(try await ViewPicture.cover(colour)) }
+        let app = try ViewPicture(PlaylistArtwork(playlistID: "x", coverURLs: addresses, cornerRadius: 0), width: 200, height: 200)
+        let covers = colours.map { colour in
+            UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+                colour.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+            }
+        }
+        let picture = try #require(CarPlaySceneDelegate.mosaicPicture(of: covers))
+        let car = try ViewPicture(Image(uiImage: picture).resizable(), width: 200, height: 200)
+        for (x, y) in [(50, 50), (150, 50), (50, 150), (150, 150)] {
+            #expect(car[x, y].distance(to: app[x, y]) < 60, "the car shows something else at \(x), \(y)")
+        }
+        #expect(CarPlaySceneDelegate.mosaicPicture(of: []) == nil)
+    }
+
     /// A cover known by its address but not there yet, or never to come,
     /// keeps its field in the tint, so the mosaic does not jump as covers
     /// land; no other field is empty.

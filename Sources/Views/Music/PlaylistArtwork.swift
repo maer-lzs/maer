@@ -5,15 +5,15 @@
 
 import SwiftUI
 
-/// THE playlist cover: up to three album covers, two small squares on top
-/// and one big square below (the server's single playlist cover is
-/// deliberately ignored for a uniform look); a slot without a cover takes
-/// the tint, one cover alone fills the square, and with none the
-/// `music.note.list` glyph (or the one handed in) stands in the middle of the visible square. Built directly by `PlaylistCard`, the
-/// playlist page and the source tiles of the Browse page.
+/// THE mosaic of a playlist, a podcast folder and a source: up to four
+/// covers that fill the square (`PlaylistPresentation.mosaicRows`; the
+/// server's single playlist cover is deliberately ignored for a uniform
+/// look). A cover that is not there yet keeps its field in the tint, and
+/// with no cover at all the `music.note.list` glyph (or the one handed in)
+/// stands in the middle of the tint.
 struct PlaylistArtwork: View {
     let playlistID: String
-    /// The album cover URLs, in order; up to three are drawn.
+    /// The album cover URLs, in order; up to four are drawn.
     let coverURLs: [URL]
     /// The card row embeds the mosaic flush inside a larger rounded card:
     /// corner 0 there; standalone uses keep the default.
@@ -23,32 +23,30 @@ struct PlaylistArtwork: View {
     var glyph: String = "music.note.list"
 
     var body: some View {
-        // Two small squares on top (half width each) over one big square
-        // (full width), one and a half widths tall. The frame below is
-        // square, so the big square shows its upper half. Fewer than three
-        // unique covers fill with the deterministic tint, never stretch or
-        // stack. Every card in a row is exactly the same size.
+        // Every cover is drawn square in its field's width; a field half as
+        // high cuts it off below. Every card in a row is exactly the same size.
         GeometryReader { geo in
             let w = geo.size.width
-            let used = PlaylistPresentation.mosaicTileCount(coverURLs.count)
-            if PlaylistPresentation.coverFillsSquare(coverURLs.count) {
-                // One cover fills the square, not the big slot's upper half.
-                tile(coverURLs[0]).frame(width: w, height: w)
-            } else {
-                VStack(spacing: 0) {
+            let rows = PlaylistPresentation.mosaicRows(coverURLs.count)
+            if rows.isEmpty { tint }
+            VStack(spacing: 0) {
+                ForEach(rows, id: \.self) { row in
                     HStack(spacing: 0) {
-                        slot(coverIndex: 1, used: used).frame(width: w / 2, height: w / 2)
-                        slot(coverIndex: 2, used: used).frame(width: w / 2, height: w / 2)
+                        ForEach(row, id: \.self) { index in
+                            let side = w / CGFloat(row.count)
+                            tile(coverURLs[index])
+                                .frame(width: side, height: side)
+                                .frame(height: w / CGFloat(rows.count), alignment: .top)
+                                .clipped()
+                        }
                     }
-                    slot(coverIndex: 0, used: used)
-                        .frame(width: w, height: w)
                 }
             }
         }
         // The square tile geometry of the other card rows (MediaTile family).
         .aspectRatio(1, contentMode: .fit)
         // An empty playlist's glyph in the middle of the visible square, over
-        // the frame and not on a slot, whose lower half the frame cuts off.
+        // the frame.
         // The glyph is part of the picture, so it grows with the square like
         // the radio placeholder (`side * 0.3`), not with the text size.
         .overlay {
@@ -62,18 +60,6 @@ struct PlaylistArtwork: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-    }
-
-    /// Slot 0 = the big bottom square (first cover, most prominent);
-    /// slots 1/2 = the small top squares (second/third cover); a slot without
-    /// a unique cover renders the tint tile.
-    @ViewBuilder
-    private func slot(coverIndex: Int, used: Int) -> some View {
-        if coverIndex < used {
-            tile(coverURLs[coverIndex])
-        } else {
-            tint
-        }
     }
 
     private func tile(_ url: URL) -> some View {

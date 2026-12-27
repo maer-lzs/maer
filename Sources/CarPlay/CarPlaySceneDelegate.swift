@@ -508,19 +508,33 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
     }
 
-    /// A list's picture from the covers of its titles, as its card shows
-    /// them: four as a square of four, fewer as the first alone.
+    /// A list's picture from the covers of its titles, each once, as its
+    /// card in the app shows them.
     private func mosaic(_ addresses: [URL]) async -> UIImage? {
-        // The four covers side by side; the ones that load keep their order.
-        let loaded = await InOrderLoads.all(Array(addresses.prefix(4))) { [weak self] address in await self?.thumbnail(address) }
-        let covers = loaded.compactMap { $0 }
-        guard let first = covers.first else { return nil }
-        guard covers.count == 4 else { return first }
-        let side = Self.coverSide
-        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-            for (index, cover) in covers.enumerated() {
-                cover.draw(in: CGRect(x: CGFloat(index % 2) * side / 2, y: CGFloat(index / 2) * side / 2,
-                                      width: side / 2, height: side / 2))
+        var seen: Set<URL> = []
+        let asked = Array(addresses.filter { seen.insert($0).inserted }.prefix(PlaylistPresentation.mosaicSlots))
+        // The covers side by side; the ones that load keep their order.
+        let loaded = await InOrderLoads.all(asked) { [weak self] address in await self?.thumbnail(address) }
+        return Self.mosaicPicture(of: loaded.compactMap { $0 })
+    }
+
+    /// The covers in the fields of the one mosaic rule; a wide field shows
+    /// the upper half of its cover.
+    static func mosaicPicture(of covers: [UIImage]) -> UIImage? {
+        guard covers.count > 1 else { return covers.first }
+        let side = coverSide
+        let rows = PlaylistPresentation.mosaicRows(covers.count)
+        let height = side / CGFloat(rows.count)
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
+            for (y, row) in rows.enumerated() {
+                let width = side / CGFloat(row.count)
+                for (x, index) in row.enumerated() {
+                    let field = CGRect(x: CGFloat(x) * width, y: CGFloat(y) * height, width: width, height: height)
+                    context.cgContext.saveGState()
+                    context.clip(to: field)
+                    covers[index].draw(in: CGRect(origin: field.origin, size: CGSize(width: width, height: width)))
+                    context.cgContext.restoreGState()
+                }
             }
         }
     }
@@ -613,7 +627,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func listTile(_ list: MaerPlaylists.Playlist) async -> Tile {
         let session = self.session
         let covers = list.itemIds.prefix(8).compactMap { session.coverURL(forItemId: $0) }
-        let picture = await mosaic(Array(covers.prefix(4)))
+        let picture = await mosaic(covers)
             ?? Self.square(symbol: list.isRoutine ? "repeat" : "music.note.list")
         let id = list.id
         return Tile(image: picture, title: list.name, subtitle: nil) { [weak self] in

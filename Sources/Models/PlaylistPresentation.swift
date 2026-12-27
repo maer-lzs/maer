@@ -6,7 +6,7 @@
 import Foundation
 
 /// Pure, testable presentation rules for the music-tab playlist cards.
-/// The 2×2 mosaic degradation, the metadata line's duration, and the
+/// The fields of the cover mosaic, the metadata line's duration, and the
 /// "recently changed first" sort key. Foundation-only.
 nonisolated enum PlaylistPresentation {
     /// Whether a playlist card offers to shuffle. Shuffling nothing is not
@@ -33,23 +33,32 @@ nonisolated enum PlaylistPresentation {
                       allHere: !downloaded.isEmpty && !downloaded.contains(false))
     }
 
-    /// How many UNIQUE covers the portrait mosaic uses (one big and two
-    /// small slots): 0 → tint+glyph, 1 → the one cover fills the square
-    /// (`coverFillsSquare`), 2 → big + one small, 3 or more → all three
-    /// slots. Never more than `mosaicSlots`.
+    /// How many UNIQUE covers the mosaic uses, never more than `mosaicSlots`.
     static func mosaicTileCount(_ coverCount: Int) -> Int {
         min(max(coverCount, 0), mosaicSlots)
     }
 
     /// The slots of the mosaic, so a list's covers need not be gathered
     /// beyond them.
-    static let mosaicSlots = 3
+    static let mosaicSlots = 4
 
-    /// Whether the one cover fills the whole square instead of a slot. In
-    /// the mosaic the big slot shows only its upper half, under two tinted
-    /// squares; a list with one cover shows that cover.
-    static func coverFillsSquare(_ coverCount: Int) -> Bool {
-        mosaicTileCount(coverCount) == 1
+    /// THE rule of every mosaic: which cover stands where, by its index, the
+    /// rows from top to bottom, each row's fields equally wide and the rows
+    /// equally high. One cover fills the square, two share it one above the
+    /// other, three are two small ones over a wide one, four a grid. A wide
+    /// field shows the upper half of its cover. The first cover keeps the
+    /// bottom at every count, so the card's colour below it stays right and
+    /// the covers that stand keep their places when another one arrives. A
+    /// field is one known cover: it stays empty only while that picture is
+    /// not there.
+    static func mosaicRows(_ coverCount: Int) -> [[Int]] {
+        switch mosaicTileCount(coverCount) {
+        case 0: []
+        case 1: [[0]]
+        case 2: [[1], [0]]
+        case 3: [[1, 2], [0]]
+        default: [[1, 2], [0, 3]]
+        }
     }
 
     /// Pure, tested: pick the mosaic cover ids from a
