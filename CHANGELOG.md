@@ -599,7 +599,8 @@ progress stands until the server answers.
 
 **Without the server you see only the library you chose.** After a change of
 the library, books of the one before could stand there when the new one did
-not load. Now the page says that it could not load.
+not load. Now the page says that it could not load. It also says so, with
+Retry, when loading fails while the books from last time stand there.
 
 **The other device's episode is found again.** You pay for a podcast on one
 device and follow its free version on another, or its feed has moved: Mär now

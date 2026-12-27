@@ -940,10 +940,13 @@ final class LibraryViewModel: ObservableObject {
             } else if let cache = stored {
                 guard turn == serverTurn else { return isLoadingMore = false }
                 // Another error, but a cache exists: keep showing the last known
-                // state silently, without a misleading offline hint. Including
+                // state, without a misleading offline hint. Including
                 // clearing a leftover hint from an earlier offline load.
                 isShowingOfflineCache = false
                 knowsProgress = true
+                // The books stay, and the page says beside them why they are
+                // the kept ones.
+                if !error.isCancellation { errorMessage = ErrorSentence.of(error) }
                 await rebuild(items: cache.items, progress: cache.progress)
             } else {
                 errorMessage = ErrorSentence.of(error)
@@ -1317,6 +1320,8 @@ final class LibraryViewModel: ObservableObject {
         }
         guard stillHolds() else { return }
         isShowingOfflineCache = false
+        // The list came: the failure of the load before is over.
+        if tookList { errorMessage = nil }
         knowsProgress = true
         noteServerAnswer(progress)
         await rebuild(items: items, progress: progress)
