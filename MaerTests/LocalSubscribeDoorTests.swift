@@ -428,7 +428,7 @@ struct LocalSubscribeDoorTests {
         let onServer = String(localized: "Subscribed on Audiobookshelf")
         let unread = String(localized: "Audiobookshelf could not be read, so shows that may be subscribed there were not added here. Try again when the server is reachable.")
         let apart = PodcastSubscriptions.keptApartSentence("Show")
-        let unloaded = String(localized: "The feed could not be loaded.")
+        let unloaded = String(localized: "This podcast could not be loaded. Try again later.")
         // The button is the person's own tap: while the server is unread it
         // subscribes here with a note, like every tap.
         let answers: [(answer: PodcastSubscriptions.LocalSubscription, subscribed: Bool, fresh: String?, refused: String?)] = [

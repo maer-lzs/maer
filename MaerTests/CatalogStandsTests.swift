@@ -153,7 +153,7 @@ struct CatalogStandsTests {
         provider.musopenAllowed = { false }
         let refusal = try #require(await Self.failure(provider, id), "a title of a source switched off opened")
         #expect(!FreeCatalog.isGone(refusal), "the title is hidden as gone for a month")
-        #expect(FreeCatalog.failureReason(refusal, online: true) == String(localized: "This source is switched off."))
+        #expect(FreeCatalog.failureReason(refusal, online: true) == String(localized: "This source is off. Turn it on in Settings, under External Sources & Privacy."))
         provider.jamendoAllowed = { true }
         provider.musopenAllowed = { true }
         provider.fetchJamendoTrack = { _ in nil }

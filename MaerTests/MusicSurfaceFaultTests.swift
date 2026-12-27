@@ -406,7 +406,7 @@ struct PlaylistEditTests {
         stand.refuse("getAlbum")
         await add("sub:album:a")
         #expect(store.playlist(id: list.id)?.itemIds == [], "the album stands in the list as an entry")
-        #expect(presenter.message == String(localized: "Could not add to the playlist."))
+        #expect(presenter.message == String(localized: "Adding to the playlist did not fully work. Try again."))
 
         stand.refuse("getAlbum", false)
         await add("sub:album:a")

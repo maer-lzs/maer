@@ -118,7 +118,7 @@ struct GPodderNextcloudTests {
         let host = try await NextcloudHost.start(.init(hasApp: false))
         defer { host.stop() }
         let error = await #expect(throws: GPodderError.self) { try await client(host).login() }
-        #expect(error.map { ErrorSentence.of($0) } == String(localized: "Your Nextcloud is missing the app GPodder Sync. Install it there, then sign in again.") + " (404)")
+        #expect(error.map { ErrorSentence.of($0) } == String(localized: "Your Nextcloud needs the app “GPodder Sync”. Turn it on there, then try again.") + " (404)")
         host.change { $0.hasApp = true }
         try await client(host).login()
         host.change { $0.hasApp = false }
@@ -157,7 +157,7 @@ struct GPodderNextcloudTests {
         host.change { $0.isDisabled = true }
         let before = host.asked.count
         let error = await #expect(throws: GPodderError.self) { try await client(host).login() }
-        #expect(error.map { ErrorSentence.of($0) } == String(localized: "This account is disabled on the server.") + " (401)")
+        #expect(error.map { ErrorSentence.of($0) } == String(localized: "This account is locked on the server. Ask whoever runs the server.") + " (401)")
         #expect(host.asked.count - before == (isKnown ? 1 : 2), "the refused sign-in was repeated: \(host.asked.dropFirst(before))")
         let kept = await #expect(throws: GPodderError.self) { try await client(host).login() }
         #expect(kept?.errorDescription == error?.errorDescription, "the reason was forgotten")

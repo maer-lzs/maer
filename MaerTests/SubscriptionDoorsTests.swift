@@ -86,7 +86,7 @@ struct SubscriptionDoorsTests {
         subs._testFeedFetcher = { _ in .status(403) }
         await subs.adoptCloudSubscriptions(added: [(feedURL: Self.free, t: 1)], removed: []).value
         let run = try #require(subs.replaceAdoption(feedKey: key, newURL: "https://doors.example/new.xml"), "a marked feed takes no new link")
-        #expect(await run.value == .failed(sentence: String(localized: "The feed could not be loaded.")))
+        #expect(await run.value == .failed(sentence: String(localized: "This podcast could not be loaded. Try again later.")))
         #expect(subs.feedsNotFollowed[key] != nil, "the old feed waits no more")
         #expect(subs.replaceAdoption(feedKey: "unknown", newURL: Self.free) == nil)
     }

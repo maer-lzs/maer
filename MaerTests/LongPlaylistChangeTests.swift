@@ -99,7 +99,7 @@ struct LongPlaylistChangeTests {
         let listening = provider.librarySynced.sink { told += 1 }
         defer { listening.cancel() }
         #expect(await !presenter.addToServer(titles, playlistItemId: "\(prefix):playlist:p", on: provider))
-        #expect(presenter.message == String(localized: "Could not add to the playlist."))
+        #expect(presenter.message == String(localized: "Adding to the playlist did not fully work. Try again."))
         #expect(keeper.songs == Array(songs.prefix(100)), "the precondition: the first part landed")
         #expect(told == 1, "the count on the card stays the old one")
         #expect(await presenter.addToServer(titles, playlistItemId: "\(prefix):playlist:p", on: provider))
@@ -184,7 +184,7 @@ struct LongPlaylistChangeTests {
         #expect(presenter.message == String(localized: "Nothing to add."))
         block()
         #expect(await !presenter.addToServer(["\(prefix):playlist:q"], playlistItemId: "\(prefix):playlist:p", on: provider))
-        #expect(presenter.message == String(localized: "Could not add to the playlist."), "a server that is silent reads as an empty playlist")
+        #expect(presenter.message == String(localized: "Adding to the playlist did not fully work. Try again."), "a server that is silent reads as an empty playlist")
     }
 }
 #endif

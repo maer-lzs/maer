@@ -77,7 +77,7 @@ struct GPodderNextcloudSignInTests {
         defer { server.stop() }
         server.reply { _ in .answer(.status(404)) }
         let outcome = await NextcloudSignIn.run(at: server.url(), open: { _ in Issue.record("a page was opened") }, keep: Self.keep, wait: {})
-        #expect(outcome == .failed(String(localized: "This server has no sign-in in the browser. Enter your user name and password.")))
+        #expect(outcome == .failed(String(localized: "This server does not work with the browser. Enter your username and password above.")))
         #expect(server.requests.map(\.path) == ["/status.php"])
         #expect(nothingIsKept())
     }
@@ -108,7 +108,7 @@ struct GPodderNextcloudSignInTests {
         let host = try await NextcloudHost.start(.init(names: [part: "http://other.example/login/v2/poll"]))
         defer { host.stop() }
         let browser = Browser()
-        #expect(await signIn(at: host, browser) == .failed(String(localized: "The sign-in would lead to another address. Enter your user name and an app password instead.")))
+        #expect(await signIn(at: host, browser) == .failed(String(localized: "Your Nextcloud sent Mär to another address, so Mär stopped. In Nextcloud, under Security, create an app password. Enter it above with your username.")))
         #expect(browser.pages.isEmpty && host.asked.count == 2)
         #expect(nothingIsKept())
     }
@@ -150,7 +150,7 @@ struct GPodderNextcloudSignInTests {
         var moment = Date(timeIntervalSince1970: 0)
         let outcome = await NextcloudSignIn.run(at: host.server.url(), open: { _ in }, keep: Self.keep, now: { moment },
                                                 wait: { moment += NextcloudLogin.limit / 2 })
-        #expect(outcome == .failed(String(localized: "The sign-in in the browser took too long. Start it again.")))
+        #expect(outcome == .failed(String(localized: "Signing in took too long. Please start again.")))
         #expect(host.now.looksBefore == 997)
     }
 

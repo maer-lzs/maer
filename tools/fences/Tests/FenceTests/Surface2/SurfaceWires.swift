@@ -132,7 +132,7 @@ extension SourceFences.SurfacePlaceFenceTests {
         Passage(text: "catchUp.bump(loaded:", places: ["Sources/ViewModels/LibraryViewModel.swift": 1], otherwise: "the library drops an early event"),
         Passage(text: "catchUp.loaded()", places: ["Sources/ViewModels/LibraryViewModel.swift": 1], otherwise: "the library does not catch up on an early event"),
         Passage(text: "listenAgainTotal", otherwise: "Start counts what was heard in drawing"),
-        Passage(text: "switch Self.face(unread: unread, loaded: loaded, isEmpty: entries.isEmpty) { case .unreadable: EmptyStateView(\"Listening History\", systemImage: \"exclamationmark.triangle\", description: Text(\"Your listening history cannot be read on this device right now.\"))",
+        Passage(text: "switch Self.face(unread: unread, loaded: loaded, isEmpty: entries.isEmpty) { case .unreadable: EmptyStateView(\"Listening History\", systemImage: \"exclamationmark.triangle\", description: Text(\"Your listening history cannot be read right now. It is not deleted. Open this page again later.\"))",
                 places: ["Sources/Views/ListenHistoryScreen.swift": 1], otherwise: "a history that cannot be read is not said"),
         Passage(text: ".accessibilityElement(children: .ignore) .accessibilityLabel(Text(Self.barAccessibility(date: day.date, seconds: day.seconds).label)) .accessibilityValue(Text(Self.barAccessibility(date: day.date, seconds: day.seconds).value))",
                 places: [stats: 1], otherwise: "a bar says neither its day nor its time"),

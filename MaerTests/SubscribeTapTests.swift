@@ -41,7 +41,7 @@ struct SubscribeTapTests {
     /// half and the kept rows stay unless a subscription stands, and a
     /// failure is said.
     @Test("a failed or set-out tap keeps the remembered episodes and says so, a subscription clears them", .ownStores,
-          arguments: [SubscribeTap.failed(sentence: "The feed could not be loaded."), .alreadyHeld(sentence: "Held."),
+          arguments: [SubscribeTap.failed(sentence: "This podcast could not be loaded. Try again later."), .alreadyHeld(sentence: "Held."),
                       .setOut, .subscribed, .heldOnServer])
     func aFailedTapKeepsTheHeardEpisodes(_ tap: SubscribeTap) async throws {
         let defaults = AppStorageKeys.store
