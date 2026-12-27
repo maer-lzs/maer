@@ -228,13 +228,23 @@ struct SurfaceStateTests {
 
     @Test("a failed load is said beside the books of another source, and a load over them stays silent")
     func theShelf() {
-        #expect(BookshelfState.of(isLoading: false, error: "gone", holdsBooks: true) == .failed("gone"),
+        #expect(BookshelfState.of(isLoading: false, error: "gone", holdsBooks: true, sourceOn: true) == .failed("gone"),
                 "the server's books are missing without a word")
-        #expect(BookshelfState.of(isLoading: false, error: "gone", holdsBooks: false) == .failed("gone"))
-        #expect(BookshelfState.of(isLoading: true, error: nil, holdsBooks: false) == .loading)
-        #expect(BookshelfState.of(isLoading: true, error: nil, holdsBooks: true) == .shelf)
-        #expect(BookshelfState.of(isLoading: false, error: nil, holdsBooks: false) == .empty)
-        #expect(BookshelfState.of(isLoading: false, error: nil, holdsBooks: true) == .shelf)
+        #expect(BookshelfState.of(isLoading: false, error: "gone", holdsBooks: false, sourceOn: true) == .failed("gone"))
+        #expect(BookshelfState.of(isLoading: true, error: nil, holdsBooks: false, sourceOn: true) == .loading)
+        #expect(BookshelfState.of(isLoading: true, error: nil, holdsBooks: true, sourceOn: true) == .shelf)
+        #expect(BookshelfState.of(isLoading: false, error: nil, holdsBooks: false, sourceOn: true) == .empty)
+        #expect(BookshelfState.of(isLoading: false, error: nil, holdsBooks: true, sourceOn: true) == .shelf)
+    }
+
+    @Test("a source that is off is not called an empty library, nor one that loads or failed; other books stand alone")
+    func theShelfOfASourceThatIsOff() {
+        for isLoading in [false, true] {
+            for error in [nil, "gone"] as [String?] {
+                #expect(BookshelfState.of(isLoading: isLoading, error: error, holdsBooks: false, sourceOn: false) == .off)
+                #expect(BookshelfState.of(isLoading: isLoading, error: error, holdsBooks: true, sourceOn: false) == .shelf)
+            }
+        }
     }
 
     // MARK: The page of a book

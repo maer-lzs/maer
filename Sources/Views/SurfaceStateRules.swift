@@ -124,11 +124,14 @@ enum CoverPrewarm {
 
 /// What the library's section of the books tab says beside its grid. A
 /// failed load is said also while books of another source or of this device
-/// stand there: they are not the server's.
+/// stand there: they are not the server's. A source the person switched off
+/// is not asked, so nothing is known of its library, least of all that it
+/// is empty.
 nonisolated enum BookshelfState: Equatable, Sendable {
-    case loading, failed(String), empty, shelf
+    case loading, failed(String), empty, off, shelf
 
-    static func of(isLoading: Bool, error: String?, holdsBooks: Bool) -> BookshelfState {
+    static func of(isLoading: Bool, error: String?, holdsBooks: Bool, sourceOn: Bool) -> BookshelfState {
+        if !sourceOn { return holdsBooks ? .shelf : .off }
         if isLoading, !holdsBooks { return .loading }
         if let error { return .failed(error) }
         return holdsBooks ? .shelf : .empty

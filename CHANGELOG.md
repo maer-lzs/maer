@@ -13,11 +13,12 @@ sync removes no podcast. If the app is missing in your Nextcloud, Mär says so.
 A refused password is not tried again until you sign in again, because
 Nextcloud locks you out after ten failed attempts.
 
-**Messages say what you can do next.** When a source is off, Mär tells you where
-to turn it on. When a podcast, a file or a song could not be added, it says what
-to try, and when your listening history cannot be read, that nothing was
-deleted. Before Mär removes places from an earlier sign-in, it says that they
-cannot be brought back. Spanish, French and Italian follow.
+**Messages say what you can do next.** When a source is off, Mär tells you
+where to turn it on, also on the audiobooks page, which called the library
+empty. When a podcast, a file or a song could not be added, it says what to
+try, and when your listening history cannot be read, that nothing was deleted.
+Before Mär removes places from an earlier sign-in, it says that they cannot be
+brought back. Spanish, French and Italian follow.
 
 **Messages say what really happened.** When a song is skipped, Mär no longer
 reads "Playback error" while the music goes on. When your Audiobookshelf server

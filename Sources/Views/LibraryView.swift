@@ -1369,6 +1369,7 @@ struct LibraryView: View {
     /// invalidate).
     @AppStorage(AppStorageKeys.freeAudiobooksEnabled) private var catalogRowVisible = true
     @AppStorage(AppStorageKeys.rowBooksRecentVisible) private var recentRowVisible = true
+    @AppStorage(AppStorageKeys.absAudiobooksEnabled) private var absBooksOn = true
 
     /// Two honest questions instead of three levels: is the row visible,
     /// and is any of its sources allowed. A row whose every source is off
@@ -1482,7 +1483,7 @@ struct LibraryView: View {
     @ViewBuilder
     private var librarySectionState: some View {
         switch BookshelfState.of(isLoading: viewModel.isLoading, error: viewModel.errorMessage,
-                                 holdsBooks: !viewModel.entries.isEmpty) {
+                                 holdsBooks: !viewModel.entries.isEmpty, sourceOn: absBooksOn) {
         case .loading:
             ProgressView("Loading library…")
                 .frame(maxWidth: .infinity, minHeight: 120)
@@ -1502,6 +1503,10 @@ struct LibraryView: View {
                     Task { await viewModel.loadLibrary() }
                 }
             }
+            .frame(maxWidth: .infinity)
+        case .off:
+            EmptyStateView("No Audiobooks", systemImage: "books.vertical",
+                           description: Text("Audiobookshelf is off for audiobooks. Turn it on in Settings, under Audiobooks."))
             .frame(maxWidth: .infinity)
         case .shelf:
             EmptyView()

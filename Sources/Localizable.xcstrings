@@ -7229,6 +7229,34 @@
         }
       }
     },
+    "Audiobookshelf is off for audiobooks. Turn it on in Settings, under Audiobooks." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audiobookshelf ist für Hörbücher aus. Einschalten kannst du es in den Einstellungen unter „Hörbücher“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf is off for audiobooks. Turn it on in Settings, under Audiobooks."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf is off for audiobooks. Turn it on in Settings, under Audiobooks."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf is off for audiobooks. Turn it on in Settings, under Audiobooks."
+          }
+        }
+      }
+    },
     "Audiobookshelf podcasts" : {
       "localizations" : {
         "de" : {
