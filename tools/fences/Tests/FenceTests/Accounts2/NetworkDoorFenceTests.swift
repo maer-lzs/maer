@@ -159,6 +159,8 @@ extension SourceFences {
                                                     .onItsOwnHost("Sources/Networking/SubsonicClient.swift")),
             "Sources/Networking/JellyfinClient.swift": (1, "the secret of a look at Quick Connect",
                                                         .onItsOwnHost("Sources/Networking/JellyfinClient.swift")),
+            "Sources/Networking/NextcloudSignIn.swift": (1, "the word of a sign-in in the browser, written as a form into the body",
+                                                         .onItsOwnHost("Sources/Networking/GPodderClient.swift")),
             "Sources/Networking/PinchflatClient.swift": (1, "the server takes its route token only there",
                                                          .onItsOwnHost("Sources/Networking/PinchflatClient.swift")),
             "Sources/Models/ABSSingleSignOn.swift": (2, "the server exchanges the code and its check value from the address",

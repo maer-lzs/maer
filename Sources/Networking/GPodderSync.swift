@@ -706,15 +706,17 @@ final class GPodderSync {
     /// Signs this device out of gpodder: address, name, password and the
     /// state of the rounds go; nothing changes on the gpodder server. gpodder
     /// then follows the account that holds the subscriptions, so a new
-    /// sign-in starts as a first one. Answers false when the keychain keeps
-    /// the password: then nothing is changed, or it would go to the next
-    /// server that is signed in to.
+    /// sign-in starts as a first one. An access this app fetched itself is
+    /// given back by the page afterwards (`NextcloudSignIn.signedOut`). Answers
+    /// false when the keychain keeps the password: then nothing is changed,
+    /// or it would go to the next server that is signed in to.
     @discardableResult
     func disconnect(shelf: RestingShelf? = MaerDatabase.restingShelf) -> Bool {
         guard AppStorageKeys.setGpodderPassword("") else {
             Logger.gpodder.error("GPODDER not disconnected: the keychain keeps the password")
             return false
         }
+        NextcloudAccess.forget()
         // Disconnecting forgets the consent to send to a plain public address.
         CleartextConsent.forget(AppStorageKeys.gpodderServerURLValue)
         Self.leaveAccount(at: AppStorageKeys.gpodderServerURLValue)

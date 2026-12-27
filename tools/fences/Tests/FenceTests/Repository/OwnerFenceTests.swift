@@ -250,6 +250,8 @@ extension SourceFences {
                 "PodcastRecommendationsStore.swift": "a HEAD probe reduced to a Bool that orders tiles; a transport failure keeps the tile usable",
                 "FileDownloader.swift": "non-2xx bytes are not a track; there is no reader for a meaning on that path",
                 "GPodderClient+Nextcloud.swift": "404 is the app that is missing there, 401 counts toward a lock-out and 429 is the lock-out; the rule has no word for any of them",
+                "NextcloudLogin.swift": "404 is a sign-in nobody allowed yet, a meaning the rule has no word for",
+                "NextcloudSignIn.swift": "404 is a server without a sign-in in the browser, and a 401 while giving an app password back says that it is gone",
                 "HTTP.swift": "the page of a non-2xx answer is no file; its number travels to the caller as the error",
                 "GutenbergRoute.swift": "only a 5xx of Gutenberg's www sends a request to its mirror; the meaning `server` would send a 400 too, and an absence stays a finding",
                 "GutenbergMirror.swift": "hands the status of www to the mirror rule and keeps the mirror's answer only when it is a 2xx",

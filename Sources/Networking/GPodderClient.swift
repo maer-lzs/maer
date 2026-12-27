@@ -28,6 +28,13 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
     case tooManyAttempts
     /// A change the server answered with yes and does not show.
     case notKept
+    /// A server that has no sign-in in the browser.
+    case noBrowserSignIn
+    /// A sign-in in the browser that would lead to another host, or away
+    /// from https.
+    case signInElsewhere
+    /// Nobody allowed the sign-in in the browser in time.
+    case signInRanOut
     var errorDescription: String? {
         switch self {
         case .colonInUserName: return String(localized: "A gpodder user name cannot contain a colon.")
@@ -37,6 +44,9 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
         case .status, .notKept: return String(localized: "The server responded with an error.")
         case .appMissing: return String(localized: "Your Nextcloud is missing the app GPodder Sync. Install it there, then sign in again.")
         case .accountDisabled: return String(localized: "This account is disabled on the server.")
+        case .noBrowserSignIn: return String(localized: "This server has no sign-in in the browser. Enter your user name and password.")
+        case .signInElsewhere: return String(localized: "The sign-in would lead to another address. Enter your user name and an app password instead.")
+        case .signInRanOut: return String(localized: "The sign-in in the browser took too long. Start it again.")
         case .tooManyAttempts: return String(localized: "Too many failed attempts. Try again later.")
         case .signIn: return String(localized: "The gpodder server rejected the login.")
         // A 2xx with an unreadable body (captive portal, proxy login page)
@@ -74,7 +84,8 @@ struct GPodderEpisodeAction: Codable, Equatable {
 struct GPodderConfig {
     let baseURL: URL
     let username: String
-    let password: Secret
+    /// Nil only before a sign-in in the browser, which asks without one.
+    let password: Secret?
     let deviceId: String
 }
 
@@ -277,7 +288,8 @@ final class GPodderClient {
     func request(_ path: String, method: String,
                          query: [URLQueryItem] = [], body: Data? = nil) throws -> URLRequest {
         guard let url = Self.address(base: config.baseURL, path: path, query: query) else { throw GPodderError.badURL }
-        guard let authorization = Self.basicAuthorization(user: config.username, password: config.password) else {
+        guard let password = config.password else { throw GPodderError.signIn(401) }
+        guard let authorization = Self.basicAuthorization(user: config.username, password: password) else {
             throw GPodderError.colonInUserName
         }
         var req = URLRequest(url: url)
@@ -290,8 +302,10 @@ final class GPodderClient {
         return req
     }
 
-    /// One question over the wire, whatever the server speaks.
-    func exchange(_ req: URLRequest) async throws -> (Data, HTTPURLResponse?) {
+    /// One question over the wire, whatever the server speaks. `staysHome`
+    /// follows a redirect only on the server's own host, for what carries an
+    /// access past the header of the sign-in.
+    func exchange(_ req: URLRequest, staysHome: Bool = false) async throws -> (Data, HTTPURLResponse?) {
         // Nothing goes to a public plain address without the consent: the
         // password rides in every request (Basic).
         guard CleartextConsent.mayReach(config.baseURL.absoluteString) else {
@@ -300,7 +314,9 @@ final class GPodderClient {
         // The cookie lane: session-based servers keep their login this way.
         // No door-side retry: this client runs its own loop, which knows
         // that a 401 may mean "log in first" and retries after the login.
-        return try await HTTP.data(for: req, lane: .cookies, retry: false)
+        let own = config.baseURL
+        let redirects = staysHome ? RedirectGuard { SignInReach.mayCarry(own: own, target: $0) } : nil
+        return try await HTTP.data(for: req, lane: .cookies, retry: false, redirects: redirects)
     }
 
     /// `repeatable: false` for a write the server stores each time it

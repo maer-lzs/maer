@@ -89,6 +89,7 @@ extension SourceFences {
                 "KeychainStore.swift": (2, "the Mär Sync token into the one item of the access and out of it, read back from the keychain"),
                 "MaerSyncClient.swift": (2, "the Mär Sync token in its Bearer header, and the body of the sign-in and of a password change"),
                 "MaerSyncSignIn.swift": (1, "the Mär Sync token into the keychain after a sign-in"),
+                "NextcloudSignIn.swift": (4, "an app password fetched in the browser into its item of the keychain and out of it and to the one way a form stores it, and the word of the sign-in into its request"),
                 "OutwardServerTag.swift": (1, "the salt of the outward ids, decoded from base64"),
                 "PinchflatClient.swift": (2, "the Pinchflat login and route token"),
                 "PodcastFeedAuth.swift": (3, "user and password of a private feed, and the read back after a write"),

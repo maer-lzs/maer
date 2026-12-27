@@ -27,6 +27,17 @@ nonisolated enum AppUserAgent {
         return "Maer/\(version ?? "0") (+https://maer.fm)"
     }()
 
+    /// The name a Nextcloud shows the person when they allow the access, and
+    /// lists the access under. No name of the device.
+    static let shownName = "Mär"
+
+    /// Sets that name, for the one request that begins such a sign-in. The
+    /// system writes a header in Latin-1 and Nextcloud reads UTF-8, so each
+    /// byte of the name goes in as a letter of its own.
+    static func show(on request: inout URLRequest) {
+        request.setValue(String(String.UnicodeScalarView(shownName.utf8.map(Unicode.Scalar.init))), forHTTPHeaderField: header)
+    }
+
     /// Sets it on a request that does not name one yet. Called by the three
     /// ways out (`HTTP.prepare`, `RequestRetryPolicy.fetch`,
     /// `FileDownloader.download`) and nowhere else: before, each call site

@@ -32,7 +32,8 @@ extension GPodderClient {
     /// Asks the server's open page whether it is a Nextcloud, without the
     /// sign-in; nil when no answer came. A yes is remembered for the address,
     /// a no is not: a login page in front of the server answers so too.
-    func recognisesNextcloud() async throws -> Bool? {
+    /// `remembers: false` asks for an address that is only typed yet.
+    func recognisesNextcloud(remembers: Bool = true) async throws -> Bool? {
         guard !isGpodderNet, let url = Self.address(base: config.baseURL, path: NextcloudServer.statusPath) else { return false }
         var asked = URLRequest(url: url)
         asked.httpShouldHandleCookies = false
@@ -49,7 +50,7 @@ extension GPodderClient {
         }
         if !isNextcloud { Logger.gpodder.notice("GPODDER the server is a Nextcloud") }
         isNextcloud = true
-        AppStorageKeys.set(config.baseURL.absoluteString, for: AppStorageKeys.gpodderNextcloudAddress)
+        if remembers { AppStorageKeys.set(config.baseURL.absoluteString, for: AppStorageKeys.gpodderNextcloudAddress) }
         return true
     }
 

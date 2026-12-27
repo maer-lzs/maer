@@ -256,7 +256,8 @@ extension SourceFences {
             ("Sources/Views/SubsonicSourceView.swift", "Self.storeAddress(serverURL: ", 1),
             // The fields, and the account a Quick Connect sign-in brings.
             ("Sources/Views/JellyfinSourceView.swift", "Self.keep(serverURL: ", 2),
-            ("Sources/Views/GPodderSettingsView.swift", "Self.keep(serverURL: ", 1),
+            // The fields, and the account a sign-in in the browser brings.
+            ("Sources/Views/GPodderSettingsView.swift", "Self.keep(serverURL: ", 2),
         ]
 
         /// What a page does with the answer: the field takes the password

@@ -5455,6 +5455,34 @@
         }
       }
     },
+    "Allow the access in the browser, then come back here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube den Zugriff im Browser und komm dann hierher zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Permite el acceso en el navegador y vuelve aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez l’accès dans le navigateur, puis revenez ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Consenti l'accesso nel browser, poi torna qui."
+          }
+        }
+      }
+    },
     "Allow Without Encryption" : {
       "comment" : "Button that opens the question to send a feed's login over plain http.",
       "localizations" : {
@@ -33190,6 +33218,34 @@
         }
       }
     },
+    "Sign In in the Browser" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Browser anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar sesión en el navegador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter dans le navigateur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accedi nel browser"
+          }
+        }
+      }
+    },
     "Sign in to %@" : {
       "localizations" : {
         "de" : {
@@ -33552,6 +33608,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Accesso effettuato."
+          }
+        }
+      }
+    },
+    "Signed out on this device. Your Nextcloud could not be told. You can remove the access for Mär there." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Gerät abgemeldet. Deine Nextcloud war nicht erreichbar. Dort kannst du den Zugriff für Mär entfernen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sesión cerrada en este dispositivo. No se ha podido avisar a tu Nextcloud. Allí puedes quitar el acceso de Mär."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déconnecté sur cet appareil. Votre Nextcloud n’a pas pu être prévenue. Vous pouvez y supprimer l’accès de Mär."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Disconnesso su questo dispositivo. Non è stato possibile avvisare la tua Nextcloud. Lì puoi rimuovere l'accesso di Mär."
           }
         }
       }
@@ -39637,6 +39721,34 @@
         }
       }
     },
+    "The sign-in in the browser took too long. Start it again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Anmeldung im Browser hat zu lange gedauert. Starte sie noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El inicio de sesión en el navegador ha tardado demasiado. Vuelve a empezar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion dans le navigateur a pris trop de temps. Recommencez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L'accesso nel browser ha richiesto troppo tempo. Ricomincia."
+          }
+        }
+      }
+    },
     "The sign-in page of this server's provider is not secured with HTTPS. Mär does not open it." : {
       "localizations" : {
         "de" : {
@@ -39745,6 +39857,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Impossibile aprire la finestra di accesso. Riprova."
+          }
+        }
+      }
+    },
+    "The sign-in would lead to another address. Enter your user name and an app password instead." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Anmeldung würde zu einer anderen Adresse führen. Gib stattdessen Benutzername und ein App-Passwort ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El inicio de sesión llevaría a otra dirección. Introduce en su lugar tu nombre de usuario y una contraseña de aplicación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion mènerait à une autre adresse. Saisissez plutôt votre nom d’utilisateur et un mot de passe d’application."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L'accesso porterebbe a un altro indirizzo. Inserisci invece il nome utente e una password per app."
           }
         }
       }
@@ -41574,6 +41714,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo server non ha una libreria di podcast."
+          }
+        }
+      }
+    },
+    "This server has no sign-in in the browser. Enter your user name and password." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server hat keine Anmeldung im Browser. Gib Benutzername und Passwort ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este servidor no permite iniciar sesión en el navegador. Introduce tu nombre de usuario y tu contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur ne permet pas de se connecter dans le navigateur. Saisissez votre nom d’utilisateur et votre mot de passe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo server non permette di accedere nel browser. Inserisci nome utente e password."
           }
         }
       }
@@ -45117,6 +45285,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Userà il tuo login %1$@ (da «%2$@»)"
+          }
+        }
+      }
+    },
+    "With a Nextcloud you can sign in in the browser. You then need no password here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei einer Nextcloud kannst du dich im Browser anmelden. Dann brauchst du hier kein Passwort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Con una Nextcloud puedes iniciar sesión en el navegador. Entonces no necesitas contraseña aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec une Nextcloud, vous pouvez vous connecter dans le navigateur. Aucun mot de passe n’est alors nécessaire ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Con una Nextcloud puoi accedere nel browser. In tal caso qui non serve alcuna password."
           }
         }
       }

@@ -35,6 +35,9 @@ struct GPodderSettingsView: View {
     @State private var askingCleartext = false
     @State private var cleartextSignIn: (() -> Void)?
     @State private var headers = CustomHeadersDraft()
+    /// The sign-in in the browser while it waits for the person.
+    @State private var browserTask: Task<Void, Never>?
+    @Environment(\.openURL) private var openURL
 
     private func signInAsking(_ action: @escaping () -> Void) {
         guard CleartextAddress.asksBeforeSignIn(serverURL) else { return action() }
@@ -89,6 +92,23 @@ struct GPodderSettingsView: View {
                 }
             }
 
+            Section {
+                if browserTask != nil {
+                    WorkingLine("Allow the access in the browser, then come back here.")
+                    Button("Cancel", role: .cancel) { browserTask?.cancel() }
+                } else {
+                    Button {
+                        signInAsking { headers.trying(at: serverURL) { signInInBrowser() } }
+                    } label: {
+                        Label("Sign In in the Browser", systemImage: "safari")
+                    }
+                    .disabled(isTesting || SourcePageWrite.typed(serverURL).isEmpty)
+                    .accessibilityIdentifier("gpodder-browser-sign-in")
+                }
+            } footer: {
+                Text("With a Nextcloud you can sign in in the browser. You then need no password here.")
+            }
+
             CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.gpodderServerURLValue }, idPrefix: "gpodder", draft: $headers)
 
             Section {
@@ -115,14 +135,14 @@ struct GPodderSettingsView: View {
                 } label: {
                     Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }
-                .disabled(isTesting || SourcePageWrite.typed(serverURL).isEmpty)
+                .disabled(isTesting || browserTask != nil || SourcePageWrite.typed(serverURL).isEmpty)
 
                 Button {
                     signInAsking { syncNow() }
                 } label: {
                     Label("Sync Now", systemImage: "arrow.clockwise")
                 }
-                .disabled(isSyncing || !enabled || SourcePageWrite.typed(serverURL).isEmpty)
+                .disabled(isSyncing || browserTask != nil || !enabled || SourcePageWrite.typed(serverURL).isEmpty)
 
                 SourceStatusFooter(isWorking: isTesting || isSyncing, message: statusMessage, isError: statusIsError)
             }
@@ -178,7 +198,10 @@ struct GPodderSettingsView: View {
         .bottomBarClearance()
         // Leaving stores the fields of the stored account; another address
         // or user stays a draft.
-        .onDisappear { saveKeepingDraft() }
+        .onDisappear {
+            browserTask?.cancel()
+            saveKeepingDraft()
+        }
         // The mask always prefills the LAST stored state.
         // Also refills fields the early @State init may have read empty.
         .onAppear {
@@ -224,6 +247,40 @@ struct GPodderSettingsView: View {
             }
             setStatus(SourcePageWrite.afterSignIn(answer, dropped: dropped), isError: answer.isError)
             isTesting = false
+        }
+    }
+
+    /// Signs in at the typed address through the server's own page, and then
+    /// asks the server like the other way does.
+    private func signInInBrowser() {
+        guard browserTask == nil, let typed = GPodderSync.baseURL(from: SourcePageWrite.typed(serverURL)) else {
+            setStatus(SourceReadiness.unreadableAddress.sentence, isError: true)
+            ServerHeaders.finishAttempt(signedIn: false)
+            return
+        }
+        statusMessage = nil
+        browserTask = Task {
+            defer {
+                browserTask = nil
+                // Refused or cancelled, nothing of its headers stays.
+                ServerHeaders.finishAttempt(signedIn: false)
+            }
+            let outcome = await NextcloudSignIn.run(at: typed, open: { page in
+                if let url = OpenableLink.url(page.absoluteString) { openURL(url) }
+            }, keep: { address, user, word in
+                !Self.keep(serverURL: address, username: user, password: word, passwordTyped: true).refused
+            })
+            switch outcome {
+            case .cancelled: return
+            case .failed(let sentence): setStatus(sentence, isError: true)
+            case .signedIn:
+                serverURL = AppStorageKeys.gpodderServerURLValue
+                username = AppStorageKeys.gpodderUsernameValue
+                password.fill(Self.secret.field)
+                SourceDraft.clear(service: Self.draftService)
+                ServerHeaders.finishAttempt(signedIn: true)
+                testConnection()
+            }
         }
     }
 
@@ -277,12 +334,16 @@ struct GPodderSettingsView: View {
     /// fields. Only one of the two places stands at a time.
     private func disconnectButton() -> some View {
         Button("Disconnect gpodder", role: .destructive) { confirmsDisconnect = true }
-            .disabled(isSyncing)
+            .disabled(isSyncing || browserTask != nil)
             .confirmationDialog("Disconnect gpodder", isPresented: $confirmsDisconnect, titleVisibility: .visible) {
                 Button("Disconnect gpodder", role: .destructive) {
+                    let access = NextcloudAccess.stored
                     guard GPodderSync.shared.disconnect() else {
                         sayNotStored()
                         return
+                    }
+                    Task {
+                        if let sentence = await NextcloudSignIn.signedOut(with: access) { setStatus(sentence, isError: true) }
                     }
                     // Disconnected is off: the switch writes it, and leaving
                     // the page does not turn it on again.
@@ -384,6 +445,7 @@ struct GPodderSettingsView: View {
         if !password.isEmpty {
             if !AppStorageKeys.setGpodderPassword(password) { refused = true }
         }
+        if !refused { NextcloudSignIn.settle() }
         return (password, refused, dropped)
     }
 
