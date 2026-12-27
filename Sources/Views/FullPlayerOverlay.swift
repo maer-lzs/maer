@@ -143,23 +143,29 @@ struct FullPlayerOverlay: View {
     /// The same pill of the one channel as above the mini bar, in the free
     /// space the controls leave (`PlayerDismissZones.noticeSlot`), never over
     /// a control. It stands above the dismiss zones, so a tap on it opens the
-    /// log; it takes only its own capsule, the zones keep everything beside.
+    /// log; it takes only its own shape, the zones keep everything beside.
+    /// It takes the height its sentence needs, one line or two, and is laid
+    /// out without a slot too, unseen: else the height of a notice that found
+    /// no room stayed, and a shorter one after it found none either.
     private var noticePill: some View {
         GeometryReader { proxy in
             let slot = PlayerDismissZones.noticeSlot(
                 controlsFrame: controlsFrame, container: proxy.size,
                 topInset: topInset, bottomInset: bottomInset, pillHeight: noticePillHeight)
+            let unseen = slot == nil
             ZStack(alignment: .topLeading) {
-                if let slot {
-                    ResumeMessageBanner(notices: coordinator.notices)
-                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-                            if height > 0 { noticePillHeight = height }
-                        }
-                        .frame(width: slot.width, height: slot.height, alignment: .bottom)
-                        .offset(x: slot.minX, y: slot.minY)
-                        // The full player is always dark. Keep the pill dark too.
-                        .environment(\.colorScheme, .dark)
-                }
+                ResumeMessageBanner(notices: coordinator.notices)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                        if height > 0 { noticePillHeight = height }
+                    }
+                    .frame(width: slot?.width ?? max(0, proxy.size.width - 2 * PlayerDismissZones.sideStripWidth),
+                           height: slot?.height, alignment: .bottom)
+                    .offset(x: slot?.minX ?? 0, y: slot?.minY ?? 0)
+                    // The full player is always dark. Keep the pill dark too.
+                    .environment(\.colorScheme, .dark)
+                    .opacity(unseen ? 0 : 1)
+                    .takesInput(!unseen)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             // The same answer places the pill and tells the controls whether

@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// Global, transient glass pill (icon + short text) showing where the current
+/// Global, transient glass pill (icon + a sentence of up to two lines) showing where the current
 /// state comes from and how it is saved. Two hosts: above the mini bar in the
 /// library, on every level of its stack (`LibraryView`), and in the full
 /// player, in the space its controls leave free (`FullPlayerOverlay`).
@@ -21,7 +21,9 @@ struct ResumeMessageBanner: View {
     var onDecision: (() -> Void)? = nil
     @State private var showsLog = false
 
-    private var shape: Capsule { Capsule(style: .continuous) }
+    /// A capsule around one line at the standard text size. Around two lines
+    /// or large text a full capsule would cut into the corners of the text.
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
 
     /// The catalog key of the pill's hint, for VoiceOver: what the tap does.
     /// The question only where the notice asks for it and this host can
@@ -40,8 +42,10 @@ struct ResumeMessageBanner: View {
             if let hint = notices.shown {
                 Label(hint.label, systemImage: hint.icon)
                     .font(.subheadline).bold()
-                    .lineLimit(1)
-                    // No fixedSize. The pill must never grow past the
+                    // Two lines: a sentence that also says what to do does
+                    // not fit in one on a small iPhone.
+                    .lineLimit(2)
+                    // No fixedSize across. The pill must never grow past the
                     // screen; long hints scale down instead of clipping.
                     .minimumScaleFactor(0.7)
                     .foregroundStyle(.primary)
@@ -50,7 +54,7 @@ struct ResumeMessageBanner: View {
                     .modifier(AdaptiveGlassBackground(shape: shape))
                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
                     // A tap opens the log, or the decision a conflict asks
-                    // for. The pill takes exactly its own capsule, nothing
+                    // for. The pill takes exactly its own shape, nothing
                     // beside or under it: the sort menu, sign-out, search,
                     // the mini player and the player controls keep every
                     // touch outside it. Reading the log does not end a

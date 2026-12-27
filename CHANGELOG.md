@@ -33,6 +33,10 @@ try, and when your listening history cannot be read, that nothing was deleted.
 Before Mär removes places from an earlier sign-in, it says that they cannot be
 brought back. Spanish, French and Italian follow.
 
+**A longer notice shows more of its text.** The notice above the mini player
+and in the full player stood on one line, and on a small iPhone a longer
+sentence was cut. Now it takes two lines.
+
 **Messages say what really happened.** When a song is skipped, Mär no longer
 reads "Playback error" while the music goes on. When your Audiobookshelf server
 left out a single podcast, the server no longer counts as unreachable. A change
