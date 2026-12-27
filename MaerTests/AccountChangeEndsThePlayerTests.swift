@@ -25,10 +25,12 @@ struct AccountChangeEndsThePlayerTests {
 
     /// What the app does at its start, before anything plays or syncs
     /// (`MaerApp`, held by the fence `OnePlaceFenceTests`).
-    private static func whatTheStartDoes(at register: AccessRegister, known: Bool = true) {}
+    private static func whatTheStartDoes(at register: AccessRegister, known: Bool = true) {
+        register.makesUpAtStart(known: known)
+    }
 
     /// Whether that start may judge by what the session read.
-    private static func knows(_ session: MaerSyncSession) -> Bool { session.identity != nil }
+    private static func knows(_ session: MaerSyncSession) -> Bool { session.knowsItsAccount }
 
     /// Hands its runner's stock over and leaves the carrier as it is.
     private final class HandOverOnly: AccessFollower {

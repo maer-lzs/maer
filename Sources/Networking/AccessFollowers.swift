@@ -84,6 +84,21 @@ enum AccessFollowers {
         register.followAll(by: caller, restart: restart)
     }
 
+    /// The start of the app, before anything plays or syncs: a sign-in whose
+    /// hand-over the end of the app cut off is made up for
+    /// (`AccessRegister.makesUpAtStart`).
+    static func makeUpAtStart() {
+        register.makesUpAtStart(known: MaerSyncCarriers.session.knowsItsAccount) {
+            // The subscriptions join the choices where they are built.
+            _ = PodcastSubscriptions.shared
+            let runners: [any AccessFollower] = [
+                UserChoiceCloudSync.shared, PodcastCloudSync.shared, MaerPlaylistCloudSync.shared, PlaybackClaimSync.shared,
+                ListeningStatsStore.shared, FeedAuthSync.shared, PodcastListenLog.shared, ListenHistory.shared, EstimatedPlace.shared,
+            ]
+            Logger.library.notice("MAERSYNC a sign-in without its hand-over is made up for runners=\(runners.count)")
+        }
+    }
+
     /// A sync token unreadable at start is read again; once it reads, the
     /// session goes on as after a sign-in and every runner starts again
     /// (`restart`). While it is unknown the families stay with the service
@@ -191,6 +206,21 @@ final class AccessRegister {
         for entry in entries {
             entry.follower?.followAccess(signedIn: signedIn, identityChanged: identityChanged, by: caller)
         }
+    }
+
+    /// The access of a sign-in is stored before the stock moves. When the app
+    /// ended in between, the owner of the stock stayed the account before:
+    /// with the sync off its stands stayed too, and its return was no change,
+    /// so the title of the one in between stayed in the player. The next
+    /// start makes up for it, once, as the sign-in would have. `build` makes
+    /// the runners first, so every family hears it. `known` is false while
+    /// the access or its account does not read: that is no change, and
+    /// neither is a device signed out, or one without an owner that reads.
+    func makesUpAtStart(known: Bool, build: () -> Void = {}) {
+        guard known, let now = identity(), case .owner(let owner) = StockOwner.read(in: defaults, shelf: shelf),
+              owner != now else { return }
+        build()
+        followAll(by: "start")
     }
 
     /// An accepted key change names the same account: the stock moves

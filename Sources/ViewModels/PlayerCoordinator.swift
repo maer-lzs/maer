@@ -1762,6 +1762,7 @@ final class PlayerCoordinator: ObservableObject {
                 Logger.player.notice("STANDBY restore dropped: another title was opened while \(lastId, privacy: .private(mask: .hash)) resolved")
                 return
             }
+            guard isStillTheLastTitle(lastId) else { return }
             await open(item: item, autoplay: false, preservesContext: true, origin: .restore)
             // A book that played as a chapter entry before the restart plays
             // as that entry again, when it still heads Up Next and its
@@ -1977,10 +1978,20 @@ final class PlayerCoordinator: ObservableObject {
                     Logger.player.notice("STANDBY swap dropped: a play, a hold or another title came while it resolved")
                     return
                 }
+                guard isStillTheLastTitle(target) else { return }
                 Logger.player.notice("STANDBY swapped live: \(LogId.of(target), privacy: .public)")
                 await open(item: item, autoplay: false, origin: .mirror)
             }
         }
+    }
+
+    /// Whether a title that took its time to resolve is still the last one of
+    /// whoever is signed in now. Another account can come in that time, and
+    /// with nothing open no player ends that would say so.
+    private func isStillTheLastTitle(_ id: String) -> Bool {
+        if choices().settles(), AppStorageKeys.lastPlayedItemIdValue == id { return true }
+        Logger.player.notice("STANDBY dropped: \(id, privacy: .private(mask: .hash)) is the last title no more since it was asked for")
+        return false
     }
 
     /// The stamps of the choices, nil while they are not read; a witness

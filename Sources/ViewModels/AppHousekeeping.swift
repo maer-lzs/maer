@@ -119,11 +119,12 @@ enum AppHousekeeping {
         // starts where the six start; until this line nobody started it,
         // and the page showed a code that carried nothing.
         FeedAuthSync.shared.startIfConfigured(by: "housekeeping")
-        // The listen log and the listening history follow the account like
-        // the families: enrolled before any sign-in can come, so they hear
+        // The listen log, the listening history and the places over estimated
+        // durations follow the account like the families: enrolled before any sign-in can come, so they hear
         // the change at its moment.
         PodcastListenLog.shared.followAtStart()
         ListenHistory.shared.followAtStart()
+        EstimatedPlace.shared.followAtStart()
         // MetricKit feeds only the diagnostics page, so it runs only in
         // builds from Xcode, never in a release build. The gate may ask the
         // App Store for the environment, so in its own task: nothing here

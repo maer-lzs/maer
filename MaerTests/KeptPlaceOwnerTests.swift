@@ -16,11 +16,11 @@ import Testing
 struct KeptPlaceOwnerTests {
     /// The places over a file, for whoever `identity` says is signed in.
     private static func made(_ database: MaerDatabase, _ identity: @escaping () -> String?) -> EstimatedPlace {
-        EstimatedPlace(database: database)
+        EstimatedPlace(database: database, identity: identity)
     }
 
     /// They hear a change of account at its moment, as the app's do.
-    private static func follows(_ places: EstimatedPlace, at register: AccessRegister) {}
+    private static func follows(_ places: EstimatedPlace, at register: AccessRegister) { _ = register.enroll(places) }
 
     /// A device whose places follow the account signed in.
     @MainActor

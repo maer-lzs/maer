@@ -321,6 +321,8 @@ struct MaerApp: App {
         // What an older build left waiting is of the one signed in now.
         HeldStands(defaults: AppStorageKeys.store).reviewOld(waiting: SyncQueue.shared)
         BookmarkQueue.shared.nameOwn()
+        // Last, over the stock read above, and before anything plays or syncs.
+        AccessFollowers.makeUpAtStart()
     }
 
     var body: some Scene {

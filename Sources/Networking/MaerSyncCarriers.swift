@@ -478,6 +478,11 @@ final class MaerSyncSession {
     }
     private let loadUnknown: () -> Bool
 
+    /// Whether it is known for sure whose account is signed in: the access
+    /// and its account read, and the service is known by its key. One known
+    /// by its address alone waits for the first handshake.
+    var knowsItsAccount: Bool { !accessUnknown && access != nil && identity?.isByAddress == false }
+
     init(transport: any MaerSyncTransport, announcer: any MaerSyncAnnouncer,
          access: @escaping () -> MaerSyncAccess?,
          identity: @escaping () -> MaerSyncIdentity? = { nil },
@@ -1609,7 +1614,9 @@ final class MaerSyncSession {
             queue = stands
             resends.insert(Self.standsKind)
             persist()
-            // The runner hands over what this device holds beside the mirror.
+            // The runner looks at the mirror and sends nothing in this round:
+            // what this device holds beside it goes with the next round that
+            // sends, at the start or on the way to the background.
             if anew { onStandsChange?() }
             return true
         }

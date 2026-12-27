@@ -489,8 +489,10 @@ else signed in to Mär Sync on this device, the podcast or free audiobook you
 had last stayed in the player. If they played it, it went on at your place, and
 your place went into their account. Now the player ends when the account
 changes, and the widget lets the title go. Your place stays with your account
-and is back when you sign in again. Signing in again to the same account, and
-your first sign-in on a device, leave the title where it is.
+and is back when you sign in again. This also holds for a book of Project
+Gutenberg whose length Mär still estimates, and when Mär ends in the middle of
+the sign-in. Signing in again to the same account, and your first sign-in on a
+device, leave the title where it is.
 
 **A title that does not play leaves your place alone.** When a title could not
 be loaded, the place it stood at was written down as if you had just heard it.
