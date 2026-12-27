@@ -53,7 +53,7 @@ struct JellyfinStreamAccessTests {
             model.play()
             await model.seek(to: 1.5, userInitiated: false)
             await eventually("the second track is streamed", within: .seconds(30)) {
-                server.requests.contains { $0.path.contains("/s2/") && $0.header("Range") != "bytes=0-0" }
+                server.requests.contains { $0.method == "GET" && $0.path.contains("/s2/") && $0.header("Range") != "bytes=0-0" }
             }
         }
         #expect(server.requests.allSatisfy { $0.header("Authorization")?.contains(Self.token) == true }, "a request of the player went without the access")
@@ -119,7 +119,7 @@ struct JellyfinStreamAccessTests {
         }
         #expect(model.isPlaying && model.placeTrackIndex == 2, "it stands at song \(model.placeTrackIndex), playing \(model.isPlaying)")
         #expect(model.sourceHint?.kind == .songSkipped, "the notice says \(String(describing: model.sourceHint?.kind))")
-        let streamed = server.requests.filter { $0.path == "/Audio/s2/universal" && $0.header("Range") != "bytes=0-0" }
+        let streamed = server.requests.filter { $0.method == "GET" && $0.path == "/Audio/s2/universal" && $0.header("Range") != "bytes=0-0" }
         #expect(gone == .refused || streamed.isEmpty, "the message was handed to the player")
     }
 }
