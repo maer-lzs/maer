@@ -63,6 +63,12 @@ enum PodcastShowSources {
         AppStorageKeys.absPodcastsActive ? abs.unreadFeedKeys : []
     }
 
+    /// Whether the server's shows are missing because it did not answer.
+    static func absDidNotAnswer() -> Bool { AppStorageKeys.absPodcastsActive && abs.didNotAnswer }
+
+    /// Asks the server again because the person tapped for it.
+    static func askAbsAgain() async { await abs.refresh() }
+
     /// Reads the server's shows unless this session already did.
     static func readAbsShows() async {
         await abs.refreshIfStale()

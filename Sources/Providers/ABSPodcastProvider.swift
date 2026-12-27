@@ -324,6 +324,10 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// signed in there is no server that could hold one.
     var showsRead: Bool { lastRefreshAt != nil || (!client.holdsAccess && !client.accessUnknown) }
 
+    /// The server was asked for its shows and did not answer yet in this
+    /// session: what the person has there is unknown.
+    var didNotAnswer: Bool { !showsRead && failedAt != nil }
+
     /// How many shows the last refresh could not read and nothing here can
     /// name, one when the list of libraries itself did not come.
     /// A show missing from the list for that reason is still on the server,

@@ -1011,7 +1011,7 @@ struct SettingsView: View {
                 Label("Statistics", systemImage: "chart.bar.fill")
             }
         } footer: {
-            Text("Listening statistics come from Audiobookshelf.")
+            Text("Mär counts what you listen to in this app.")
         }
     }
 

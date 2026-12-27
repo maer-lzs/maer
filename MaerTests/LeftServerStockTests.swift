@@ -21,6 +21,9 @@ struct LeftServerStockTests {
         var books: [Maer.LibraryItem]
         var recent: [Maer.LibraryItem]
         var signedIn = true
+        var progress: [String: BookProgress] = [:]
+        /// The books answer and their progress does not.
+        var progressFails = false
         /// While set, the progress answer waits until `release`.
         var holds = false
         private var waiting: [CheckedContinuation<Void, Never>] = []
@@ -52,7 +55,8 @@ struct LeftServerStockTests {
         func streamURL(forContentPath contentPath: String) -> URL? { nil }
         func fetchAllProgress() async throws -> [String: BookProgress] {
             if holds { await withCheckedContinuation { waiting.append($0) } }
-            return [:]
+            if progressFails { throw NSError(domain: "abs-left", code: 500) }
+            return progress
         }
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
         func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
@@ -103,6 +107,31 @@ struct LeftServerStockTests {
             let next = LibraryViewModel(provider: source, database: database)
             await next.showCachedLibraryIfAvailable()
             #expect(shown(next, among: [listed, seeded]).isEmpty, "the next start shows the former account's books")
+        }
+    }
+
+    @Test("books whose progress did not come say so, with the last known one or with none, until an answer comes or the account goes")
+    func progressThatDidNotComeIsSaid() async throws {
+        try await withoutLibraryChoice {
+            let book = "unread-\(UUID().uuidString)"
+            let source = Books([book])
+            source.progressFails = true
+            let model = LibraryViewModel(provider: source, database: OwnDatabase.make())
+            await model.loadLibrary()
+            try #require(shown(model, among: [book]) == [book], "the precondition: the book stands there")
+            #expect(model.progressNotice == .nothingKnown, "a book somebody began passes for unheard")
+
+            source.progressFails = false
+            source.progress = [book: BookProgress(fraction: 0.5, isFinished: false, lastUpdate: 1_000, currentTime: 50)]
+            await model.loadLibrary()
+            #expect(model.progressNotice == nil, "the answer came and the line stands")
+
+            source.progressFails = true
+            await model.refreshProgress()
+            #expect(model.progressNotice == .lastKnown, "old progress passes for new")
+            source.signedIn = false
+            await model.forgetServer()
+            #expect(model.progressNotice == nil, "the next account reads the failure of the former one")
         }
     }
 

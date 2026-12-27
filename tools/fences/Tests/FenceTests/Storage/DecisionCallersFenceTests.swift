@@ -83,7 +83,7 @@ extension SourceFences {
             // the directories of the catalogs they are all that loads by
             // itself: each asks the one question whether it may.
             OneDecision(".downloadByHand(", in: "Sources/Networking/DownloadManager.swift", askedIn: [
-                "Sources/Views/BookDetailScreen.swift": ["_ = .downloadByHand(item: detail, provider: provider, kind: .audiobooks)"],
+                "Sources/Views/BookDetailScreen.swift": [".downloadByHand(item: detail, provider: provider, kind: .audiobooks)"],
                 "Sources/Views/Music/MusicAlbumView.swift": ["_ = .downloadByHand(item: detail, provider: provider, kind: .music)"],
             ]),
             OneDecision(".download(item:", in: "Sources/Networking/DownloadManager.swift", askedIn: [

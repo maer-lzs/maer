@@ -265,19 +265,27 @@ struct SearchScreen: View {
                 systemImage: "wifi.exclamationmark",
                 description: Text("No source answered. Check your connection.")
             ) {
-                RetryPill(identifier: "search-retry") { model.queryChanged(activeTab: rankingTab) }
+                RetryPill(identifier: "search-retry") { searchAgain() }
             }
             .padding(.top, 24)
         } else if showCatalog || autoCatalog {
             // Explicit catalog view (row tap) or automatic on zero own hits.
             // Clearly labeled either way.
             if autoCatalog && !showCatalog {
-                Text("No matches in your library.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if model.ownFailed {
+                    // Nobody knows whether there is a match.
+                    LoadFailedView(form: .row, sentence: "Nothing found so far. Some of your sources did not answer.") { searchAgain() }
+                        .font(.subheadline)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                } else {
+                    Text("No matches in your library.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             catalogCard(catalog)
             if model.isSearching { searchingFooter }
@@ -294,6 +302,11 @@ struct SearchScreen: View {
             ForEach(own) { section in
                 sectionView(section)
             }
+            if model.ownFailed {
+                LoadFailedView(form: .line, sentence: "Some sources did not answer.") { searchAgain() }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+            }
             if scope.includesCatalog {
                 catalogCard(catalog)
             } else {
@@ -302,6 +315,8 @@ struct SearchScreen: View {
             if model.isSearching { searchingFooter }
         }
     }
+
+    private func searchAgain() { model.queryChanged(activeTab: rankingTab) }
 
     private var searchingFooter: some View {
         WorkingLine("Searching…")

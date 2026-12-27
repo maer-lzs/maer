@@ -98,13 +98,13 @@ extension SourceFences {
         func everySaidFailureForgetsTheAnswer() throws {
             let player = try Tree.shared.file(Self.player)
             Fence.eachFile([player], offenders: [
-                player.replacing("showSourceHint(isOnline() ? .trackFailed : .loadFailed(.network))\n            forgetCatalogAnswer()",
-                                 with: "showSourceHint(isOnline() ? .trackFailed : .loadFailed(.network))"),
-                player.replacing("isOnline() ? cause : .network))\n        forgetCatalogAnswer()", with: "isOnline() ? cause : .network))"),
+                player.replacing(".trackFailed) : .loadFailed(.network))\n            forgetCatalogAnswer()",
+                                 with: ".trackFailed) : .loadFailed(.network))"),
+                player.replacing("isOnline() ? cause : .network, at: index)))\n        forgetCatalogAnswer()", with: "isOnline() ? cause : .network, at: index)))"),
             ]) { file in
                 let text = file.squeezed
                 var found: [String] = [], said = 0
-                for hint in ["showSourceHint(.trackFailed)", "showSourceHint(isOnline() ? .trackFailed", "Self.loadHint("] {
+                for hint in ["showSourceHint(.trackFailed)", "showSourceHint(isOnline() ? (", "Self.loadHint("] {
                     for hit in text.ranges(of: hint) {
                         said += 1
                         let rest = text[hit.upperBound...]

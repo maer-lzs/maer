@@ -23,8 +23,29 @@ struct CatalogStockNotice: View {
     var onAllowCellular: (() -> Void)?
     /// When the kept stock was last updated, where a line says it.
     var lastUpdated: Date?
+    /// The kept file was found damaged (`CatalogStockService.savedIsDamaged`).
+    var savedIsDamaged = false
 
     var body: some View {
+        // Why it loads although a catalog was kept. That it loads is said
+        // only while it does; without Wi-Fi it says what it waits for.
+        if state.loadsAgain {
+            line(icon: "arrow.clockwise", text: Text("The saved catalog is damaged. Mär is loading it again."))
+        } else if savedIsDamaged, waitsForWiFi {
+            line(icon: "arrow.clockwise", text: Text("The saved catalog is damaged. Mär will load it again on Wi-Fi."))
+        }
+        standing
+    }
+
+    private var waitsForWiFi: Bool {
+        switch state {
+        case .waitingForWiFi, .asksForCellular: true
+        case .idle, .ready, .loading, .refreshing, .failed: false
+        }
+    }
+
+    @ViewBuilder
+    private var standing: some View {
         switch state {
         case .idle:
             EmptyView()

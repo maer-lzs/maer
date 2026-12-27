@@ -426,7 +426,7 @@ extension SourceFences {
                   ["Sources/Networking/FeedAuthSync.swift": 1]),
             Place("the page reads the session again after its own changes",
                   "refreshFromSession()",
-                  ["Sources/Views/MaerSyncSettingsView.swift": 6]),
+                  ["Sources/Views/MaerSyncSettingsView.swift": 7]),
             Place("the page takes over the refusal",
                   "refusal = MaerSyncCarriers.session.lastRefusal",
                   ["Sources/Views/MaerSyncSettingsView.swift": 2]),

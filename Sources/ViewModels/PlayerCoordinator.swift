@@ -233,6 +233,7 @@ final class PlayerCoordinator: ObservableObject {
         guard songsLostInARow < Self.unstartedSkipLimit else {
             Logger.player.notice("ADVANCE stops: \(self.songsLostInARow) songs in a row could not be reached")
             songsLostInARow = 0
+            model.stopsTheList = true
             return false
         }
         if passesTheOrder(id) == nil { unstartable.insert(id) }

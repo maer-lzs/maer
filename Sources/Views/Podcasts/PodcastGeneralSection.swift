@@ -32,6 +32,9 @@ private struct ChoicesAsRowsWhenLarge: ViewModifier {
 struct PodcastGeneralChoices {
     private(set) var generals: [PodcastGeneralField: String] = [:]
     private(set) var shows: [PodcastShow] = []
+    /// Audiobookshelf did not answer, so the shows there are not among
+    /// `shows`, and none of the questions names them.
+    private(set) var serverIsSilent = false
     var question: PodcastGeneralSettings.Question?
 
     /// In order with All for all shows: the section says it can load whole archives.
@@ -59,6 +62,7 @@ struct PodcastGeneralChoices {
 
     mutating func reload() {
         shows = PodcastGeneralSettings.shows()
+        serverIsSilent = PodcastShowSources.absDidNotAnswer()
         generals = Dictionary(uniqueKeysWithValues: PodcastGeneralField.allCases.map { ($0, $0.general) })
     }
 }
@@ -119,6 +123,14 @@ struct PodcastGeneralSection: View {
                         Text(PodcastGeneralSettings.archiveWarning)
                     }
                     Text("A new show follows these. A show with its own setting keeps it unless you overwrite all.")
+                    if choices.serverIsSilent {
+                        LoadFailedView(form: .row, sentence: "Audiobookshelf did not answer. Podcasts there that have their own settings keep them.") {
+                            Task {
+                                await PodcastShowSources.askAbsAgain()
+                                choices.reload()
+                            }
+                        }
+                    }
                 }
             }
             let own = ownShows

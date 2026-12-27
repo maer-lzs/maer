@@ -5,6 +5,21 @@
 
 import SwiftUI
 
+/// Says above the books that their progress is not the server's of now, with
+/// the way to ask again.
+struct ProgressNoticeLine: View {
+    @ObservedObject var library: LibraryViewModel
+
+    var body: some View {
+        if let notice = library.progressNotice {
+            LoadFailedView(form: .row, sentence: Text(notice.sentence)) { Task { await library.loadLibrary() } }
+                .font(.subheadline)
+                .padding(.horizontal)
+                .accessibilityIdentifier("progress-notice")
+        }
+    }
+}
+
 /// The visible half of "credentials are deleted by the user, not
 /// by a server answer". While the session is doubted the app keeps the token
 /// and probes by itself. But silence would read as "everything is fine, the

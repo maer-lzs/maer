@@ -98,6 +98,12 @@ struct CatalogUnreadableTests {
         try Self.spoil(own)
         #expect(await Self.told(by: own.service) == [.asksForCellular(megabytes: 5, overHotspot: false)])
         #expect(own.wire.questions.isEmpty)
+        #expect(own.service.savedIsDamaged(Self.surface))
+        func words(damaged: Bool) -> [String] {
+            ViewParts.words(in: CatalogStockNotice(state: own.service.state(Self.surface), collection: "Books", savedIsDamaged: damaged).body)
+        }
+        let sentence = ViewParts.words(of: Text("The saved catalog is damaged. Mär will load it again on Wi-Fi."))
+        #expect(words(damaged: true).contains(sentence) && !words(damaged: false).contains(sentence))
     }
 }
 #endif

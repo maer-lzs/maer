@@ -39,6 +39,11 @@ final class CatalogStockService: ObservableObject {
         /// surface gets a sentence a reader can act on. A code, a URL or a
         /// task id on a page is a developer talking to himself.
         case failed
+
+        /// The collection is loaded in place of a file that does not read.
+        var loadsAgain: Bool {
+            if case .loading(_, _, again: true) = self { true } else { false }
+        }
     }
 
     /// What a surface shows after a failed run, and while it waits after
@@ -100,6 +105,10 @@ final class CatalogStockService: ObservableObject {
 
     func state(_ surface: String) -> State { states[surface] ?? .idle }
 
+    /// Whether the last run found the kept file damaged: while nothing loads
+    /// in its place the surface says what it waits for.
+    func savedIsDamaged(_ surface: String) -> Bool { damaged.contains(surface) }
+
     /// When the kept stock of a surface was last updated, where the quiet
     /// line says it (`CatalogStockRules.lastUpdatedLine`). Read through the
     /// held copy: the stock file is large, and the line is asked per render.
@@ -151,6 +160,8 @@ final class CatalogStockService: ObservableObject {
     private var loads: [String: Task<(stock: CatalogStock, index: CatalogStockIndex)?, Never>] = [:]
     /// Surfaces whose file stands and does not decode, until it is written again.
     private var unreadable: Set<String> = []
+    /// Surfaces whose last run found a file that does not decode.
+    private var damaged: Set<String> = []
     /// Counts the writes per surface, so a load that read an older file holds nothing.
     private var generations: [String: Int] = [:]
 
@@ -391,6 +402,7 @@ final class CatalogStockService: ObservableObject {
         }
         let loaded = await fileRead(surface)
         let kept = loaded.stock
+        if loaded.isUnreadable { damaged.insert(surface) } else { damaged.remove(surface) }
         // One line per surface and start, so "it indexes again after every
         // update" can be read as a file state and a verdict instead of guessed.
         let takenAt = kept.map { $0.takenAt > 0

@@ -5485,6 +5485,35 @@
         }
       }
     },
+    "All your podcasts are in folders." : {
+      "comment" : "Page of all subscriptions, empty because every podcast stands in a folder.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle deine Podcasts liegen in Ordnern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "All your podcasts are in folders."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "All your podcasts are in folders."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "All your podcasts are in folders."
+          }
+        }
+      }
+    },
     "Allow access in the browser, then come back here." : {
       "localizations" : {
         "de" : {
@@ -7052,6 +7081,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Impossibile leggere Audiobookshelf, quindi i programmi a cui potresti essere iscritto lì non sono stati aggiunti qui. Riprova quando il server è raggiungibile."
+          }
+        }
+      }
+    },
+    "Audiobookshelf did not answer. Podcasts there that have their own settings keep them." : {
+      "comment" : "Settings for all podcasts, while the podcasts on Audiobookshelf are unknown.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audiobookshelf hat nicht geantwortet. Podcasts dort, die eigene Einstellungen haben, behalten sie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not answer. Podcasts there that have their own settings keep them."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not answer. Podcasts there that have their own settings keep them."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not answer. Podcasts there that have their own settings keep them."
           }
         }
       }
@@ -14918,34 +14976,6 @@
         }
       }
     },
-    "Free feeds skipped, subscribed as premium" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kostenlose Feeds übersprungen, als Premium abonniert"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Feeds gratuitos omitidos, suscrito como premium"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flux gratuits ignorés, abonnement premium existant"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Feed gratuiti saltati, iscritto come premium"
-          }
-        }
-      }
-    },
     "from %@" : {
       "localizations" : {
         "de" : {
@@ -18552,34 +18582,6 @@
         }
       }
     },
-    "Listening statistics come from Audiobookshelf." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hörstatistiken stammen aus Audiobookshelf."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Las estadísticas de escucha proceden de Audiobookshelf."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les statistiques d’écoute proviennent d’Audiobookshelf."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Le statistiche di ascolto provengono da Audiobookshelf."
-          }
-        }
-      }
-    },
     "Listening Time" : {
       "localizations" : {
         "de" : {
@@ -19403,6 +19405,35 @@
         }
       }
     },
+    "Mär counts what you listen to in this app." : {
+      "comment" : "Settings, under the statistics.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mär zählt, was du in dieser App hörst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mär counts what you listen to in this app."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mär counts what you listen to in this app."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mär counts what you listen to in this app."
+          }
+        }
+      }
+    },
     "Mär finds books and music here. Turn a source off, and Mär no longer searches there. What you started, downloaded or put in a playlist keeps playing." : {
       "localizations" : {
         "de" : {
@@ -19714,6 +19745,35 @@
     },
     "Mär Sync" : {
       "shouldTranslate" : false
+    },
+    "Mär Sync holds data that cannot be read: %@. You can start over with the data on this device. Anything only Mär Sync had will be gone." : {
+      "comment" : "Only one device is known. %@ names what is held, e.g. playlists. Also the text of the question.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Mär Sync liegen Daten, die sich nicht lesen lassen: %@. Du kannst mit den Daten dieses Geräts neu anfangen. Was nur bei Mär Sync lag, ist dann weg."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mär Sync holds data that cannot be read: %@. You can start over with the data on this device. Anything only Mär Sync had will be gone."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mär Sync holds data that cannot be read: %@. You can start over with the data on this device. Anything only Mär Sync had will be gone."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mär Sync holds data that cannot be read: %@. You can start over with the data on this device. Anything only Mär Sync had will be gone."
+          }
+        }
+      }
     },
     "Mär Sync Service" : {
       "localizations" : {
@@ -22398,6 +22458,35 @@
         }
       }
     },
+    "No connection. Tap play once you are online again." : {
+      "comment" : "Playback stopped because there is no network.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Verbindung. Tippe auf Wiedergabe, sobald du wieder online bist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No connection. Tap play once you are online again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No connection. Tap play once you are online again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No connection. Tap play once you are online again."
+          }
+        }
+      }
+    },
     "No differences. This device and the server already match." : {
       "localizations" : {
         "de" : {
@@ -23689,6 +23778,35 @@
         }
       }
     },
+    "Not every country answered." : {
+      "comment" : "Radio, page of a genre: a chosen country is missing in the list.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht alle Länder haben geantwortet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not every country answered."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not every country answered."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not every country answered."
+          }
+        }
+      }
+    },
     "Not followed yet" : {
       "localizations" : {
         "de" : {
@@ -24248,6 +24366,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Al momento non è stato trovato nulla nei cataloghi."
+          }
+        }
+      }
+    },
+    "Nothing found so far. Some of your sources did not answer." : {
+      "comment" : "Search: no match, and one of the person's own sources gave no answer.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bisher nichts gefunden. Einige deiner Quellen haben nicht geantwortet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing found so far. Some of your sources did not answer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing found so far. Some of your sources did not answer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing found so far. Some of your sources did not answer."
           }
         }
       }
@@ -34185,6 +34332,35 @@
         }
       }
     },
+    "Skipped: same name as a paid podcast you have" : {
+      "comment" : "Result of an import, with the count and the names below.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übersprungen: heißt wie ein bezahlter Podcast, den du hast"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Skipped: same name as a paid podcast you have"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Skipped: same name as a paid podcast you have"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Skipped: same name as a paid podcast you have"
+          }
+        }
+      }
+    },
     "Sleep" : {
       "comment" : "Sleep timer button label: stops playback after a time; shows the countdown while running.",
       "localizations" : {
@@ -34598,6 +34774,35 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Some sources did not answer." : {
+      "comment" : "Search: small line under the matches.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Quellen haben nicht geantwortet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Some sources did not answer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Some sources did not answer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Some sources did not answer."
           }
         }
       }
@@ -35418,6 +35623,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Avvia automaticamente il libro successivo della serie"
+          }
+        }
+      }
+    },
+    "Start Over with This Device" : {
+      "comment" : "Button beside the line, and in the question it asks once.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit diesem Gerät neu anfangen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start Over with This Device"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start Over with This Device"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Start Over with This Device"
           }
         }
       }
@@ -37732,6 +37966,35 @@
         }
       }
     },
+    "The download is complete." : {
+      "comment" : "Page of a book: a check of the download found every file.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Download ist vollständig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The download is complete."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The download is complete."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The download is complete."
+          }
+        }
+      }
+    },
     "The feed could not be loaded." : {
       "localizations" : {
         "de" : {
@@ -38722,6 +38985,159 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "La ricerca di podcast trova poi le tue iscrizioni. Puoi comunque aggiungere nuovi feed a mano."
+          }
+        }
+      }
+    },
+    "The progress of %lld podcasts could not be read." : {
+      "comment" : "Import: the progress of some podcasts did not come.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Die Hörstände eines Podcasts konnten nicht gelesen werden."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Die Hörstände von %lld Podcasts konnten nicht gelesen werden."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The progress of one podcast could not be read."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The progress of %lld podcasts could not be read."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "The progress of one podcast could not be read."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "The progress of %lld podcasts could not be read."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "The progress of one podcast could not be read."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "The progress of %lld podcasts could not be read."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "The progress of one podcast could not be read."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "The progress of %lld podcasts could not be read."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "The saved catalog is damaged. Mär is loading it again." : {
+      "comment" : "Said only while the catalog loads.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der gespeicherte Katalog ist beschädigt. Mär lädt ihn neu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The saved catalog is damaged. Mär is loading it again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The saved catalog is damaged. Mär is loading it again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The saved catalog is damaged. Mär is loading it again."
+          }
+        }
+      }
+    },
+    "The saved catalog is damaged. Mär will load it again on Wi-Fi." : {
+      "comment" : "Said while nothing loads because there is no Wi-Fi.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der gespeicherte Katalog ist beschädigt. Mär lädt ihn neu, sobald WLAN da ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The saved catalog is damaged. Mär will load it again on Wi-Fi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The saved catalog is damaged. Mär will load it again on Wi-Fi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The saved catalog is damaged. Mär will load it again on Wi-Fi."
           }
         }
       }
@@ -42544,6 +42960,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Tre delle cinque aree non richiedono alcun account. Qui puoi collegare dei server in qualsiasi momento; non serve configurare nulla prima di ascoltare."
+          }
+        }
+      }
+    },
+    "Three songs could not be reached. Tap play to try again." : {
+      "comment" : "Playback stopped after three songs in a row.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drei Lieder waren nicht erreichbar. Tippe auf Wiedergabe, um es noch einmal zu versuchen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Three songs could not be reached. Tap play to try again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Three songs could not be reached. Tap play to try again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Three songs could not be reached. Tap play to try again."
           }
         }
       }
@@ -46593,6 +47038,64 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Il tuo account Pocket Casts"
+          }
+        }
+      }
+    },
+    "Your progress could not be loaded." : {
+      "comment" : "Library and Start: the books came, their progress did not, and none is known.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Hörstände konnten nicht geladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your progress could not be loaded."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your progress could not be loaded."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your progress could not be loaded."
+          }
+        }
+      }
+    },
+    "Your progress could not be loaded. You see the last known one." : {
+      "comment" : "Library and Start: the books came, their progress did not.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Hörstände konnten nicht geladen werden. Du siehst die letzten bekannten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your progress could not be loaded. You see the last known one."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your progress could not be loaded. You see the last known one."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your progress could not be loaded. You see the last known one."
           }
         }
       }

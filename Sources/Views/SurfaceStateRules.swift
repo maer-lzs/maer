@@ -135,6 +135,21 @@ nonisolated enum BookshelfState: Equatable, Sendable {
     }
 }
 
+/// What the library and Start say when the books came and their progress did
+/// not: old marks would pass for new ones, and none at all for unheard books.
+nonisolated enum ProgressNotice: Equatable, Sendable {
+    case lastKnown, nothingKnown
+
+    static func of(known: [String: BookProgress]) -> ProgressNotice { known.isEmpty ? .nothingKnown : .lastKnown }
+
+    var sentence: LocalizedStringResource {
+        switch self {
+        case .lastKnown: "Your progress could not be loaded. You see the last known one."
+        case .nothingKnown: "Your progress could not be loaded."
+        }
+    }
+}
+
 /// The detail a book's page shows: the server's, or the one kept with the
 /// download while the server does not answer. Failed only without either.
 nonisolated struct BookPageDetail: Equatable, Sendable {
@@ -153,6 +168,12 @@ nonisolated enum BookDownloadShown {
     /// failed: that is shown with its progress and its reason.
     static func stored(deletable: Bool, hasPhase: Bool) -> Bool {
         deletable && !hasPhase
+    }
+
+    /// Whether a check by hand found every file: it then began nothing and
+    /// shows nothing else, so the page answers with a line.
+    static func isWhole(began: Bool, trackCount: Int, present: Set<Int>) -> Bool {
+        !began && DownloadManager.isComplete(trackCount: trackCount, present: present)
     }
 }
 

@@ -259,7 +259,8 @@ struct CatalogSourcePage: View {
                                        surface: source.rawValue,
                                        archiveQuery: ArchiveOrgClient.archiveBaseQuery(for: source))
                                },
-                               lastUpdated: stockService.lastUpdated(source.rawValue))
+                               lastUpdated: stockService.lastUpdated(source.rawValue),
+                               savedIsDamaged: stockService.savedIsDamaged(source.rawValue))
             popularRow(rows.byKey[Self.popularRowKey] ?? [])
             // LibriVox keeps its "new additions" as a second lens on the
             // same source. The overview shows one row per source only.

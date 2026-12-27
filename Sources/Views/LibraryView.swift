@@ -1541,6 +1541,7 @@ struct LibraryView: View {
                     // the fold, and its button rested behind the playback
                     // bar (measured, unfolded landscape).
                     AbsSessionStateBanner()
+                    ProgressNoticeLine(library: viewModel)
                 }
                 ServerMovedLine(servers: ServerMovedLine.bookServers)
                     .padding(.horizontal)

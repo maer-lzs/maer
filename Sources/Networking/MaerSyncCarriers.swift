@@ -89,16 +89,20 @@ final class MaerSyncSession {
         didSet { if oldValue != heldKinds { onRefusalChange?() } }
     }
     /// What the page says of them, nil when nothing is held. One line,
-    /// however many kinds: it names them. No button, because none helps;
-    /// another device with a copy brings the document back, and then what
-    /// waited here joins it.
-    var heldLine: String? { Self.heldLine(for: heldKinds) }
-    nonisolated static func heldLine(for kinds: Set<String>) -> String? {
+    /// however many kinds: it names them. Another device with a copy brings
+    /// the document back, and then what waited here joins it; where there is
+    /// none (`offersANewStart`) that would never come, and the line says what
+    /// the person can do and what it costs.
+    var heldLine: String? { Self.heldLine(for: heldKinds, startsAnew: offersANewStart) }
+    nonisolated static func heldLine(for kinds: Set<String>, startsAnew: Bool = false) -> String? {
         let names = [(standsKind, String(localized: "listening progress")), (playlistsKind, String(localized: "playlists")),
                      (choicesKind, String(localized: "favorites and settings"))]
             .filter { kinds.contains($0.0) }.map(\.1)
         guard !names.isEmpty else { return nil }
         let list = names.joined(separator: ", ")
+        if startsAnew {
+            return String(localized: "Mär Sync holds data that cannot be read: \(list). You can start over with the data on this device. Anything only Mär Sync had will be gone.")
+        }
         return String(localized: "The service holds something that cannot be read: \(list). Yours stays on this device until another of your devices renews it there.")
     }
     /// The devices of the account beside this one, by the documents each
@@ -1286,6 +1290,10 @@ final class MaerSyncSession {
             let joinedByOther = self.waitingRoundReadsAll
             self.waitingRoundReadsAll = false
             guard let access = self.access, !self.halted else { return }
+            // Whether other devices are known comes with the listings, after
+            // the kinds are held: an open page hears that too.
+            let offered = self.offersANewStart
+            defer { if self.offersANewStart != offered { self.onRefusalChange?() } }
             self.askedThisRound = []
             self.checkEchoes(insideRound: true)
             // Whether the socket carries now: open after the echo check, so

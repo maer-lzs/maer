@@ -155,6 +155,7 @@ struct HomeView: View {
                 // bottom. Continue → Routines → Up Next → Listen Again →
                 // Latest Episodes → Recently Added → Rediscover → Browse.
                 TabSectionStack {
+                    ProgressNoticeLine(library: libraryViewModel)
                     continueSection
                     // The lists that pick today's episodes, right after
                     // what is begun and before the plan.

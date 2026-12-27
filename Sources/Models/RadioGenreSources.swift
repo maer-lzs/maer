@@ -209,6 +209,10 @@ nonisolated struct RadioGenreRows {
         answered != key || failed == key || isPartial || stations.isEmpty
     }
 
+    /// Whether a chosen country is missing in what stands for this question:
+    /// the page says so, and the person can ask again.
+    func missesACountry(_ key: String) -> Bool { answered == key && failed != key && isPartial }
+
     /// Starts a run and names it.
     mutating func begin() -> Int {
         failed = nil

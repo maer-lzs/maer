@@ -34,6 +34,9 @@ struct MaerSyncSettingsView: View {
     @State private var refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate
     /// What it says of the kinds held back because their document does not read.
     @State private var heldLine = MaerSyncCarriers.session.heldLine
+    /// Whether this device may begin them anew, and the question before it.
+    @State private var offersANewStart = MaerSyncCarriers.session.offersANewStart
+    @State private var asksToStartOver = false
 
     @State private var isWorking = false
     /// The new password, typed twice, and whether its section is open. It
@@ -239,6 +242,18 @@ struct MaerSyncSettingsView: View {
                         Text(heldLine)
                     }
                     .accessibilityIdentifier("maer-sync-held")
+                    if offersANewStart {
+                        // It deletes what lies nowhere else, so it asks once.
+                        Button("Start Over with This Device", role: .destructive) { asksToStartOver = true }
+                            .disabled(isWorking)
+                            .accessibilityIdentifier("maer-sync-start-over")
+                            .alert("Start Over with This Device", isPresented: $asksToStartOver) {
+                                Button("Start Over with This Device", role: .destructive) { startOver() }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text(verbatim: heldLine)
+                            }
+                    }
                 }
 
                 Button {
@@ -609,6 +624,17 @@ struct MaerSyncSettingsView: View {
         }
     }
 
+    /// The service is asked once more first: what reads again by then is
+    /// taken, and nothing is begun anew (`MaerSyncSession.startAnew`).
+    private func startOver() {
+        isWorking = true
+        Task {
+            await MaerSyncCarriers.session.startAnew(by: "page")
+            isWorking = false
+            refreshFromSession()
+        }
+    }
+
     private func signOut() {
         MaerSyncSignIn.signOut()
         signedIn = false
@@ -632,6 +658,7 @@ struct MaerSyncSettingsView: View {
         refusal = MaerSyncCarriers.session.lastRefusal
         refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate
         heldLine = MaerSyncCarriers.session.heldLine
+        offersANewStart = MaerSyncCarriers.session.offersANewStart
         tokenRefused = MaerSyncCarriers.session.unauthorized
         passwordWithdrawn = MaerSyncCarriers.session.passwordWithdrawn
         serviceOlder = MaerSyncCarriers.session.serviceOlder

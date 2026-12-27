@@ -284,6 +284,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The songs of this title that could not be reached since the last start
     /// (`FailedLoad.goesPastASong`); one that plays after all is none.
     private var lostSongs: Set<Int> = []
+    /// This title is the last of too many songs lost in a row in a list; the
+    /// coordinator, which walks the list, sets it as it stops there.
+    var stopsTheList = false
     /// The track the clock left without a sound of it, and the place
     /// playback stood at in it.
     private var leftUnheard: (index: Int, time: Double)?
@@ -993,6 +996,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         placeKnownAt = Date()
         skipsThatWait = []
         if lostSong == nil { lostSongs = [] }
+        stopsTheList = false
         missedPlace = nil
         runningPlay?.ends()
         runningPlay = nil
@@ -3623,7 +3627,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // the held position instead of resuming the item that failed.
             loadFailureNoted = true
             cutQueue(from: index)
-            showSourceHint(isOnline() ? .trackFailed : .loadFailed(.network))
+            showSourceHint(isOnline() ? (stopsAfterLostSongs(at: index) ? .loadFailed(.lostSongs) : .trackFailed) : .loadFailed(.network))
             forgetCatalogAnswer()
             return
         }
@@ -3761,7 +3765,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // files behind it wait in the queue. A station has none behind.
         if !isRadio { cutQueue(from: index) }
         endPlaying()
-        showSourceHint(isRadio ? .streamFailed : Self.loadHint(fallback, cause: cause))
+        showSourceHint(isRadio ? .streamFailed : Self.loadHint(fallback, cause: stopCause(cause, at: index)))
         if isRadio, let station = item?.id { sayWhenSignInIsMissing(station) }
         forgetCatalogAnswer()
     }
@@ -3909,7 +3913,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         notePlayback("stopped", from: "later item failed to load")
         player?.pause()
         endPlaying()
-        showSourceHint(Self.loadHint(then, cause: isOnline() ? cause : .network))
+        showSourceHint(Self.loadHint(then, cause: stopCause(isOnline() ? cause : .network, at: index)))
         forgetCatalogAnswer()
     }
 
@@ -4000,6 +4004,18 @@ final class PlayerViewModel: NSObject, ObservableObject {
         return true
     }
 
+    /// Whether playback stops because too many songs in a row could not be
+    /// reached, in this title or, each a title of its own, in the list
+    /// (`stopsTheList`). A part of a book is never lost.
+    private func stopsAfterLostSongs(at index: Int) -> Bool {
+        isMusicItem && (stopsTheList || FailedLoad.isLastOfTooMany(at: index, lost: lostSongs))
+    }
+
+    /// The cause a stop names: without a network that one, whatever was lost.
+    private func stopCause(_ cause: NoticeCause, at index: Int) -> NoticeCause {
+        cause != .network && stopsAfterLostSongs(at: index) ? .lostSongs : cause
+    }
+
     private func saysTheSongIsLeftOut(_ index: Int) {
         Logger.player.notice("LOADFAIL song=\(index) left out, playback goes on")
         showSourceHint(.songSkipped)
@@ -4057,6 +4073,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let failed = player?.currentItem?.status == .failed
         guard FailedLoad.rebuildsBeforePlay(currentItemFailed: failed, noted: loadFailureNoted) else { return false }
         lostSongs = []
+        stopsTheList = false
         rebuildAtHeldPosition(reason: "play")
         return true
     }
@@ -4066,6 +4083,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func rebuildAfterPathChange(_ path: MaerSyncPath) {
         guard FailedLoad.rebuildsOnPathChange(noted: loadFailureNoted, satisfied: path.satisfied) else { return }
         lostSongs = []
+        stopsTheList = false
         rebuildAtHeldPosition(reason: "network back")
     }
 
@@ -4130,7 +4148,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if queueWaitedForSignIn {
             cannotPlay(unlockSentence)
         } else {
-            showSourceHint(isOnline() ? .trackFailed : .loadFailed(.network))
+            let lost = stopsAfterLostSongs(at: trackIndex(for: currentTime))
+            showSourceHint(isOnline() ? (lost ? .loadFailed(.lostSongs) : .trackFailed) : .loadFailed(.network))
         }
         forgetCatalogAnswer()
     }

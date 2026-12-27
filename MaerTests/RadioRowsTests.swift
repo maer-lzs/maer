@@ -70,6 +70,10 @@ struct RadioRowsTests {
         rows.land(answer.stations, for: "a", partial: !answer.missing.isEmpty, run: run)
         #expect(rows.face(online: true, key: "a") == .rows)
         #expect(rows.owes("a"), "a list without Germany counts as loaded")
+        #expect(rows.missesACountry("a") && !rows.missesACountry("b"), "the page does not say that a country is missing")
+        let whole = rows.begin()
+        rows.land(answer.stations, for: "a", partial: false, run: whole)
+        #expect(!rows.missesACountry("a"), "every country answered and the line stands")
     }
 
     @Test("no country that answers is an error, a cancelled run is none")

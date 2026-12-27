@@ -2282,6 +2282,9 @@ final class PodcastSubscriptions: ObservableObject {
         /// Free twins of an already-subscribed premium feed. Skipped, their
         /// stored progress redirected onto the premium episodes.
         var freeTwinsSkipped = 0
+        /// Their titles: the paid one is found by its name alone, so the
+        /// person sees which were meant.
+        var freeTwinTitles: [String] = []
         /// Shows the import named that this device already followed.
         var alreadySubscribed = 0
         /// Shows the import named that are subscribed on Audiobookshelf and
@@ -2842,8 +2845,9 @@ final class PodcastSubscriptions: ObservableObject {
                 // failed, and not marked; the next run asks it.
                 result.notAsked += 1
                 if setOut.contains(PodcastIdentity.feedKey(feed)) { result.serverUnread = true }
-            case .freeTwin?:
+            case .freeTwin(let title, _)?:
                 result.freeTwinsSkipped += 1
+                result.freeTwinTitles.append(title)
             case .keptApart?:
                 // `followAll` fetches no held key, so no import answers
                 // this; were it to, the show is held and stays as it was.

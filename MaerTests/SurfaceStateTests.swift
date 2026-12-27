@@ -258,6 +258,9 @@ struct SurfaceStateTests {
         #expect(BookDownloadShown.stored(deletable: true, hasPhase: false))
         #expect(!BookDownloadShown.stored(deletable: true, hasPhase: true), "the stored form covers the running repair")
         #expect(!BookDownloadShown.stored(deletable: false, hasPhase: false))
+        #expect(BookDownloadShown.isWhole(began: false, trackCount: 2, present: [0, 1]), "a check that found every file says nothing")
+        #expect(!BookDownloadShown.isWhole(began: true, trackCount: 2, present: [0, 1]), "it loads and says that it is complete")
+        #expect(!BookDownloadShown.isWhole(began: false, trackCount: 2, present: [0]))
     }
 
     @Test("the mark of the running chapter moves when the player reaches the next one", .ownStores)

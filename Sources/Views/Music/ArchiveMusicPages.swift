@@ -87,7 +87,8 @@ struct ArchiveMusicPage: View {
                         // meanwhile.
                         CatalogStockNotice(state: stockService.state(area.key),
                                            collection: area.title,
-                                           lastUpdated: stockService.lastUpdated(area.key))
+                                           lastUpdated: stockService.lastUpdated(area.key),
+                                           savedIsDamaged: stockService.savedIsDamaged(area.key))
                         // The same order as on the catalog pages: the
                         // popular row sits ON TOP as a tile row with a
                         // chevron, the shelves below it. Endless paging
@@ -538,7 +539,8 @@ struct ShellacShelvesPage: View {
                 CatalogStockNotice(
                     state: stockService.state(ArchiveMusicCatalog.shellacAll.key),
                     collection: String(localized: "Old Records"),
-                    lastUpdated: stockService.lastUpdated(ArchiveMusicCatalog.shellacAll.key))
+                    lastUpdated: stockService.lastUpdated(ArchiveMusicCatalog.shellacAll.key),
+                    savedIsDamaged: stockService.savedIsDamaged(ArchiveMusicCatalog.shellacAll.key))
                 // With the source off nobody was asked: no failure, no retry.
                 if !sourceIsOn {
                     if rows.values.allSatisfy(\.isEmpty) {

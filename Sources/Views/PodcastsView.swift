@@ -1324,6 +1324,8 @@ struct PodcastSubscriptionsPage: View {
     /// The folders: a show in one leaves the loose grid, at once.
     @ObservedObject private var playlistStore = MaerPlaylists.shared
     @State private var allInfos: [RecentShowInfo] = []
+    /// Every show, whatever row or filter holds it back from the grid.
+    @State private var everyInfos: [RecentShowInfo] = []
     @State private var computed = false
     private var infos: [RecentShowInfo] {
         RecentShowInfo.loose(allInfos, lists: playlistStore.playlists.map(\.itemIds))
@@ -1335,6 +1337,11 @@ struct PodcastSubscriptionsPage: View {
     /// counts what it let through, also a show that stands in a folder.
     nonisolated static func saysNoMatch(computed: Bool, matched: Int, filter: PodcastFilterOption) -> Bool {
         computed && matched == 0 && filter != .alle
+    }
+
+    /// Whether the page is empty because every show stands in a folder.
+    nonisolated static func saysAllInFolders(computed: Bool, every: Int, loose: Int) -> Bool {
+        computed && every > 0 && loose == 0
     }
 
     /// Sort AND filter named when they deviate. No heading carries the sort
@@ -1372,6 +1379,12 @@ struct PodcastSubscriptionsPage: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal)
+                } else if Self.saysAllInFolders(computed: computed, every: everyInfos.count,
+                                                loose: RecentShowInfo.loose(everyInfos, lists: playlistStore.playlists.map(\.itemIds)).count) {
+                    Text("All your podcasts are in folders.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal)
                 }
             }
             .padding(.top, 12)
@@ -1400,6 +1413,7 @@ struct PodcastSubscriptionsPage: View {
                 shows: shows, snapshot: snapshot, sort: podcastSort, filter: podcastFilter
             ) else { return }
             allInfos = sections.recentShows
+            everyInfos = sections.everyShow
             computed = true
             PodcastsView.logRecentShows(infos, surface: "all")
         }

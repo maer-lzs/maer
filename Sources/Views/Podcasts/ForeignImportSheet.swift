@@ -271,9 +271,17 @@ struct ForeignImportSheet: View {
             Text("Subscriptions")
         }
         Section {
+            let unread = library?.showsWithoutStates ?? 0
+            if unread > 0 {
+                Text("The progress of \(unread) podcasts could not be read.")
+                    .accessibilityIdentifier("foreign-import-progress-unread")
+            }
             if p.states == 0 {
-                Text("This file carries no listening states.")
-                    .foregroundStyle(.secondary)
+                // With some unread, nobody knows that there are none.
+                if unread == 0 {
+                    Text("This file carries no listening states.")
+                        .foregroundStyle(.secondary)
+                }
             } else {
                 LabeledContent("Episodes with a state", value: "\(p.states)")
                 LabeledContent("Finished", value: "\(p.finished)")
@@ -392,7 +400,10 @@ struct ForeignImportSheet: View {
                 LabeledContent("Paid, no public feed", value: "\(r.paidSkipped)")
             }
             if r.freeTwinsSkipped > 0 {
-                LabeledContent("Free feeds skipped, subscribed as premium", value: "\(r.freeTwinsSkipped)")
+                LabeledContent("Skipped: same name as a paid podcast you have", value: "\(r.freeTwinsSkipped)")
+                ForEach(Array(r.freeTwinTitles.prefix(40).enumerated()), id: \.offset) { _, title in
+                    Text(verbatim: title).font(.footnote).foregroundStyle(.secondary)
+                }
             }
         } header: {
             Text("Subscriptions")

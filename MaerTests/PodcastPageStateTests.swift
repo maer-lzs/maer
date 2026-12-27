@@ -62,6 +62,14 @@ struct PodcastPageStateTests {
         #expect(!says(true, 2, .mitDownloads), "the matching shows stand in folders")
     }
 
+    @Test("the page of the subscriptions names the folders only when every show stands in one")
+    func theFoldersAreNamed() {
+        #expect(PodcastSubscriptionsPage.saysAllInFolders(computed: true, every: 3, loose: 0))
+        #expect(!PodcastSubscriptionsPage.saysAllInFolders(computed: true, every: 3, loose: 1), "a show outside is hidden for another reason")
+        #expect(!PodcastSubscriptionsPage.saysAllInFolders(computed: true, every: 0, loose: 0), "there is no show at all")
+        #expect(!PodcastSubscriptionsPage.saysAllInFolders(computed: false, every: 3, loose: 0), "the page says it before it computed")
+    }
+
     @Test("a feed whose fetch was cancelled with its page did not fail")
     func aLeftPageDidNotFail() {
         #expect(BrowsedFeedLoad.withoutShow(cancelled: true) == .loading)

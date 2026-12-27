@@ -111,6 +111,9 @@ final class LibraryViewModel: ObservableObject {
     /// the widget's rows may be written from them.
     @Published private(set) var resolvedOnce = false
     @Published var errorMessage: String?
+    /// The books came and their progress did not: what stands beside them.
+    /// Nil while the progress shown is an answer of the server.
+    @Published private(set) var progressNotice: ProgressNotice?
     /// True while the cached offline library is being shown because the server
     /// was unreachable. For a subtle UI hint instead of a hard error.
     @Published var isShowingOfflineCache = false
@@ -830,6 +833,7 @@ final class LibraryViewModel: ObservableObject {
         guard provider.isAvailable else {
             awaitsServer = true
             let keep = Self.keepsCacheWhileUnavailable(accessUnknown: provider.accessUnknown)
+            if !keep { progressNotice = nil }
             await rebuild(items: keep ? cachedItems : [], progress: keep ? lastProgress : [:])
             return
         }
@@ -1134,11 +1138,13 @@ final class LibraryViewModel: ObservableObject {
         let pageSize = 50
         let first = try await provider.fetchLibraryItemsPage(libraryId: id, limit: pageSize, page: 0)
         let fetchedProgress: [String: BookProgress]?
+        var wasCancelled = false
         do {
             fetchedProgress = try await progressTask
         } catch {
             Logger.library.error("LIBRARY progress failed, last known kept: \(FailureReason.of(error), privacy: .public)")
             fetchedProgress = nil
+            wasCancelled = error.isCancellation
         }
         try holds(turn)
         if fetchedProgress == nil, !knowsProgress {
@@ -1146,6 +1152,7 @@ final class LibraryViewModel: ObservableObject {
             try holds(turn)
         }
         let progress = ProgressAnswer.of(fetchedProgress, known: lastProgress)
+        if !wasCancelled { progressNotice = fetchedProgress == nil ? .of(known: progress) : nil }
         if let fetchedProgress {
             knowsProgress = true
             noteServerAnswer(fetchedProgress)
@@ -1299,6 +1306,7 @@ final class LibraryViewModel: ObservableObject {
         } catch {
             // Offline/error: keep the last known state instead of wiping it.
             Logger.library.notice("LIBRARY progress refresh failed, last known kept: \(FailureReason.of(error), privacy: .public)")
+            if stillHolds(), !error.isCancellation, !NetworkStatus.isOfflineError(error) { progressNotice = .of(known: lastProgress) }
             return
         }
         // Also refresh the item list itself (silently, no spinner): freshly
@@ -1333,6 +1341,7 @@ final class LibraryViewModel: ObservableObject {
         isShowingOfflineCache = false
         // The list came: the failure of the load before is over.
         if tookList { errorMessage = nil }
+        progressNotice = nil
         knowsProgress = true
         noteServerAnswer(progress)
         await rebuild(items: items, progress: progress)
@@ -1494,6 +1503,7 @@ final class LibraryViewModel: ObservableObject {
     func forgetHeldUnfinished() {
         heldUnfinished?.forget()
         lastProgress = [:]
+        progressNotice = nil
         // The rows are of the one who left: nothing in them is missing here.
         knowsProgress = true
         answeredProgress = [:]

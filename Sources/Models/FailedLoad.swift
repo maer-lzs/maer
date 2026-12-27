@@ -51,7 +51,12 @@ nonisolated enum FailedLoad {
     /// row: then something else is wrong than one song.
     static func goesPastASong(at index: Int, lost: Set<Int>, online: Bool, cause: NoticeCause) -> Bool {
         guard online, cause != .network else { return false }
-        return (0...max(0, index)).reversed().prefix(while: lost.contains).count < lostSongLimit
+        return !isLastOfTooMany(at: index, lost: lost)
+    }
+
+    /// Whether the song at `index` is the last of too many lost in a row.
+    static func isLastOfTooMany(at index: Int, lost: Set<Int>) -> Bool {
+        (0...max(0, index)).reversed().prefix(while: lost.contains).count >= lostSongLimit
     }
 
     /// Whether the item that now ends the cut queue has already reached its

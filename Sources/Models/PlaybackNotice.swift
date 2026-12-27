@@ -83,6 +83,8 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .trackFailed: return String(localized: "Playback error: track unavailable")
         case .songSkipped: return String(localized: "A song could not be reached and was skipped.")
         case .streamFailed: return String(localized: "Stream unavailable: the station could not be reached")
+        case .loadFailed(.network): return String(localized: "No connection. Tap play once you are online again.")
+        case .loadFailed(.lostSongs): return String(localized: "Three songs could not be reached. Tap play to try again.")
         case .loadFailed: return String(localized: "Could not load. Tap play to try again.")
         case .downloadUnreadable: return String(localized: "Download unreadable, playing from the server")
         case .downloadUnreadableOffline: return String(localized: "Download unreadable. Online it plays from the server.")
@@ -150,12 +152,14 @@ nonisolated enum NoticeCause: String, Equatable, Sendable, Codable {
     case file
     case unknown
     case nothingYet
+    /// Three songs in a row could not be reached (`FailedLoad.lostSongLimit`).
+    case lostSongs
 
     var icon: String {
         switch self {
         case .network: "wifi.exclamationmark"
         case .nothingYet: "info.circle"
-        case .server, .file, .unknown: "exclamationmark.triangle"
+        case .server, .file, .unknown, .lostSongs: "exclamationmark.triangle"
         }
     }
 

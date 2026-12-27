@@ -25,6 +25,18 @@ left out a single podcast, the server no longer counts as unreachable. A change
 your Nextcloud did not keep, and a sign-out it does not know of, are named as
 that. VoiceOver says "Pause Download" and "Check Download" at a download.
 
+**Mär says what is missing.** When a source does not answer a search, when a
+country is missing among the stations of a genre, or when the books came and
+your progress did not, a line says so and offers Retry. Playback that stops
+after three songs or without a network says which of the two it was. A check
+of a complete download now answers, and the page of your podcasts says when
+all of them are in folders. The statistics no longer claim to come from
+Audiobookshelf.
+
+**Start over with Mär Sync.** When Mär Sync holds data that cannot be read and
+you use only one device, you can start over with the data on it. Mär asks
+first, because whatever only Mär Sync had is then gone.
+
 **If your server redirects to another name, Mär needs the new address.** Say
 you entered `example.org`, and your server sends every request on to
 `www.example.org`. Until now that worked for music. Now Mär stops there and

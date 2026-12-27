@@ -119,7 +119,7 @@ extension SourceFences {
             // A folder stands in its own row, never among the names of the lists.
             "PodcastFolder.nameLists(SharedRows.playlists(at: home),": ["Sources/Views/Music/PlaylistNameList.swift": 1],
             // Both grids of shows leave out the folded ones.
-            "RecentShowInfo.loose(": ["Sources/Views/PodcastsView.swift": 2],
+            "RecentShowInfo.loose(": ["Sources/Views/PodcastsView.swift": 3],
             // Covers a source learned draw the page of a list again.
             "router.learnCovers(ids) { coverRound += 1 }": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
             // The button that renames a list on its page is closed without a name.

@@ -84,6 +84,8 @@ struct BookDetailScreen: View {
     @Environment(\.holdDownload) private var holdDownload
     @State private var ownMark: BookFinishMark.OnPage?
     @State private var errorMessage: String?
+    /// The last check of the download found every file.
+    @State private var downloadIsWhole = false
     @StateObject private var colorLoader = CoverColorLoader()
     /// Label column scales with Dynamic Type. 90pt fixed broke
     /// the longer labels mid-word at AX sizes.
@@ -420,6 +422,8 @@ struct BookDetailScreen: View {
                 .foregroundStyle(.red)
                 .padding(.horizontal)
         }
+
+        if downloadIsWhole { DownloadWholeLine(itemId: entry.id) }
 
         if let description = detail?.media.metadata?.description, !description.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -826,8 +830,12 @@ struct BookDetailScreen: View {
         // play. `detailProvider` already routes a catalog title by its id for
         // exactly that reason; the download used to ignore it.
         let provider = detailProvider
+        downloadIsWhole = false
         await CellularDownload.start(hold: holdDownload) {
-            _ = await downloadManager.downloadByHand(item: detail, provider: provider, kind: .audiobooks)
+            let began = await downloadManager.downloadByHand(item: detail, provider: provider, kind: .audiobooks)
+            downloadIsWhole = BookDownloadShown.isWhole(
+                began: began, trackCount: detail.media.tracks?.count ?? 0,
+                present: Set(downloadManager.localTrackMap(forItemId: detail.id).keys))
         }
     }
 
@@ -840,6 +848,23 @@ struct BookDetailScreen: View {
     /// spins only on the right button, not when another book happens to load.
     private var isThisBookLoading: Bool {
         coordinator.isLoading && coordinator.activeItem?.id == entry.id
+    }
+}
+
+/// The answer of a check that found every file, while the download stands:
+/// deleted, it takes the line with it.
+private struct DownloadWholeLine: View {
+    let itemId: String
+    @ObservedObject private var downloadStock = DownloadManager.stock
+
+    var body: some View {
+        if downloadStock.downloadedItemIds.contains(itemId) {
+            Text("The download is complete.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
+                .accessibilityIdentifier("book-download-whole")
+        }
     }
 }
 
