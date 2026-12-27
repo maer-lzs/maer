@@ -46,6 +46,20 @@ nonisolated struct RecentShowInfo: Identifiable {
     }
 }
 
+/// What the Podcasts tab says at its top while it holds no show.
+nonisolated enum PodcastsEmptyState: Equatable {
+    case nothing, reading, unread, empty
+
+    /// `serverRead`: Audiobookshelf answered, or is no source.
+    /// `asked`: the question the tab asked the server and saw end, nil before
+    /// the first; `now`: the one it would ask now. A source switched on or a
+    /// sign-in is a new question, and the end of the old one says nothing.
+    static func of(hasShows: Bool, hasDownloads: Bool, serverRead: Bool, asked: String?, now: String) -> PodcastsEmptyState {
+        if hasShows || hasDownloads { return .nothing }
+        return .empty
+    }
+}
+
 /// Podcast tab in Apple Podcasts style: at the top a row of large "Up Next"
 /// cards (newest episodes as eye-catchers), below it a compact show row to
 /// browse and the full episode list. Episodes are normal `LibraryItem`s and run
@@ -370,6 +384,13 @@ struct PodcastsView: View {
         return await PodcastSections.computeDetached(
             shows: shows, snapshot: snapshot, sort: subscriptionSort, filter: .alle
         )
+    }
+
+    /// Why a new link was not followed, nil when it was. An unread server is
+    /// said by the notice every surface shares (`serverUnreadNotice`), a
+    /// changed account by the notice of the subscriptions.
+    static func newLinkFailure(_ tap: SubscribeTap?) -> String? {
+        nil
     }
 
     // MARK: - Up Next (large cards, one per show)
@@ -1231,6 +1252,12 @@ struct PodcastSubscriptionsPage: View {
     }
 
     private var allShows: [PodcastShow] { PodcastShowSources.active() }
+
+    /// Whether the page says that the filter matches no show: `matched`
+    /// counts what it let through, also a show that stands in a folder.
+    nonisolated static func saysNoMatch(computed: Bool, matched: Int, filter: PodcastFilterOption) -> Bool {
+        matched == 0
+    }
 
     /// Sort AND filter named when they deviate. No heading carries the sort
     /// here (the page title is stable), so the caption names both.

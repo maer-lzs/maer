@@ -73,8 +73,9 @@ extension SourceFences {
             // The reason for a status after a fetch that went out.
             "Sources/Providers/PodcastSubscriptions.swift": 1,
             // Adding a feed and its login sheet, on screens only an unlocked
-            // device shows.
-            "Sources/Views/PodcastSourceView.swift": 4,
+            // device shows; a removed login asks whether another feed of its
+            // origin has one, and an unreadable one counts as held.
+            "Sources/Views/PodcastSourceView.swift": 5,
             // The class label of a managed feed, on such a screen too.
             "Sources/Views/Podcasts/PremiumFeedsSection.swift": 1,
         ]

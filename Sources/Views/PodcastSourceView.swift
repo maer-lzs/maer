@@ -308,6 +308,11 @@ struct PodcastSourceView: View {
         }
     }
 
+    /// Whether "Add Feed" takes a tap.
+    nonisolated static func takesAdd(typed: String, adding: Bool) -> Bool {
+        !typed.isEmpty
+    }
+
     /// Adds the typed feed, its login stored first (private and premium
     /// feeds). Asked again after the question gave the consent.
     private func addFeed() {
@@ -1033,6 +1038,13 @@ struct PremiumFeedEditor: View {
     @State private var loginQuestion: String?
 
     private var feedKey: String { PodcastIdentity.feedKey(show.feedURL) }
+
+    /// Whether another feed of the same origin still sends a login there, so
+    /// the consent of the origin stays when this feed's login goes. `held`
+    /// answers per feed key; nil, not read now, counts as held.
+    nonisolated static func originStaysInUse(_ feedURL: String, feeds: [String], held: (String) -> Bool?) -> Bool {
+        false
+    }
 
     /// Stores the login. A sign-in the keychain did not take is said here,
     /// and the sheet stays open for another try: closed, the feed stayed

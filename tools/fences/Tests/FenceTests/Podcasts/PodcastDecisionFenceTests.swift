@@ -227,7 +227,10 @@ extension SourceFences {
                 beside: [(#"imageURL: pi\.image"#, "imageURL: pi.image")]),
             "the paid shows of the tab": OneDecision(
                 "PremiumShows.pick(", in: "Sources/Models/TabRecomputeGate.swift",
-                askedIn: ["Sources/Views/PodcastsView.swift": ["PremiumShows.pick(allShows, index: subs.lockIndex)"]]),
+                askedIn: ["Sources/Views/PodcastsView.swift": [
+                    "PremiumShows.pick(allShows, index: subs.lockIndex)",
+                    "PremiumShows.pick(PodcastShowSources.active(), index: subs.lockIndex)",
+                ]]),
             "the paid shows of the tab's row": OneDecision(
                 "PremiumShows.row(", in: "Sources/Models/TabRecomputeGate.swift",
                 askedIn: ["Sources/Views/PodcastsView.swift": ["PremiumShows.row(premiumShows, folded: premiumFolded)"]]),

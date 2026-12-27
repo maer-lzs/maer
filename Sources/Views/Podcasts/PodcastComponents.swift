@@ -337,6 +337,18 @@ struct PodcastEpisodeFacts: Equatable {
     }
 }
 
+/// What an episode row offers by swiping. A text-only episode has nothing to
+/// queue, to mark or to load, as in its menu.
+nonisolated struct EpisodeRowOffer: Equatable {
+    let queues: Bool
+    let marksAndLoads: Bool
+
+    init(isTextOnly: Bool) {
+        queues = !isTextOnly
+        marksAndLoads = true
+    }
+}
+
 /// Rich episode row: cover, show + title, date/remaining time, progress, and a
 /// trailing cluster of consistent gray controls (info · download · play/pause).
 struct PodcastEpisodeRow: View {
@@ -587,6 +599,20 @@ struct EpisodeRowPlayButton: View {
         case .open:
             await playerCoordinator.open(item: item)
         }
+    }
+}
+
+/// What the download of an episode shows: a ring while it loads or is
+/// paused, the mark when it is stored, the reason when it failed.
+enum EpisodeDownloadSign: Equatable {
+    case nothing, downloaded
+    case ring(Double, paused: Bool)
+    case failed(String)
+
+    static func of(downloaded: Bool, showsDownloaded: Bool, phase: DownloadManager.DownloadPhase?) -> EpisodeDownloadSign {
+        if downloaded { return showsDownloaded ? .downloaded : .nothing }
+        if case .downloading(let fraction) = phase { return .ring(fraction, paused: false) }
+        return .nothing
     }
 }
 

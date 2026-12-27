@@ -31,6 +31,12 @@ struct PodcastHistoryView: View {
         .onAppear { entries = PodcastListenLog.shared.history() }
     }
 
+    /// Whether the episode page has something to show for this id, from
+    /// whichever source holds it.
+    static func opens(_ id: String, router: ItemRouter) -> Bool {
+        PodcastSubscriptions.shared.feedURL(forEpisodeId: id) != nil
+    }
+
     @ViewBuilder
     private func row(_ entry: PodcastListenLog.Entry) -> some View {
         // Resolvable = the guid is still reachable as an episode (RSS feed

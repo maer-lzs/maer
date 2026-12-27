@@ -86,13 +86,14 @@ struct CatalogOpenedNamesTests {
             #"{"id":"\#(id)","media":{"metadata":{"title":"\#(title)","authorName":"\#(author)"},"duration":60},"addedAt":null}"#
         }
         let rows = [stored("lv:77", Self.artOfWar, "Sun Tzu"), stored("jam:5", "Song &quot;Alpha&quot;", "Salt &amp; Pepper"),
-                    stored("jam:6", "I <3 this > that", "A"), stored("lva:x#0", "Song, The", "B")]
+                    stored("jam:6", "I <3 this > that", "A"), stored("jam:7", "It&#8217;s", "A"), stored("lva:x#0", "Song, The", "B")]
         try folder.write(Data("[\(rows.joined(separator: ","))]".utf8), to: FreeCatalogProvider.keptDocument)
         let provider = FreeCatalogProvider(ablage: Ablage(directory: folder.url))
         #expect(provider.libraryItem(forId: "lv:77")?.title == "The Art of War")
         #expect(provider.libraryItem(forId: "jam:5")?.title == "Song \"Alpha\"")
         #expect(provider.libraryItem(forId: "jam:5")?.media?.metadata?.authorName == "Salt & Pepper")
         #expect(provider.libraryItem(forId: "jam:6")?.title == "I <3 this > that", "a title that is text already was read as markup")
+        #expect(provider.libraryItem(forId: "jam:7")?.title == "It\u{2019}s", "a character named by its number stays as written")
         #expect(provider.libraryItem(forId: "lva:x#0")?.title == "Song, The")
     }
 

@@ -425,12 +425,14 @@ enum PodcastAutoDownload {
     /// (`PodcastAutoDownloadRules.dropNow`).
     ///
     /// The source of each episode is asked of `router`, the downloads of
-    /// `disk`, the network of `wifi`, the settings of `place` and the state
-    /// of an episode of `playState` (`podcastPlayState` when nil), so a
+    /// `disk`, the network of `wifi`, the shows the person has now of
+    /// `followed`, the settings of `place` and the state of an episode of
+    /// `playState` (`podcastPlayState` when nil), so a
     /// witness can answer them without the session.
     static func run(shows: [PodcastShow], router: ItemRouter = .live,
                     disk: any AutoDownloadDisk = DownloadManager.shared,
                     wifi: () async -> Bool = { await NetworkStatus.mayLoadByItself() },
+                    followed: () -> Set<String> = { Set(PodcastShowSources.active().map(\.id)) },
                     place: Place = .app,
                     playState: ((LibraryItem) -> EpisodePlayState)? = nil) async {
         // One run at a time: the page and the background refresh both start
@@ -564,6 +566,13 @@ enum PodcastAutoDownload {
             if !left, mayLoad || failure != nil { defaults.set(failure, forKey: errorKey(show.id)) }
         }
         sweep(disk: disk, place: place)
+    }
+
+    /// A run a page starts, awaited by the page but apart from its task: that
+    /// task ends with a switch of the tab and with every finished download,
+    /// and the run would end with it in the middle of its episodes.
+    static func apart(_ run: @escaping @MainActor () async -> Void) async {
+        await run()
     }
 
     /// Delete finished automatic downloads after the keep window. And only

@@ -21,10 +21,8 @@ extension SourceFences {
             "Sources/Views/Music/MusicBrowseViews.swift": (2, "the artist and playlist lists"),
             "Sources/Views/CatalogSourcePage.swift": (3, "the catalog's source, popular and shelf pages"),
             "Sources/Views/Music/MusicLibraryPages.swift": (8, "the music library's list pages"),
-            folder: (2, "the page of all folders, and the folder's own page, which names itself in the bar as well"),
+            folder: (1, "the page of all folders"),
         ]
-        /// A page of the head without a frame at the fold.
-        static let unframed: [String: String] = [folder: "the folder's page stands in one column"]
 
         static func count(_ needle: String, _ file: TreeFile) -> Int { file.squeezed.components(separatedBy: needle).count - 1 }
 
@@ -35,9 +33,9 @@ extension SourceFences {
         static func findings(_ page: TreeFile) -> [String] {
             var found: [String] = []
             let frames = ["FoldColumns {", "DetailListColumns {", "DetailScrollColumns("].map { count($0, page) }.reduce(0, +)
-            if frames != (unframed[page.path] == nil ? 1 : 0) { found.append("\(frames) frames at the fold") }
+            if frames != 1 { found.append("\(frames) frames at the fold") }
             if count(".coverCard()", page) != 1 { found.append("the cover stands without the one card") }
-            if count("untitledDetailPage()", page) != (page.path == folder ? 0 : 1) { found.append("the page names itself in the top bar") }
+            if count("untitledDetailPage()", page) != 1 { found.append("the page names itself in the top bar") }
             for (needle, what) in [("DetailHeader(title: nil", "the head goes unnamed"), ("EditButton()", "editing stands in the top bar"),
                                    (".borderedProminent", "a second form of the main button"), ("playCapsule", "the capsule as main button"),
                                    ("HStack(spacing: 18)", "a link row of its own"), ("corner: 16)", "a corner of its own"),
@@ -68,7 +66,7 @@ extension SourceFences {
             }
         }
 
-        @Test("a title in the top bar stands only on the other pages of a headed page's file, each with its reason; a page without a frame still has a head")
+        @Test("a title in the top bar stands only on the other pages of a headed page's file, each with its reason")
         func everyTitleInTheBarIsNamed() throws {
             let pages = Self.pages(try Tree.shared.sources())
             let show = try pages.at("Sources/Views/Podcasts/PodcastShowView.swift")
@@ -78,9 +76,7 @@ extension SourceFences {
                 show.appending("\n.navigationTitle(show.title)"), book.replacing(".navigationTitle(", with: ".title("),
                 folder.replacing("DetailHeader(", with: "OwnHead("),
             ]) { files in
-                let headed = Self.pages(files)
-                return StockDrift.findings(counts: Self.counts(headed) { Self.count(".navigationTitle(", $0) }, stock: Self.otherTitles.mapValues(\.count))
-                    + Self.unframed.keys.filter { path in !headed.contains { $0.path == path } }.map { "\($0) has no head, take it out of the pages without a frame" }
+                StockDrift.findings(counts: Self.counts(Self.pages(files)) { Self.count(".navigationTitle(", $0) }, stock: Self.otherTitles.mapValues(\.count))
             }
         }
 

@@ -124,7 +124,7 @@ extension SourceFences {
             // the lists; of Start only the small view that says nothing is here yet.
             "@ObservedObject private var maerPlaylists = MaerPlaylists.shared": ["Sources/Views/HomeView.swift": 1, "Sources/Views/Music/MusicView.swift": 1, "Sources/Views/Music/MusicBrowseViews.swift": 1, "Sources/Views/Music/PlaylistNameList.swift": 1],
             // A heard list or a hidden title draws the rows again.
-            "publisher(for: .continueHiddenChanged)) { _ in hiddenRevision += 1 }": ["Sources/Views/HomeView.swift": 1, "Sources/Views/PodcastsView.swift": 1],
+            "publisher(for: .continueHiddenChanged)) { _ in hiddenRevision += 1 }": ["Sources/Views/HomeView.swift": 1, "Sources/Views/PodcastsView.swift": 2],
         ]
 
         @Test("each surface of the lists and folders stands where it belongs, as often as it belongs there", arguments: places.keys.sorted())

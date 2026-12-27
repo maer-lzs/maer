@@ -42,14 +42,14 @@ struct SilentPathsTwoTests {
             .compactMap { $0 as? OSLogEntryLog }.map(\.composedMessage).filter { $0.contains(String(code)) }
     }
 
-    @Test("a file picker that failed imports nothing and says so in a line, for local files and for a foreign library")
+    @Test("a file picker that failed imports nothing, says so and leaves a line, for local files and for a foreign library")
     func aFailedPickerSpeaks() async throws {
         let since = Date()
         let local = LocalFilesView.picked(.failure(NSError(domain: "picker", code: 482_131)))
         #expect(local.files.isEmpty && local.failure?.contains("482131") == true, "the page says nothing: \(local)")
         #expect(LocalFilesView.picked(.failure(CocoaError(.userCancelled))).failure == nil, "a closed picker is said as a failure")
         let foreign = await ForeignImportReading.read(.failure(NSError(domain: "picker", code: 482_132)), source: .opml)
-        #expect(foreign.pending == nil && foreign.message == nil)
+        #expect(foreign.pending == nil && foreign.message?.contains("482132") == true)
         #expect(try lines(since: since, naming: 482_131).count == 1)
         #expect(try lines(since: since, naming: 482_132).count == 1)
         let file = URL(fileURLWithPath: "/tmp/a.mp3")

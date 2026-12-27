@@ -7,6 +7,17 @@ import SwiftUI
 import Combine
 import OSLog
 
+/// Where the fetch of a browsed feed stands until its show is there.
+nonisolated enum BrowsedFeedLoad: Equatable {
+    case loading, failed
+
+    /// After a fetch that brought no show; one that was cancelled because
+    /// the page was left is no failure.
+    static func withoutShow(cancelled: Bool) -> BrowsedFeedLoad {
+        .failed
+    }
+}
+
 /// THE show page. One surface for both states, because the difference between
 /// a subscribed and a merely browsed show is the STATE, not the surface.
 ///

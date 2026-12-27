@@ -105,7 +105,8 @@ extension SourceFences {
                 ["Sources/Providers/PodcastSubscriptions.swift": 1, "Sources/Views/Podcasts/PodcastSubscribeNoticeHost.swift": 4]),
             "the notice of an unread server has one host": Places(
                 #"(?<!var )\bserverUnreadNotice\b"#, sample: "subs.serverUnreadNotice = true",
-                ["Sources/Networking/GPodderSync.swift": 1, "Sources/Views/Podcasts/PodcastComponents.swift": 1,
+                ["Sources/Networking/GPodderSync.swift": 1, "Sources/Views/PodcastsView.swift": 1,
+                 "Sources/Views/Podcasts/PodcastComponents.swift": 1,
                  "Sources/Views/Podcasts/PodcastSubscribeNoticeHost.swift": 3]),
             "nobody drops the server's answer to a subscription": Places(
                 #"_ = await ABSPodcastProvider\.shared\.subscribeOnServer"#,
@@ -221,7 +222,7 @@ extension SourceFences {
                 sample: "preferences.store(\\.unplayedOnly, showId: preferencesId, mode: mode)",
                 ["Sources/Views/Podcasts/PodcastShowView.swift": 1]),
             "the settings show the values for all shows": Places(
-                #"\bPodcastGeneralSection\(\)"#, sample: "PodcastGeneralSection()", ["Sources/Views/SettingsView.swift": 1]),
+                #"\bPodcastGeneralSection\(choices:"#, sample: "PodcastGeneralSection(choices: $choices)", ["Sources/Views/SettingsView.swift": 1]),
             "the sheet of a show draws both lists of its values": Places(
                 #"ForEach\(Self\.(?:arrivals|downloads)\) \{ generalPicker\(\$0\) \}"#, sample: "ForEach(Self.arrivals) { generalPicker($0) }",
                 ["Sources/Views/Podcasts/PodcastShowSettingsSheet.swift": 2]),

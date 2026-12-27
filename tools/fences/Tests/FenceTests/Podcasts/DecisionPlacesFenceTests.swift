@@ -217,7 +217,7 @@ extension SourceFences {
             ]),
             // the shows of a folder are ordered by the rule
             OneDecision("PodcastFolderOrder.sorted(", in: "Sources/Models/PodcastFolderSettings.swift", askedIn: [
-                "Sources/Views/Podcasts/PodcastFolderViews.swift": ["PodcastFolderOrder.sorted(RecentShowInfo.inFolder(sections.recentShows, entries: entries), by: settings.order, key: { PodcastIdentity.feedKey($0.show.feedURL) }, title: { $0.show.title }, newest: { $0.lastUpdated })"],
+                "Sources/Views/Podcasts/PodcastFolderViews.swift": ["PodcastFolderOrder.sorted(RecentShowInfo.inFolder(sections.everyShow, entries: entries), by: order, key: { PodcastIdentity.feedKey($0.show.feedURL) }, title: { $0.show.title }, newest: { $0.lastUpdated })"],
             ]),
             // the folders are sorted by the rule
             OneDecision("PodcastFolderSort.sorted(", in: "Sources/Models/PodcastFolderSettings.swift", askedIn: [
@@ -489,7 +489,7 @@ extension SourceFences {
             Place("a mass of clears writes each list once",
                   "ForeignMarks.clearingTogether {",
                   ["Sources/Networking/PodcastCloudSync.swift": 1,
-                   "Sources/Views/Podcasts/PodcastShowView.swift": 1])
+                   "Sources/Views/Podcasts/PodcastPlayState.swift": 1])
         ]
 
         /// The places held file by file, each torn by a file that has the

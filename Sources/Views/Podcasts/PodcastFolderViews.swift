@@ -113,6 +113,24 @@ struct PodcastFolderRow: View {
     }
 }
 
+/// What the folders read of their shows, by feed key: the new episodes, the
+/// newest episode (ms) and the unplayed ones.
+nonisolated struct PodcastFolderCounts {
+    private(set) var new: [String: Int] = [:]
+    private(set) var newest: [String: Double] = [:]
+    private(set) var unplayed: [String: Int] = [:]
+
+    init() {}
+
+    init(_ sections: PodcastSectionsResult) {
+        for info in sections.recentShows where new[info.feedKey] == nil {
+            new[info.feedKey] = info.newCount
+            newest[info.feedKey] = info.lastUpdated
+            unplayed[info.feedKey] = info.unplayedCount
+        }
+    }
+}
+
 /// One folder's tile: the mosaic, the new episodes at the top right, the
 /// start at the bottom right, the name and the number of shows.
 struct PodcastFolderTile: View {
@@ -293,6 +311,14 @@ struct PodcastFolderPage: View {
                                               key: { PodcastIdentity.feedKey($0.show.feedURL) },
                                               title: { $0.show.title }, newest: { $0.lastUpdated })
         }
+    }
+
+    /// The shows of the folder as the page lists them.
+    static func infos(_ sections: PodcastSectionsResult, by order: PodcastFolderOrderChoice, entries: [String]) -> [RecentShowInfo] {
+        PodcastFolderOrder.sorted(RecentShowInfo.inFolder(sections.recentShows, entries: entries),
+                                  by: order,
+                                  key: { PodcastIdentity.feedKey($0.show.feedURL) },
+                                  title: { $0.show.title }, newest: { $0.lastUpdated })
     }
 
     private func page(_ folder: MaerPlaylists.Playlist) -> some View {

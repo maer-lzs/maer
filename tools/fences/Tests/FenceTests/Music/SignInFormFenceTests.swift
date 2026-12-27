@@ -43,6 +43,35 @@ extension SourceFences {
             }
         }
 
+        /// The blocks behind `.alert(` in a text: its call and the closures
+        /// that follow it, up to the next modifier.
+        static func alerts(in text: String) -> [String] {
+            text.components(separatedBy: ".alert(").dropFirst().map { rest in
+                var depth = 1
+                var end = rest.startIndex
+                while end < rest.endIndex {
+                    if "({".contains(rest[end]) { depth += 1 }
+                    if ")}".contains(rest[end]) { depth -= 1 }
+                    end = rest.index(after: end)
+                    if depth == 0, rest[end...].prefix(24).firstMatch(of: /^ ?(?:\w+: )?\{/) == nil { break }
+                }
+                return String(rest[..<end])
+            }
+        }
+
+        @Test("a password is typed on a page, never in an alert, which cuts its fields off at the large text sizes")
+        func noAlertAsksForAPassword() throws {
+            try Fence.eachFile(Tree.shared.files(in: ["Sources/Views"]), offenders: [
+                TreeFile(path: "Sources/Views/X.swift", text: ".alert(\"Sign in\", isPresented: $asks) {\n    SecureField(\"Password\", text: $password)\n}"),
+                TreeFile(path: "Sources/Views/X.swift", text: ".alert(\"a\", isPresented: $a) { Button(\"OK\") {} } message: { Text(\"b\") }\n.alert(\"c\", isPresented: $c, presenting: d) { d in\n    CredentialField.secret(\"Password\", text: $password)\n}"),
+            ]) { file in
+                Self.alerts(in: file.squeezed).filter { $0.contains("SecureField(") || $0.contains("CredentialField.secret(") }
+                    .map { _ in "an alert asks for a password" }
+            }
+            #expect(Self.alerts(in: ".alert(\"a\", isPresented: $a) { Button(\"OK\") {} } message: { Text(\"b\") } .sheet(item: $b) { SecureField(\"c\", text: $c) }")
+                .allSatisfy { !$0.contains("SecureField(") }, "a page behind the alert counts as its part")
+        }
+
         static let german = [
             "Signed in with the API key. The password is not sent.":
                 "Angemeldet mit dem API-Schlüssel. Das Passwort wird nicht gesendet.",

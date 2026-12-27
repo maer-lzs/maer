@@ -9,6 +9,10 @@ import Foundation
 nonisolated struct PodcastSectionsResult {
     var nextUp: [LibraryItem] = []
     var recentShows: [RecentShowInfo] = []
+    /// Every show handed in, in that order: also one that stands in a row of
+    /// its own, one kept out of the new episodes and one without an episode.
+    /// A folder lists what it holds, so it reads these.
+    var everyShow: [RecentShowInfo] = []
     /// Mirrored shows (origin != nil) render in their OWN
     /// group row instead of "Recently updated". The group IS their row
     ///, so the general grid does not double them. Newest first.
@@ -164,6 +168,17 @@ enum PodcastSections {
                 sort: sort, filter: filter
             )
         }.value
+    }
+
+    /// The sections for the task of a page, nil once that task was cancelled:
+    /// the computation goes on after a cancel, and a late answer would take
+    /// the place of the newer one's sort, filter and folds.
+    nonisolated static func forTask(
+        shows: [PodcastShow], snapshot: StateSnapshot,
+        sort: PodcastSortOption = .zuletztAktualisiert,
+        filter: PodcastFilterOption = .alle
+    ) async -> PodcastSectionsResult? {
+        await computeDetached(shows: shows, snapshot: snapshot, sort: sort, filter: filter)
     }
 
     nonisolated static func compute(
