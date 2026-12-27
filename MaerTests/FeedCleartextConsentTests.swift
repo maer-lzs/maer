@@ -72,6 +72,16 @@ struct FeedCleartextConsentTests {
                 "asked again after the consent")
     }
 
+    @Test("a new feed asks by the address its login goes to: a foreign host is reached over https, one of the person's own servers as typed")
+    func aNewFeedAsksByTheAddressItIsReachedAt() throws {
+        let store = defaults()
+        let feed = "http://feeds.example.org/private.xml"
+        for (own, asks) in [(Set<String>(), false), (["feeds.example.org"], true)] {
+            let asked = try #require(PodcastFeedAddress.requestURL(feed, ownHosts: own)).absoluteString
+            #expect(CleartextConsent.feedAsksBeforeLogin(asked, user: "anna", password: "geheim", defaults: store) == asks)
+        }
+    }
+
     @Test("the step of the update in the old form: the server consents stay, a feed with a login at public http gets its origin once")
     func theUpdateKeepsTheFeeds() {
         let store = defaults(afterTheStep: false)

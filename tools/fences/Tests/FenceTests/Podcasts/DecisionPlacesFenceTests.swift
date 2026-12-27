@@ -154,7 +154,7 @@ extension SourceFences {
             // a login for an open address asks first
             OneDecision("CleartextConsent.feedAsksBeforeLogin(", in: "Sources/Models/CleartextConsent.swift", askedIn: [
                 "Sources/Views/PodcastSourceView.swift": [
-                    "CleartextConsent.feedAsksBeforeLogin(url, user: login.user, password: login.password)",
+                    "CleartextConsent.feedAsksBeforeLogin(asked, user: login.user, password: login.password)",
                     "CleartextConsent.feedAsksBeforeLogin(show.feedURL, user: SourcePageWrite.typed(user), password: password)",
                 ],
                 // a station's sign-in follows the rule of a feed's
