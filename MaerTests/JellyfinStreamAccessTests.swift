@@ -89,8 +89,9 @@ struct JellyfinStreamAccessTests {
         #expect(server.requests.contains { $0.path == "/Audio/s1/universal" }, "the precondition: the first song was asked")
         #expect(!server.requests.contains { $0.path == "/Audio/s2/universal" }, "the next song was asked behind it")
         let kept = folder.file("Downloads/\(DownloadManager.folderName(of: album.id))")
-        // bearable, because a folder that is not there holds nothing
-        #expect((try? FileManager.default.contentsOfDirectory(atPath: kept.path))?.isEmpty ?? true, "the message lies there as a song")
+        // bearable, because a folder that is not there holds nothing; one that is there carries its id
+        let files = ((try? FileManager.default.contentsOfDirectory(atPath: kept.path)) ?? []).filter { $0 != DownloadManager.idFileName }
+        #expect(files.isEmpty, "the message lies there as a song")
     }
 
     @Test("without access to a song the player leaves it out and plays the next one; a message never reaches the player", .needsAudio, arguments: NoAccess.allCases)

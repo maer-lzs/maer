@@ -5,19 +5,27 @@
 
 import Foundation
 
-/// Whether an answer to a Subsonic address may be kept as sound, pure.
-/// Subsonic answers a refusal with the status 200 and a text, so the status
-/// alone would file the refusal as a track.
+/// Whether an answer to the address of a song may be kept or played as sound,
+/// pure. Subsonic answers a refusal with the status 200 and a text, and so
+/// does a sign-in page in front of a Jellyfin server, so the status alone
+/// would file the refusal as a track.
 nonisolated enum SubsonicSoundAnswer {
     /// `asked` is the address of the request. A message is no sound, whether
     /// the server itself sent it or another host that was asked without the
     /// sign-in. Everything else counts, a general type and none too: file
     /// services often name nothing else. An address of another kind of source
-    /// always counts.
+    /// always counts: feeds and catalogues are known to name wrong types.
     static func counts(type: String?, asked: URL?) -> Bool {
-        guard asked.map(SignInReach.isSubsonic) == true, let type = type.map(TrackFileSize.canonicalType) else { return true }
+        guard asked.map(isASong) == true, let type = type.map(TrackFileSize.canonicalType) else { return true }
         let kind = type.split(separator: "/").last.map(String.init) ?? type
         return !messages.contains(kind) && !kind.hasSuffix("+json") && !kind.hasSuffix("+xml")
+    }
+
+    /// The address of a song at one of the two music servers
+    /// (`JellyfinClient.streamURL` builds the second form).
+    private static func isASong(_ url: URL) -> Bool {
+        let path = url.pathComponents.suffix(3)
+        return SignInReach.isSubsonic(url) || (path.count == 3 && path.first == "Audio" && path.last == "universal")
     }
 
     private static let messages: Set = ["html", "json", "xml", "javascript", "x-javascript", "ecmascript"]

@@ -597,6 +597,11 @@ books loaded but their progress did not, a start in the car could show every
 book as never heard and keep it that way on this device. Now the kept
 progress stands until the server answers.
 
+**A sign-in page is never taken for a song.** When your access to Jellyfin is
+gone and a sign-in page or a message answers in place of a song, Mär keeps
+nothing of it, and a download ends at once instead of going through the whole
+album.
+
 **Without the server you see only the library you chose.** After a change of
 the library, books of the one before could stand there when the new one did
 not load. Now the page says that it could not load. It also says so, with
