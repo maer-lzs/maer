@@ -625,7 +625,8 @@ struct MaerSyncSettingsView: View {
     }
 
     /// The service is asked once more first: what reads again by then is
-    /// taken, and nothing is begun anew (`MaerSyncSession.startAnew`).
+    /// taken, and a device the question did not name is asked about before
+    /// anything is written (`MaerSyncSession.startAnew`).
     private func startOver() {
         isWorking = true
         Task {

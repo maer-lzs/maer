@@ -5914,6 +5914,35 @@
         }
       }
     },
+    "Another device still has data there. If you still have that device, open Mär on it first." : {
+      "comment" : "Mär Sync page: follows “Mär Sync holds data that cannot be read” where another device has data at the service. “There” is Mär Sync. Also part of the question.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dort liegen noch Daten eines anderen Geräts. Hast du es noch, öffne Mär zuerst dort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Another device still has data there. If you still have that device, open Mär on it first."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Another device still has data there. If you still have that device, open Mär on it first."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Another device still has data there. If you still have that device, open Mär on it first."
+          }
+        }
+      }
+    },
     "Another import is already running." : {
       "localizations" : {
         "de" : {
@@ -19747,7 +19776,7 @@
       "shouldTranslate" : false
     },
     "Mär Sync holds data that cannot be read: %@. You can start over with the data on this device. Anything only Mär Sync had will be gone." : {
-      "comment" : "Only one device is known. %@ names what is held, e.g. playlists. Also the text of the question.",
+      "comment" : "%@ names what is held, e.g. playlists. Also the text of the question.",
       "localizations" : {
         "de" : {
           "stringUnit" : {

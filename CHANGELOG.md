@@ -793,6 +793,11 @@ a station, you see the server, the path and the names of what follows, with
 dots in place of every value. Before, only values with a known name were
 hidden.
 
+**Starting over with Mär Sync works beside an old device too.** When data at
+Mär Sync cannot be read, you can start over with the data on this device, also
+when a device you no longer have left data there. Mär asks first and says what
+will be gone. Only what cannot be read is written anew.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

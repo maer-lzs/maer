@@ -90,18 +90,23 @@ final class MaerSyncSession {
     }
     /// What the page says of them, nil when nothing is held. One line,
     /// however many kinds: it names them. Another device with a copy brings
-    /// the document back, and then what waited here joins it; where there is
-    /// none (`offersANewStart`) that would never come, and the line says what
-    /// the person can do and what it costs.
-    var heldLine: String? { Self.heldLine(for: heldKinds, startsAnew: offersANewStart) }
-    nonisolated static func heldLine(for kinds: Set<String>, startsAnew: Bool = false) -> String? {
+    /// the document back, and then what waited here joins it. Nobody knows
+    /// whether that device is still in use, so the line says what the person
+    /// can do and what it costs (`offersANewStart`), and beside the documents
+    /// of another device to open Mär there first.
+    var heldLine: String? {
+        Self.heldLine(for: heldKinds, startsAnew: offersANewStart, besideOthers: standsBesideOthers)
+    }
+    nonisolated static func heldLine(for kinds: Set<String>, startsAnew: Bool = false, besideOthers: Bool = false) -> String? {
         let names = [(standsKind, String(localized: "listening progress")), (playlistsKind, String(localized: "playlists")),
                      (choicesKind, String(localized: "favorites and settings"))]
             .filter { kinds.contains($0.0) }.map(\.1)
         guard !names.isEmpty else { return nil }
         let list = names.joined(separator: ", ")
         if startsAnew {
-            return String(localized: "Mär Sync holds data that cannot be read: \(list). You can start over with the data on this device. Anything only Mär Sync had will be gone.")
+            let costs = String(localized: "Mär Sync holds data that cannot be read: \(list). You can start over with the data on this device. Anything only Mär Sync had will be gone.")
+            return besideOthers
+                ? costs + " " + String(localized: "Another device still has data there. If you still have that device, open Mär on it first.") : costs
         }
         return String(localized: "The service holds something that cannot be read: \(list). Yours stays on this device until another of your devices renews it there.")
     }
@@ -111,6 +116,7 @@ final class MaerSyncSession {
         guard let own = deviceId(), families.allSatisfy({ $0.listed }) else { return nil }
         return Set(families.flatMap { Array($0.versions.keys) }).subtracting([own]).count
     }
+    private var standsBesideOthers: Bool { (otherDevices ?? 0) > 0 }
     /// Whether the person may begin the held kinds anew here
     /// (`MaerSyncDocumentRule.offersANewStart`).
     var offersANewStart: Bool { MaerSyncDocumentRule.offersANewStart(held: heldKinds, otherDevices: otherDevices) }
@@ -123,14 +129,16 @@ final class MaerSyncSession {
     private var standsBeginAnew = false
 
     /// The person begins the held kinds anew with what this device has. The
-    /// service is asked first: a document that reads again is taken, and a
-    /// device that came since ends the offer. The bytes that do not read
-    /// stay set aside here.
+    /// service is asked first: a document that reads again is taken. The yes
+    /// counts for what the question named: a kind held only since stays held,
+    /// and another device found only now is asked about first. The bytes
+    /// that do not read stay set aside here.
     func startAnew(by caller: String) async {
         let generation = identityGeneration
+        let asked = heldKinds, namedOthers = standsBesideOthers
         await refresh(by: caller)
-        guard generation == identityGeneration, offersANewStart else { return }
-        startsAnew = heldKinds
+        guard generation == identityGeneration, offersANewStart, namedOthers || !standsBesideOthers else { return }
+        startsAnew = heldKinds.intersection(asked)
         Logger.library.notice("MAERSYNC begins anew kinds=\(self.startsAnew.count) by=\(caller, privacy: .public)")
         await refresh(by: caller)
         startsAnew = []
@@ -1290,10 +1298,10 @@ final class MaerSyncSession {
             let joinedByOther = self.waitingRoundReadsAll
             self.waitingRoundReadsAll = false
             guard let access = self.access, !self.halted else { return }
-            // Whether other devices are known comes with the listings, after
+            // Which other devices there are comes with the listings, after
             // the kinds are held: an open page hears that too.
-            let offered = self.offersANewStart
-            defer { if self.offersANewStart != offered { self.onRefusalChange?() } }
+            let line = self.heldLine
+            defer { if self.heldLine != line { self.onRefusalChange?() } }
             self.askedThisRound = []
             self.checkEchoes(insideRound: true)
             // Whether the socket carries now: open after the echo check, so

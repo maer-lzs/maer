@@ -57,10 +57,12 @@ nonisolated enum MaerSyncDocumentRule {
     }
 
     /// Whether the person may begin the held kinds anew with what this device
-    /// has. Only where no other device is known to the account, for one may
-    /// hold a copy; nil while that was not asked.
+    /// has. A kind is held only once the service served bytes that do not
+    /// read, never for want of an answer. The documents of another device do
+    /// not end the offer, for that device may be gone for good; the question
+    /// names it, so it waits until the other devices were asked for (nil).
     static func offersANewStart(held: Set<String>, otherDevices: Int?) -> Bool {
-        !held.isEmpty && otherDevices == 0
+        !held.isEmpty && otherDevices != nil
     }
 
     /// Whether a document's version count began again: a service set up
