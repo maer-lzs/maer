@@ -76,6 +76,28 @@ struct RadioRowsTests {
         #expect(!rows.missesACountry("a"), "every country answered and the line stands")
     }
 
+    @Test("while the page asks again the line about a missing country is gone, and it stands anew when the country stays silent")
+    func askingAgainIsSeen() {
+        var rows = RadioGenreRows()
+        let first = rows.begin()
+        rows.land([Self.station("ch")], for: "a", partial: true, run: first)
+        #expect(rows.missesACountry("a"), "the precondition: a country is missing")
+        let silent = rows.begin()
+        #expect(!rows.missesACountry("a"), "after Retry the page stands as if nobody had tapped")
+        #expect(rows.face(online: true, key: "a") == .rows, "the rows go while the page asks again")
+        rows.land([Self.station("ch")], for: "a", partial: true, run: silent)
+        #expect(rows.missesACountry("a"), "the country stays silent and nothing says so")
+        let left = rows.begin()
+        rows.fail("a", cancelled: true, run: left)
+        #expect(rows.missesACountry("a"), "a run that was called off leaves the page asking")
+        let overtaken = rows.begin()
+        let newest = rows.begin()
+        rows.fail("a", cancelled: true, run: overtaken)
+        #expect(!rows.missesACountry("a"), "the end of an overtaken run ends the newest one")
+        rows.land([Self.station("ch"), Self.station("de")], for: "a", partial: false, run: newest)
+        #expect(!rows.missesACountry("a"))
+    }
+
     @Test("no country that answers is an error, a cancelled run is none")
     func noAnswerAtAll() async {
         await #expect(throws: URLError.self) {
