@@ -391,13 +391,14 @@ struct ForeignRedirectTests {
 
     @Test("a message is no sound, whoever sent it; everything else counts, also a general type and none")
     func aMessageIsNoSound() throws {
-        let song = try #require(URL(string: "https://example.org/rest/stream.view?id=1&\(Self.signedIn)")), feed = try #require(URL(string: "https://pod.example/1.mp3"))
+        let songs = try ["https://example.org/rest/stream.view?id=1&\(Self.signedIn)", "https://example.org/music/Audio/s1/universal?userId=u"].map { try #require(URL(string: $0)) }
+        let feeds = try ["https://pod.example/1.mp3", "https://pod.example/audio/1/universal.mp3"].map { try #require(URL(string: $0)) }
         for type in ["audio/mpeg", "audio/flac; charset=x", "application/ogg", "video/mp4", "application/octet-stream", "binary/octet-stream", "text/plain", nil] {
-            #expect(SubsonicSoundAnswer.counts(type: type, asked: song), "\(type ?? "no type")")
+            #expect(songs.allSatisfy { SubsonicSoundAnswer.counts(type: type, asked: $0) }, "\(type ?? "no type")")
         }
         for type in Self.messages {
-            #expect(!SubsonicSoundAnswer.counts(type: type, asked: song), "\(type)")
-            #expect(SubsonicSoundAnswer.counts(type: type, asked: feed), "another kind of source is held to nothing here")
+            #expect(songs.filter { SubsonicSoundAnswer.counts(type: type, asked: $0) }.isEmpty, "\(type)")
+            #expect(feeds.allSatisfy { SubsonicSoundAnswer.counts(type: type, asked: $0) }, "another kind of source is held to nothing here")
         }
     }
 

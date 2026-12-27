@@ -59,5 +59,67 @@ struct JellyfinStreamAccessTests {
         #expect(server.requests.allSatisfy { $0.header("Authorization")?.contains(Self.token) == true }, "a request of the player went without the access")
         #expect(!server.requests.contains { $0.target.contains(Self.token) }, "the token stands in an address")
     }
+
+    /// What stands where the access is gone: the refusal of the server, or
+    /// the page of a sign-in in front of it with the status 200.
+    nonisolated enum NoAccess: String, CaseIterable, Sendable {
+        case refused
+        case page = "text/html; charset=utf-8", object = "application/json", document = "application/xml", script = "application/javascript"
+
+        var answer: LoopbackServer.Answer {
+            self == .refused ? .status(401) : LoopbackServer.Answer(headers: [("Content-Type", rawValue)], body: Data("<html>Please sign in</html>".utf8))
+        }
+    }
+
+    @Test("without access a download ends at its first song: the next one is not asked, and what came in its place is not kept", arguments: NoAccess.allCases)
+    func aMessageIsNoDownload(_ gone: NoAccess) async throws {
+        let server = try await LoopbackServer.start { _ in .answer(gone.answer) }
+        defer { server.stop() }
+        let folder = try OwnFolder(), own = OwnDefaults()
+        let downloader = FileDownloader(identifier: "own-\(UUID().uuidString)", defaults: own.defaults)
+        defer { downloader.testEndSession(); own.remove(); folder.remove() }
+        let manager = DownloadManager(documents: folder.url, database: folder.database(), downloader: downloader)
+        await manager.ensureScanned()
+        let album = PlannedQueueTests().title(["s1", "s2"], id: "jf:album:\(UUID().uuidString)")
+        await manager.download(item: album, provider: Self.provider(at: server.url().absoluteString), kind: .music)
+        guard case .failed = manager.phase[album.id] else {
+            Issue.record("the download did not fail: \(String(describing: manager.phase[album.id]))"); return
+        }
+        #expect(!manager.isDownloaded(itemId: album.id))
+        #expect(server.requests.contains { $0.path == "/Audio/s1/universal" }, "the precondition: the first song was asked")
+        #expect(!server.requests.contains { $0.path == "/Audio/s2/universal" }, "the next song was asked behind it")
+        let kept = folder.file("Downloads/\(DownloadManager.folderName(of: album.id))")
+        // bearable, because a folder that is not there holds nothing
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: kept.path))?.isEmpty ?? true, "the message lies there as a song")
+    }
+
+    @Test("without access to a song the player leaves it out and plays the next one; a message never reaches the player", .needsAudio, arguments: NoAccess.allCases)
+    func aMessageIsNoSong(_ gone: NoAccess) async throws {
+        let short = try ShortSound.tone(seconds: 1), long = try ShortSound.tone(seconds: 30)
+        let server = try await LoopbackServer.start { request in
+            switch request.path {
+            case "/Audio/s1/universal": .answer(.file(short, type: "audio/x-caf"))
+            case "/Audio/s2/universal": .answer(gone.answer)
+            case "/Audio/s3/universal": .answer(.file(long, type: "audio/x-caf"))
+            default: .answer(.status(404))
+            }
+        }
+        defer { server.stop() }
+        let model = PlayerViewModel(provider: Self.provider(at: server.url().absoluteString),
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        try await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
+            await model.load(item: PlannedQueueTests().title(["s1", "s2", "s3"], seconds: [1, 1, 30], id: "jf:album:\(UUID().uuidString)"))
+            await model._testPlansSettled()
+            try #require(model.isMusicItem && model._testQueuedTracks().first == 0, "the precondition: the first song is queued")
+            model.player?.volume = 0
+            model.play()
+            await eventually("the song behind it plays, or playback stops", within: .seconds(30)) { model.placeTrackIndex == 2 || !model.isPlaying }
+        }
+        #expect(model.isPlaying && model.placeTrackIndex == 2, "it stands at song \(model.placeTrackIndex), playing \(model.isPlaying)")
+        #expect(model.sourceHint?.kind == .songSkipped, "the notice says \(String(describing: model.sourceHint?.kind))")
+        let streamed = server.requests.filter { $0.path == "/Audio/s2/universal" && $0.header("Range") != "bytes=0-0" }
+        #expect(gone == .refused || streamed.isEmpty, "the message was handed to the player")
+    }
 }
 #endif
