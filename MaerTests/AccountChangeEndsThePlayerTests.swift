@@ -90,11 +90,15 @@ struct AccountChangeEndsThePlayerTests {
         }
 
         /// The player asks this device's choices and this source. It holds
-        /// them: a task of its own can outlive the rig.
+        /// them: a task of its own can outlive the rig. The bar's own refresh
+        /// runs outside the case and reads the app's last title; to it the
+        /// stamps are not read, so it touches nothing.
         func follows(_ player: PlayerCoordinator) {
             player.route = { [source] _ in source }
             player.choices = { [choices] in choices }
-            player.choiceStamps = { [choices] in choices.localStamps() ?? [:] }
+            player.choiceStamps = { [choices, own = AppStorageKeys.store] in
+                AppStorageKeys.store === own ? choices.localStamps() ?? [:] : nil
+            }
             player._testStandbyAnswer = { Self.title($0) }
         }
 
