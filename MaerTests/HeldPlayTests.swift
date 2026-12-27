@@ -324,7 +324,7 @@ struct HeldPlayTests {
                                   Jellyfin.http(429), Subsonic.http(401), Subsonic.api(code: 40, message: nil), CleartextRefusal(host: "h"),
                                   Jellyfin.signInAgain, Jellyfin.accessUnknown,
                                   Jellyfin.http(404), Jellyfin.http(400), Subsonic.http(404), Subsonic.http(410)]
-        let underway: [any Error] = [Jellyfin.network, Subsonic.network, Jellyfin.http(500), Subsonic.http(504), Subsonic.decoding, CancellationError()]
+        let underway: [any Error] = [Jellyfin.network, Jellyfin.unreached(-1005), Subsonic.network, Jellyfin.http(500), Subsonic.http(504), Subsonic.decoding, CancellationError()]
         let gone: [any Error] = [Subsonic.api(code: 70, message: nil), Subsonic.api(code: 10, message: nil)]
         for failure in waits { #expect(HeldPlayRule.fate(of: failure) == .waits, "\(failure)") }
         for failure in underway { #expect(HeldPlayRule.fate(of: failure) == .underway, "\(failure)") }
@@ -340,7 +340,7 @@ struct HeldPlayTests {
         let broken = try await LoopbackServer.start { _ in .hangUp }
         defer { broken.stop() }
         let client = JellyfinClient(serverURL: broken.url().absoluteString, username: "u", password: nil, deviceId: "d", accessToken: "t", userId: "u")
-        await #expect(throws: Jellyfin.network) { try await client.markPlayed(itemId: "s1", at: Date()) }
+        await #expect(throws: Jellyfin.unreached(URLError.Code.networkConnectionLost.rawValue)) { try await client.markPlayed(itemId: "s1", at: Date()) }
     }
 
     /// A server at home, asked from elsewhere, does not refuse: nothing

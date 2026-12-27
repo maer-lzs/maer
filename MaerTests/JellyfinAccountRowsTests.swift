@@ -181,7 +181,7 @@ struct JellyfinAccountRowsTests {
             #expect(provider.trackPlayCounts(forItemId: Self.list) == [7, 7])
             let asked = next.server.requests.count
             #expect(await provider.songIds(forItemId: Self.list) == ["next1", "next2"])
-            #expect(next.server.requests.count == asked, "the rows of the next account were thrown away")
+            #expect(next.server.requests.count == asked + 1, "a playlist is asked anew each time, and once")
         })
     }
 
