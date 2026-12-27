@@ -9,9 +9,16 @@ import SwiftUI
 /// preselected; the choice drives catalog/recommendation requests, NOT the
 /// app language (that stays the iOS system setting).
 struct SuggestionLanguagesView: View {
+    /// The device's language; a witness hands in its own.
+    var device: String? = Locale.current.language.languageCode?.identifier
     @State private var selected: Set<String> = Set(SuggestionLanguages.current())
+    /// What was chosen when the page opened.
+    @State private var stood: Set<String> = Set(SuggestionLanguages.current())
 
-    private var choices: [String] {
+    private var choices: [String] { Self.choices(selected: selected, stood: stood, device: device) }
+
+    /// The languages the page lists.
+    nonisolated static func choices(selected: Set<String>, stood: Set<String>, device: String?) -> [String] {
         var list = SuggestionLanguages.choosable
         // The device language is always choosable, even when exotic.
         for code in selected where !list.contains(code) { list.append(code) }

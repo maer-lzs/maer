@@ -72,7 +72,7 @@ extension SourceFences {
                 "Sources/Views/Music/MusopenViews.swift": 1]),
             CountedCall("LoadFailedView(form: .line) { Task { await readAll() } }", "the line below the rows asks again", [
                 "Sources/Views/Music/MusopenViews.swift": 1]),
-            CountedCall("await MusopenLoader.readAll(reading) { reading = $0 }", "a retry reads on from where the page stood and shows each answer", [
+            CountedCall("await MusopenLoader.readAll(reading, using: clients) { reading = $0 }", "a retry reads on from where the page stood and shows each answer", [
                 "Sources/Views/Music/MusopenViews.swift": 1]),
             CountedCall("if reading.readsOnAppear", "a page left halfway reads on", [
                 "Sources/Views/Music/MusopenViews.swift": 1]),

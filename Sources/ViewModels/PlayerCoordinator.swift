@@ -1355,7 +1355,7 @@ final class PlayerCoordinator: ObservableObject {
                 title: title, readToEnd: MusopenLoader.musopenReadToEnd,
                 read: { [weak self] in
                     guard let self else { return false }
-                    return await self.musopenPrefetch.result { await !MusopenLoader.readAll().failed }
+                    return await self.musopenPrefetch.result { await MusopenLoader.readsToEnd() }
                 },
                 stillEnded: { [weak self] in
                     guard let self else { return false }
@@ -1933,7 +1933,7 @@ final class PlayerCoordinator: ObservableObject {
         // now, so its end does not wait 6.6 s for it.
         if MusopenCoverArt.applies(to: item.id) {
             musopenPrefetch.begin(title: item.title, readToEnd: MusopenLoader.musopenReadToEnd) {
-                await !MusopenLoader.readAll().failed
+                await MusopenLoader.readsToEnd()
             }
         }
         guard origin == .gesture else { return }

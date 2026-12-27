@@ -428,12 +428,13 @@ struct LocalSubscribeDoorTests {
         let onServer = String(localized: "Subscribed on Audiobookshelf")
         let unread = String(localized: "Audiobookshelf could not be read, so shows that may be subscribed there were not added here. Try again when the server is reachable.")
         let apart = PodcastSubscriptions.keptApartSentence("Show")
+        let unloaded = String(localized: "The feed could not be loaded.")
         // The button is the person's own tap: while the server is unread it
         // subscribes here with a note, like every tap.
         let answers: [(answer: PodcastSubscriptions.LocalSubscription, subscribed: Bool, fresh: String?, refused: String?)] = [
             (.subscribed, true, nil, nil), (.subscribedUnchecked, true, nil, nil),
             (.onServer(title: "Show"), false, onServer, onServer), (.setOut, false, unread, unread),
-            (.notSubscribed, false, nil, "before"), (.keptApart(title: "Show"), false, apart, apart),
+            (.notSubscribed, false, unloaded, unloaded), (.keptApart(title: "Show"), false, apart, apart),
         ]
         for (answer, subscribed, fresh, refused) in answers {
             #expect(LocalFeedMark().after(answer) == LocalFeedMark(subscribed: subscribed, refusal: fresh), "\(answer)")

@@ -62,6 +62,44 @@ nonisolated struct ChartsLoad: Hashable {
     static func stands(appleActive: Bool, rowVisible: Bool) -> Bool { appleActive && rowVisible }
 }
 
+/// The chart row of the chip in view: its shows, or why there are none.
+nonisolated struct ChartsRow {
+    enum Step: Equatable { case loading, failed, empty, ready }
+
+    private(set) var shows: [PodcastSearchResult] = []
+    private var failed = false
+    private var loading = false
+
+    var step: Step {
+        if !shows.isEmpty { return .ready }
+        if loading { return .loading }
+        return failed ? .failed : .empty
+    }
+
+    /// Starts a load for a chip and names it.
+    mutating func begin(chip: String) -> Int {
+        loading = true
+        failed = false
+        return 0
+    }
+
+    mutating func take(_ answer: FetchAnswer<[PodcastSearchResult]>, run: Int) {
+        loading = false
+        switch answer {
+        case .value(let pool):
+            shows = pool
+        case .failed:
+            shows = []
+            failed = true
+        case .cancelled:
+            return
+        }
+    }
+
+    /// Nothing is asked: Apple is off or the row is hidden.
+    mutating func clear() { self = ChartsRow() }
+}
+
 struct FreeAudiobooksPage: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     /// Serverless, the audiobooks TAB shows this page's sections as
@@ -74,7 +112,7 @@ struct FreeAudiobooksPage: View {
     @Environment(\.catalogFacts) private var catalogFacts
     /// The load layer lives in the store. One pass, all catalog
     /// sources, one visible failure per source. The page renders dumb.
-    @ObservedObject private var store = FreeCatalogStore.shared
+    @ObservedObject var store = FreeCatalogStore.shared
     @Environment(\.isOnline) private var isOnline
     // The radio-play charts moved here from the retired standalone page;
     // genre axis and charts stay alive. Chip-driven, so legitimate view
@@ -95,12 +133,11 @@ struct FreeAudiobooksPage: View {
     private var chartsStand: Bool {
         ChartsLoad.stands(appleActive: AppStorageKeys.appleCatalogEnabledValue, rowVisible: chartsRowVisible)
     }
-    @State private var chartResults: [PodcastSearchResult] = []
-    @State private var chartsLoading = false
-    @State private var chartsFailed = false
-    /// The second chart row. Apple's book category (genre 1482;
-    /// readings and literature adaptations live there). Loads once, not
-    /// chip-driven.
+    @State var charts = ChartsRow()
+    /// Who answers for the charts of a chip; a witness hands in its own.
+    var chartPool: (CatalogGenreAxis.Chip) async -> FetchAnswer<[PodcastSearchResult]> = {
+        await CatalogGenreAxis.chartPool(for: $0)
+    }
 
     private var rows: CatalogSourceLoader.SourceRows { store.sourceRows }
     private var languages: [String] { SuggestionLanguages.current() }
@@ -120,7 +157,7 @@ struct FreeAudiobooksPage: View {
                 .task { await OERRLiveStore.shared.ensureLoaded(forLanguages: languages) }
                 .task(id: ChartsLoad(chip: selectedChip, visible: chartsRowVisible)) { await loadCharts() }
                 .onChange(of: isOnline) { _, connected in
-                    if connected { Task { await store.ensureSourcesLoaded() } }
+                    if connected { Task { await connectionReturned() } }
                 }
         } else {
             standalone
@@ -139,8 +176,12 @@ struct FreeAudiobooksPage: View {
         .task(id: ChartsLoad(chip: selectedChip, visible: chartsRowVisible)) { await loadCharts() }
         // Connection returns while the page is open: load then.
         .onChange(of: isOnline) { _, connected in
-            if connected { Task { await store.ensureSourcesLoaded() } }
+            if connected { Task { await connectionReturned() } }
         }
+    }
+
+    func connectionReturned() async {
+        await store.ensureSourcesLoaded()
     }
 
     private var sectionStack: some View {
@@ -327,8 +368,8 @@ struct FreeAudiobooksPage: View {
     @ViewBuilder
     private var chartsSection: some View {
         SwitchableTileRow(
-            state: chartsLoading && chartResults.isEmpty ? .loading
-                : (chartResults.isEmpty ? (chartsFailed ? .failed : .empty) : .ready),
+            state: charts.step == .loading ? .loading
+                : (charts.step == .failed ? .failed : (charts.step == .empty ? .empty : .ready)),
             senderLine: "Apple Podcasts",
             emptyText: "Nothing in this genre right now.",
             failedText: "The charts could not be loaded. Check your connection."
@@ -343,21 +384,26 @@ struct FreeAudiobooksPage: View {
             chipRow
             RowHeading(title: "", verbatimTitle: activeChipTitle,
                        font: .headline,
-                       total: chartResults.count,
-                       shown: RowPreview.cut(chartResults).count,
+                       total: charts.shows.count,
+                       shown: RowPreview.cut(charts.shows).count,
                        destination: PodcastRoute.chartGenre(selectedChip))
         } content: {
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 12) {
-                    ForEach(RowPreview.cut(chartResults), id: \.feedURL) { result in
-                        RecommendationTile(result: result)
-                            .cardRowSlot()
-                    }
-                }
-                .padding(.horizontal)
-            }
-            .rowReachesUnderSideColumn()
+            chartsContent
         }
+    }
+
+    @ViewBuilder
+    var chartsContent: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(RowPreview.cut(charts.shows), id: \.feedURL) { result in
+                    RecommendationTile(result: result)
+                        .cardRowSlot()
+                }
+            }
+            .padding(.horizontal)
+        }
+        .rowReachesUnderSideColumn()
     }
 
     private var activeChipTitle: String {
@@ -367,31 +413,21 @@ struct FreeAudiobooksPage: View {
     private func loadCharts() async {
         guard let chip = CatalogGenreAxis.hoerspielChips.first(where: { $0.key == selectedChip })
         else { return }
-        chartsLoading = true
-        chartsFailed = false
-        defer { chartsLoading = false }
         #if DEBUG
-        if UITestSeed.isActive { chartResults = []; return }
+        if UITestSeed.isActive { charts.clear(); return }
         #endif
         guard chartsStand else {
             // Apple off or the row hidden: the chart section falls away
             // honestly, and nothing is asked. These charts
             // have no second source (measured in the PI pre-check: overlap ~0).
-            chartResults = []
-            chartsFailed = false
+            charts.clear()
             return
         }
+        let run = charts.begin(chip: chip.key)
         // Subscribed shows drop out. A catalog, not a second library view.
         // A cancel (a quick change of chip) is no failure and shows none.
-        switch await CatalogGenreAxis.chartPool(for: chip) {
-        case .value(let pool):
-            chartResults = pool
-        case .failed:
-            chartResults = []
-            chartsFailed = true
-        case .cancelled:
-            return
-        }
+        let answer = await chartPool(chip)
+        charts.take(answer, run: run)
     }
 
     private func tile(_ item: LibraryItem, placeholder: String = "book.closed") -> some View {

@@ -65,14 +65,30 @@ extension CatalogMix {
     /// run on still-empty catalog lanes, and recording that half-row would
     /// hand next session's malus a half-truth.
     @MainActor
-    private static var recordedThisSession = false
+    final class Round {
+        /// The app's session; a witness makes rounds of its own.
+        static let session = Round()
+
+        private var recorded = false
+
+        /// What the round before this one showed.
+        func previous() -> Set<String> {
+            Set(AppStorageKeys.stringArray(AppStorageKeys.catalogMixLastShown) ?? [])
+        }
+
+        func record(_ tiles: [Tile]) {
+            guard !recorded, tiles.count >= RowPreview.limit else { return }
+            recorded = true
+            AppStorageKeys.set(tiles.map(\.id), for: AppStorageKeys.catalogMixLastShown)
+        }
+    }
 
     /// The tiles ONE surface shows. The same tile row used to stand on three
     /// surfaces. Each surface names its own lanes and draws its own seed. The
     /// shared assembly for all three was what made the podcast tab and the
     /// start surface show the identical row under two different names.
-    static func tiles(for surface: Surface,
-                      rows: CatalogSourceLoader.SourceRows) -> [Tile] {
+    static func tiles(for surface: Surface, rows: CatalogSourceLoader.SourceRows,
+                      in round: Round = .session) -> [Tile] {
         let languages = SuggestionLanguages.current()
         let feedGroups = surface.usesFeeds
             ? [CatalogSource.oerr, .independents].map {
@@ -81,7 +97,7 @@ extension CatalogMix {
         let itemGroups = surface.usesCatalogs
             ? [rows.oldTimeRadio, rows.librivoxPopular, rows.archiveBooks, rows.gutenberg]
             : []
-        let previous = Set(AppStorageKeys.stringArray(AppStorageKeys.catalogMixLastShown) ?? [])
+        let previous = round.previous()
         // Start alternates audiobook and radio play, an audiobook first.
         let tiles = surface == .home
             ? alternating(audiobooks: [rows.librivoxPopular, rows.archiveBooks, rows.gutenberg],
@@ -93,10 +109,7 @@ extension CatalogMix {
         // The malus is recorded from the mixed surface only: Start is the one
         // that sees both worlds, so its row is the honest record of "what did
         // the user already get shown".
-        if surface == .home, !recordedThisSession, tiles.count >= RowPreview.limit {
-            recordedThisSession = true
-            AppStorageKeys.set(tiles.map(\.id), for: AppStorageKeys.catalogMixLastShown)
-        }
+        if surface == .home { round.record(tiles) }
         return tiles
     }
 }

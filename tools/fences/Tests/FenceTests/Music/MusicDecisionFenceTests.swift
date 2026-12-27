@@ -52,7 +52,10 @@ extension SourceFences {
         static let decisions: [OneDecision] = [
             // What a failed page says, and whether an answer still counts.
             OneDecision("LoadFailedView.saysNextPage(", in: "Sources/Views/LoadFailedView.swift", askedIn: [
-                archive: [#"LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: rows.values.allSatisfy(\.isEmpty))"#],
+                archive: [#"LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: rows.values.allSatisfy(\.isEmpty))"#,
+                          "LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty)",
+                          "LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty)"],
+                "Sources/Views/CatalogSourcePage.swift": ["LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty)"],
                 pages: ["LoadFailedView.saysNextPage(failed: errorText != nil, showsNothing: songs.isEmpty)",
                         "LoadFailedView.saysNextPage(failed: failure != nil, showsNothing: albums.isEmpty && songs.isEmpty)",
                         "LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty)"],
@@ -170,7 +173,8 @@ extension SourceFences {
             // A failed next page is said under what the list shows.
             Passage(#"LoadFailedView.saysNextPage(failed: errorText != nil, showsNothing: songs.isEmpty) { LoadFailedView(form: .line, sentence: "Could not load more.")"#, [pages: 1]),
             Passage(#"LoadFailedView.saysNextPage(failed: failure != nil, showsNothing: albums.isEmpty && songs.isEmpty) { LoadFailedView(form: .line, sentence: "Could not load more.")"#, [pages: 1]),
-            Passage(#"LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty) { LoadFailedView(form: .line, sentence: "Could not load more.")"#, [pages: 1]),
+            Passage(#"LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty) { LoadFailedView(form: .line, sentence: "Could not load more.")"#,
+                    [pages: 1, archive: 2, "Sources/Views/CatalogSourcePage.swift": 1]),
             Passage(#"LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: rows.values.allSatisfy(\.isEmpty)) { LoadFailedView(form: .line, sentence: "Could not load more.")"#, [archive: 1]),
             Passage("let missing = Self.missing(in: rows)", [archive: 1]),
             Passage(#"if MusicPageLoad.superseded("jamendo shelf", runs.isCurrent(run)) { return }"#, [pages: 1]),

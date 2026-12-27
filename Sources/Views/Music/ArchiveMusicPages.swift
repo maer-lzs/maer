@@ -23,7 +23,7 @@ struct ArchiveMusicPage: View {
     var ask = CatalogShelfSource.network
     @State var items: [LibraryItem] = []
     @State private var isLoading = false
-    @State private var loadFailed = false
+    @State var loadFailed = false
     @State private var page = 1
     @State private var reachedEnd = false
     /// The stock per shelf. The same construction as `CatalogShelfSource`:
@@ -34,7 +34,9 @@ struct ArchiveMusicPage: View {
     /// does not have.
     @State var shelfFailures: [String: String] = [:]
     @State private var shelvesLoading = false
-    @ObservedObject private var stockService = CatalogStockService.shared
+    @ObservedObject var stockService = CatalogStockService.shared
+    /// Who answers for the area's titles; a witness hands in its own.
+    var clients: CatalogClients = .live
 
     private let pageSize = 30
     private let columns = CoverGridLayout.columns
@@ -99,8 +101,8 @@ struct ArchiveMusicPage: View {
                             if showsShelfPlaceholder {
                                 ShelfPlaceholderRow(title: String(localized: "Loading genres…"))
                             }
-                            if ShelvesFailedLine.isShown(arrived: genreShelves.count, failed: shelfFailures.count) {
-                                ShelvesFailedLine { Task { await loadShelves() } }
+                            if genreShelves.isEmpty, ShelvesFailedLine.isShown(failed: shelfFailures.count) {
+                                ShelvesFailedLine(someArrived: !genreShelves.isEmpty) { Task { await loadShelves() } }
                             }
                         } else {
                             CoverGrid(columns: columns) {
@@ -150,7 +152,7 @@ struct ArchiveMusicPage: View {
             await CatalogShuffle.play(area: area, coordinator: playerCoordinator)
         }
         .task {
-            async let stockTask: Void = CatalogStockService.shared.ensureStock(
+            async let stockTask: Void = stockService.ensureStock(
                 surface: area.key, archiveQuery: area.query)
             async let shelvesTask: Void = loadShelves()
             if items.isEmpty { await loadMore(reset: true) }
@@ -271,8 +273,8 @@ struct ArchiveMusicPage: View {
         // shelves.
         let storedDay = CatalogShelfSource.storedDay(surface: area.key)
         // The kept stock answers first where it can, read once per pass.
-        let keptStock = await CatalogStockService.shared.awaitStock(area.key)
-        let keptIndex = CatalogStockService.shared.index(area.key)
+        let keptStock = await stockService.awaitStock(area.key)
+        let keptIndex = stockService.index(area.key)
         var failures: [String: String] = [:]
         await withTaskGroup(of: (String, [ArchivePopularDoc], Int?, String?).self) { group in
             var started = 0
@@ -340,7 +342,7 @@ struct ArchiveMusicPage: View {
         if reset { page = 1; reachedEnd = false; loadFailed = false }
         isLoading = true
         defer { isLoading = false }
-        switch await ArchiveMusicLoader.areaPage(area, rows: pageSize, page: page) {
+        switch await ArchiveMusicLoader.areaPage(area, rows: pageSize, page: page, using: clients) {
         case .loaded(let new, let fetched):
             if new.isEmpty { reachedEnd = true; return }
             var seen = Set(items.map(\.id))
@@ -363,11 +365,13 @@ struct ArchiveMusicShelfPage: View {
     let areaKey: String
     let shelfKey: String
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @State private var items: [LibraryItem] = []
+    @State var items: [LibraryItem] = []
     @State private var isLoading = false
     @State private var reachedEnd = false
-    @State private var loadFailed = false
+    @State var loadFailed = false
     @State private var page = 1
+    /// Who answers for the shelf; a witness hands in its own.
+    var clients: CatalogClients = .live
 
     private let columns = CoverGridLayout.columns
     private let pageSize = 30
@@ -429,7 +433,7 @@ struct ArchiveMusicShelfPage: View {
         if reset { page = 1; reachedEnd = false; loadFailed = false; items = [] }
         isLoading = true
         defer { isLoading = false }
-        switch await ArchiveMusicLoader.shelfPage(area, shelfKey: shelfKey, rows: pageSize, page: page) {
+        switch await ArchiveMusicLoader.shelfPage(area, shelfKey: shelfKey, rows: pageSize, page: page, using: clients) {
         case .loaded(let fresh, let fetched):
             if fresh.isEmpty { reachedEnd = true; return }
             var seen = Set(items.map(\.id))
@@ -451,9 +455,21 @@ struct ArchiveMusicShelfPage: View {
 struct ShellacShelvesPage: View {
     @Environment(\.pushMusicRoute) private var pushRoute
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @State private var rows: [String: [LibraryItem]] = [:]
-    @State private var loadFailed = false
-    @ObservedObject private var stockService = CatalogStockService.shared
+    @State var rows: [String: [LibraryItem]] = [:]
+    @State var loadFailed = false
+    /// Whether the pass over the shelves came to its end; a cancelled one
+    /// did not.
+    @State var passEnded = false
+    @ObservedObject var stockService = CatalogStockService.shared
+    /// Who answers for a shelf; a witness hands in its own.
+    var popular: Popular = ShellacShelvesPage.ofTheDay
+
+    typealias Popular = (ArchiveMusicArea, CatalogPage) async throws -> [ArchivePopularDoc]
+    static let ofTheDay: Popular = { shelf, page in
+        try await CatalogShelfSource.areaPopular(
+            area: shelf, rows: 12, page: page,
+            storedDay: CatalogShelfSource.storedDay(surface: shelf.key))
+    }
 
     /// Ten areas IN SERIES over the same endpoint. The wait is worth saying,
     /// and a stored day says nothing because its tiles are already there.
@@ -465,6 +481,10 @@ struct ShellacShelvesPage: View {
                                                         passOutstanding: rows.isEmpty && !loadFailed,
                                                         dayIsEmpty: CatalogShelfSource.storedDay(surface: key).isEmpty)
     }
+
+    /// Whether the popular row stands: with titles, or while it waits for
+    /// them.
+    nonisolated static func showsPopular(row: [LibraryItem]?, failed: Bool, passEnded: Bool) -> Bool { true }
 
     var body: some View {
         ScrollView {
@@ -542,7 +562,7 @@ struct ShellacShelvesPage: View {
             await CatalogShuffle.play(area: ArchiveMusicCatalog.shellacAll, coordinator: playerCoordinator)
         }
         .task {
-            async let stockTask: Void = CatalogStockService.shared.ensureStock(
+            async let stockTask: Void = stockService.ensureStock(
                 surface: ArchiveMusicCatalog.shellacAll.key,
                 archiveQuery: ArchiveMusicCatalog.shellacAll.query)
             await loadShelves()
@@ -588,9 +608,16 @@ struct ShellacShelvesPage: View {
     }
 
     private func loadShelves() async {
-        guard AppStorageKeys.archiveServiceActive else { return }
+        passEnded = false
+        passEnded = await askShelves()
+    }
+
+    /// Asks the shelves still missing. True once there is nothing left to
+    /// wait for; a cancelled pass has not come to its end.
+    func askShelves() async -> Bool {
+        guard AppStorageKeys.archiveServiceActive else { return false }
         let missing = Self.missing(in: rows)
-        guard !missing.isEmpty else { return }
+        guard !missing.isEmpty else { return false }
         loadFailed = false
         for shelf in missing {
             do {
@@ -600,13 +627,11 @@ struct ShellacShelvesPage: View {
                                                       salt: CatalogRotation.salt(forShelf: shelf.key)))
                 // Ten areas in series, once per visit. Through the day store
                 // it is ten per day, and the series needs no cap.
-                let docs = try await CatalogShelfSource.areaPopular(
-                    area: shelf, rows: 12, page: page,
-                    storedDay: CatalogShelfSource.storedDay(surface: shelf.key))
+                let docs = try await popular(shelf, page)
                 Logger.library.notice("FREECAT \(shelf.key, privacy: .public) loaded=\(docs.count)")
                 rows[shelf.key] = CatalogShelfEntries.music(docs)
             } catch {
-                guard !error.isCancellation else { return }
+                guard !error.isCancellation else { return false }
                 Logger.library.error("FREECAT \(shelf.key, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
                 loadFailed = true
             }
@@ -618,5 +643,6 @@ struct ShellacShelvesPage: View {
         rows = CatalogRotation.twinFree(
             rows, order: ArchiveMusicCatalog.shellacShelves.map(\.key),
             previewLimit: 12)
+        return false
     }
 }

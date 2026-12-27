@@ -29,6 +29,12 @@ enum MusopenLoader {
         return reading
     }
 
+    /// The whole catalog for the end of a movement, from the start: whether
+    /// it now counts as read in this run.
+    static func readsToEnd(using clients: CatalogClients = .live) async -> Bool {
+        await !readAll(using: clients).failed
+    }
+
     static func next(from cursor: MusopenCatalog.Cursor, using clients: CatalogClients = .live)
         async -> (outcome: Outcome, next: MusopenCatalog.Cursor?) {
         do {

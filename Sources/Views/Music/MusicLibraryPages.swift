@@ -600,7 +600,7 @@ struct FreeJamendoPage: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     /// Who answers for Jamendo; a witness hands in its own.
     var clients: CatalogClients = .live
-    @State private var items: [LibraryItem] = []
+    @State var items: [LibraryItem] = []
     @State private var isLoading = false
     @State private var loadFailed = false
     /// Server-loaded genre rows (shelf key → row items). Empty shelves
@@ -643,9 +643,8 @@ struct FreeJamendoPage: View {
                             }
                         }
                     }
-                    if ShelvesFailedLine.isShown(arrived: shelfRows.values.filter { !$0.isEmpty }.count,
-                                                 failed: shelfFailures.count) {
-                        ShelvesFailedLine { Task { await loadAll() } }
+                    if shelfRows.values.allSatisfy(\.isEmpty), ShelvesFailedLine.isShown(failed: shelfFailures.count) {
+                        ShelvesFailedLine(someArrived: shelfRows.values.contains { !$0.isEmpty }) { Task { await loadAll() } }
                     }
                     RowHeading.plain("Popular This Week")
                     CoverGrid(columns: columns) {
@@ -692,11 +691,12 @@ struct FreeJamendoPage: View {
         CatalogGenreAxis.musicShelves.contains { rows[$0.key] == nil && failures[$0.key] == nil }
     }
 
-    private func loadAll() async {
+    func loadAll() async {
             isLoading = true
             loadFailed = false
             defer { isLoading = false }
-            switch await JamendoLoader.trove(limit: 60, using: clients) {
+            let trove = await JamendoLoader.trove(limit: 60, using: clients)
+            switch trove {
             case .loaded(let loaded, _): items = loaded
             case .failed: loadFailed = true
             case .cancelled: return
@@ -748,13 +748,15 @@ struct JamendoShelfPage: View {
     @Environment(\.pushMusicRoute) private var pushRoute
     let shelfKey: String
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @State private var items: [LibraryItem] = []
+    /// Who answers for Jamendo; a witness hands in its own.
+    var clients: CatalogClients = .live
+    @State var items: [LibraryItem] = []
     @State private var runs = PageRuns()
     @State private var reachedEnd = false
     @State private var loadFailed = false
     @State private var offset = 0
     /// The active choice of mood, tempo and instrumental.
-    @State private var filter = JamendoFilter.none
+    @State var filter = JamendoFilter.none
 
     private let columns = CoverGridLayout.columns
     private let pageSize = 40
@@ -911,13 +913,13 @@ struct JamendoShelfPage: View {
         Task { await load() }
     }
 
-    private func load(retry: Bool = false) async {
+    func load(retry: Bool = false) async {
         guard !runs.isRunning, !reachedEnd else { return }
         if retry { loadFailed = false }
         guard !loadFailed, let run = runs.begin() else { return }
         defer { runs.end(run) }
         let result = await JamendoLoader.shelfPage(shelfKey: shelfKey, limit: pageSize,
-                                                   offset: offset, filter: filter)
+                                                   offset: offset, filter: filter, using: clients)
         // This page has its own loader, so it asks the one superseded rule itself.
         if MusicPageLoad.superseded("jamendo shelf", runs.isCurrent(run)) { return }
         switch result {

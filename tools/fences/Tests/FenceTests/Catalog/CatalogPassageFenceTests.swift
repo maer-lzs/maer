@@ -194,6 +194,49 @@ extension SourceFences {
             ])
         }
 
+        /// The page of a source and the full list behind it can stay open
+        /// while their switch goes off. What the device holds is still drawn;
+        /// a pass the switch broke off is not booked, so it runs again later.
+        @Test("the source page and its full list ask their switch before the first request, and a pass broken off by it is not booked")
+        func theOpeningKeepsToTheSwitch() throws {
+            try Fence.catalogPassages([
+                CatalogPassage(Self.sourcePage, "guard !source.isFeedBased, sourceIsOn, !isLoading, !paging.reachedEnd else { return }"),
+                CatalogPassage(Self.sourcePage, "guard sourceIsOn, !isLoading, !paging.reachedEnd else { return }"),
+                CatalogPassage(Self.sourcePage, "keptIndex: keptIndex) guard source.isAllowed else { return }"),
+                CatalogPassage(Self.sourcePage, "started -= 1 } guard source.isAllowed else { break }"),
+                CatalogPassage(Self.sourcePage, "guard source.isAllowed else { shelfFailures = failures return }"),
+                CatalogPassage(Self.sourcePage, "shelfFailures = failures guard source.isAllowed else { return } let counts"),
+            ])
+        }
+
+        /// The settings lie over the open pages of Jamendo and Musopen, so a
+        /// page watches its switch: a kept copy says "switched off" with the
+        /// source on again, and nothing starts the load.
+        @Test("the pages of Jamendo and Musopen watch their switch, load when it turns and ask it before a load")
+        func theMusicPagesKeepToTheirSwitch() throws {
+            let jamendo = "Sources/Views/Music/MusicLibraryPages.swift", musopen = "Sources/Views/Music/MusopenViews.swift"
+            let watched = ".storageKey, store: AppStorageKeys.store) private var sourceIsOn = true"
+            try Fence.catalogPassages([
+                CatalogPassage(jamendo, "@AppStorage(ExternalSources.jamendo" + watched, 2),
+                CatalogPassage(jamendo, ".loads(whileOn: sourceIsOn) { _ in if items.isEmpty { await loadAll() }"),
+                CatalogPassage(jamendo, ".loads(whileOn: sourceIsOn) { _ in await load() }"),
+                CatalogPassage(jamendo, "guard sourceIsOn else { return }", 3),
+                CatalogPassage(musopen, "@AppStorage(ExternalSources.musopen" + watched),
+                CatalogPassage(musopen, ".loads(whileOn: sourceIsOn) { _ in if reading.readsOnAppear { await readAll() } }"),
+                CatalogPassage(musopen, "guard sourceIsOn else { return }"),
+            ])
+        }
+
+        /// The settings lie over the open page of a source and its full list too.
+        @Test("the source page and its full list watch their switch and load when it turns")
+        func theSourcePagesWatchTheirSwitch() throws {
+            try Fence.catalogPassages([
+                CatalogPassage(Self.sourcePage, "private let switches = CatalogSourceSwitches()", 3),
+                CatalogPassage(Self.sourcePage, ".loads(whileOn: switches.isOn(source)) { _ in await open() }"),
+                CatalogPassage(Self.sourcePage, ".loads(whileOn: switches.isOn(source)) { turnedOn in let asks = paging.asksOnAppear"),
+            ])
+        }
+
         /// The folder is made and kept out of the backup on that way only.
         @Test("the app opens its catalogue database through its marked folder")
         func theAppsDatabaseLiesInItsFolder() throws {

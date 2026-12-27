@@ -22,7 +22,17 @@ struct ShellacSection: View {
 
     @State private var titles: [LibraryItem] = []
     @State private var isLoading = false
-    @State private var failed = false
+    @State var failed = false
+    /// Who answers for the row, from the stored day or the source; a
+    /// witness hands in its own.
+    var popular: Popular = ShellacSection.ofTheDay
+
+    typealias Popular = (ArchiveMusicArea, CatalogPage) async throws -> [ArchivePopularDoc]
+    static let ofTheDay: Popular = { area, page in
+        try await CatalogShelfSource.areaPopular(
+            area: area, rows: 12, page: page, slot: ShellacSection.rowSlot,
+            storedDay: CatalogShelfSource.storedDay(surface: area.key))
+    }
 
     private var area: ArchiveMusicArea { ArchiveMusicCatalog.shellacAll }
 
@@ -46,7 +56,7 @@ struct ShellacSection: View {
         ) {
             heading
         } content: {
-            tileRow
+            rowContent
         }
         .task { await load() }
     }
@@ -55,6 +65,11 @@ struct ShellacSection: View {
     var heading: RowHeading<MusicRoute> {
         RowHeading.entry("Old Records", destination: MusicRoute.shellacArea)
             .catalogShuffle(area: area, coordinator: playerCoordinator)
+    }
+
+    @ViewBuilder
+    var rowContent: some View {
+        tileRow
     }
 
     private var tileRow: some View {
@@ -90,7 +105,7 @@ struct ShellacSection: View {
         isLoading = true
         failed = false
         defer { isLoading = false }
-        let answer = await Self.rowTitles()
+        let answer = await Self.rowTitles(popular: popular)
         if let loaded = answer.value { titles = loaded }
         failed = answer.failed
     }
@@ -98,11 +113,7 @@ struct ShellacSection: View {
     /// The row's titles, also the old-records lane of the music tab's
     /// Browse row; an answer without a title is no failure (logged).
     /// `popular` asks the source; a witness hands in its own.
-    static func rowTitles(popular: (ArchiveMusicArea, CatalogPage) async throws -> [ArchivePopularDoc] = { area, page in
-        try await CatalogShelfSource.areaPopular(
-            area: area, rows: 12, page: page, slot: ShellacSection.rowSlot,
-            storedDay: CatalogShelfSource.storedDay(surface: area.key))
-    }) async -> FetchAnswer<[LibraryItem]> {
+    static func rowTitles(popular: Popular = ShellacSection.ofTheDay) async -> FetchAnswer<[LibraryItem]> {
         let area = ArchiveMusicCatalog.shellacAll
         // Same daily rotation as the other popularity rows: the all-time
         // ranking would otherwise never change.

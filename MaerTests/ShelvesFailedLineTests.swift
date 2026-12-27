@@ -6,17 +6,19 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// A genre shelf that could not be asked must not look like one the source
 /// does not have. The catalog source page said so; the Jamendo page logged
 /// the failure and let the row vanish without a word.
 struct ShelvesFailedLineTests {
-    @Test("the line shows only when nothing arrived and something failed")
-    func theLineStandsOnlyWhenNothingArrivedAndSomethingFailed() {
-        #expect(ShelvesFailedLine.isShown(arrived: 0, failed: 1))
-        #expect(!ShelvesFailedLine.isShown(arrived: 2, failed: 1), "ein Teilausfall laesst die angekommenen sprechen")
-        #expect(!ShelvesFailedLine.isShown(arrived: 0, failed: 0), "leer ohne Fehlschlag ist ehrlich leer")
+    @Test("the line shows as soon as a shelf failed, and says whether none came or only not all")
+    func theLineStandsAsSoonAsAShelfFailed() {
+        #expect(ShelvesFailedLine.isShown(failed: 1))
+        #expect(!ShelvesFailedLine.isShown(failed: 0), "a shelf that is empty did not fail")
+        #expect(ShelvesFailedLine.sentence(someArrived: false) == "Genres could not be loaded.")
+        #expect(ShelvesFailedLine.sentence(someArrived: true) == "Could not load more.")
     }
 
     /// Every page that collects shelf failures shows them through the one

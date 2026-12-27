@@ -101,6 +101,36 @@ struct MusopenPageReadingTests {
         #expect(!MusopenLoader.musopenReadToEnd, "a failed reading counts as read, so the end of a movement never reads again")
     }
 
+    /// The switch of the source goes off while a request waits: the request
+    /// ends as cancelled, the task that reads lives on.
+    @Test("a reading its source refused does not count as read, and the next movement reads again")
+    func aRefusedReadingIsNoReading() async {
+        let before = MusopenLoader.musopenReadToEnd
+        defer { MusopenLoader.musopenReadToEnd = before }
+        let asked = Mutex(0)
+        var refusing = CatalogClients.live
+        refusing.musopen = MusopenSeam(row: { _, _ in MusopenCatalog.Page() }, next: { _ in
+            asked.withLock { $0 += 1 }
+            throw CancellationError()
+        })
+        let clients = refusing
+        MusopenLoader.musopenReadToEnd = false
+        #expect(await !MusopenLoader.readAll(using: clients).failed, "the precondition: a refusal is no failure")
+        #expect(!MusopenLoader.musopenReadToEnd, "nothing was read, and the catalog counts as read until the next start")
+
+        MusopenLoader.musopenReadToEnd = false
+        asked.withLock { $0 = 0 }
+        let prefetch = MusopenPrefetch()
+        for round in 1...2 {
+            prefetch.begin(title: MusopenPrefetchTests.movement, readToEnd: MusopenLoader.musopenReadToEnd) {
+                await MusopenLoader.readsToEnd(using: clients)
+            }
+            await eventually("movement \(round) reads the catalog and lets the refused reading go") {
+                asked.withLock { $0 } == round && !prefetch.isReading
+            }
+        }
+    }
+
     /// Left in the middle of the reading, the page stands half read when it
     /// appears again; it reads on from where it stood. A failure waits for
     /// Try Again, the end reads nothing more.

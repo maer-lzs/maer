@@ -53,12 +53,14 @@ extension SourceFences {
                 "Sources/Views/CatalogSourcePage.swift": ["CatalogGenreAxis.pageShelves(of: source)"],
             ]),
             // The end of a movement reads from the start, the page from where it stood.
-            OneDecision("MusopenLoader.readAll(", in: "Sources/ViewModels/MusopenLoader.swift", askedIn: [
+            OneDecision("MusopenLoader.readsToEnd(", in: "Sources/ViewModels/MusopenLoader.swift", askedIn: [
                 "Sources/ViewModels/PlayerCoordinator.swift": [
-                    "MusopenLoader.readAll()",
-                    "MusopenLoader.readAll()",
+                    "MusopenLoader.readsToEnd()",
+                    "MusopenLoader.readsToEnd()",
                 ],
-                "Sources/Views/Music/MusopenViews.swift": ["MusopenLoader.readAll(reading)"],
+            ]),
+            OneDecision("MusopenLoader.readAll(", in: "Sources/ViewModels/MusopenLoader.swift", askedIn: [
+                "Sources/Views/Music/MusopenViews.swift": ["MusopenLoader.readAll(reading, using: clients)"],
             ]),
         ]
 
@@ -91,10 +93,10 @@ extension SourceFences {
         /// What is said and asked when a source does not answer.
         static let outages = [
             OneDecision("ShelvesFailedLine.isShown(", in: "Sources/Views/ShelvesFailedLine.swift", askedIn: [
-                "Sources/Views/CatalogSourcePage.swift": ["ShelvesFailedLine.isShown(arrived: shelves.count, failed: shelfFailures.count)"],
-                "Sources/Views/Music/ArchiveMusicPages.swift": ["ShelvesFailedLine.isShown(arrived: genreShelves.count, failed: shelfFailures.count)"],
+                "Sources/Views/CatalogSourcePage.swift": ["ShelvesFailedLine.isShown(failed: shelfFailures.count)"],
+                "Sources/Views/Music/ArchiveMusicPages.swift": ["ShelvesFailedLine.isShown(failed: shelfFailures.count)"],
                 "Sources/Views/Music/MusicLibraryPages.swift": [
-                    "ShelvesFailedLine.isShown(arrived: shelfRows.values.filter { !$0.isEmpty }.count, failed: shelfFailures.count)",
+                    "ShelvesFailedLine.isShown(failed: shelfFailures.count)",
                 ],
             ]),
             OneDecision("GutenbergMirror.address(", in: "Sources/Networking/GutenbergMirror.swift", askedIn: [

@@ -565,6 +565,15 @@ struct MusicAlbumView: View {
         }
     }
 
+    /// The title's source is switched off. Asking again cannot help, so no
+    /// button offers it; the page asks when it appears next.
+    static var sourceOffPage: some View {
+        EmptyStateView("Couldn't load tracks", systemImage: "music.note",
+                       description: Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? "")) {
+            RetryPill {}
+        }
+    }
+
     /// Plays the album and jumps to the song at `start` (its chapter offset).
     private func play(fromTrackAt start: Double) async {
         await SharedRows.playAlbum(item, fromTrackAt: start, on: playerCoordinator)

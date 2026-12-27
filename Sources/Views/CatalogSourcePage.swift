@@ -44,10 +44,22 @@ struct CatalogSourcePage: View {
     /// Which shelves the stored day says this source HAS. Read once
     /// when the page opens, so the warm visit can draw exactly those.
     @State private var knownShelfKeys: Set<String> = []
-    @ObservedObject private var stockService = CatalogStockService.shared
+    @ObservedObject var stockService = CatalogStockService.shared
     /// The stock per DECADE. Old Time Radio only, where time is the more
     /// natural division than genre.
     @State var decadeStock: [String: (items: [LibraryItem], total: Int?)] = [:]
+    /// Who answers for the popularity list; a witness hands in its own.
+    var clients: CatalogClients = .live
+    /// Who answers for a decade, from the stored day or the source; a
+    /// witness hands in its own.
+    var askDecade: DecadeAsk = CatalogSourcePage.decadeOfTheDay
+
+    typealias DecadeAsk = @Sendable (_ decade: String, _ storedDay: [String: CatalogShelfSource.ShelfStock?]) async throws
+        -> (answer: CatalogShelfSource.Answer, way: CatalogShelfSource.Way)
+    nonisolated static let decadeOfTheDay: DecadeAsk = { decade, storedDay in
+        try await CatalogShelfSource.decadePreview(
+            source: .oldTimeRadio, decade: decade, rows: RowPreview.limit, storedDay: storedDay)
+    }
 
     private let pageSize = 30
     private let columns = CoverGridLayout.columns
@@ -122,23 +134,7 @@ struct CatalogSourcePage: View {
             await CatalogShuffle.playBook(source: source, coordinator: playerCoordinator)
         }
         .bottomBarClearance()
-        .task {
-            // The first visit of THIS surface fetches THIS collection, and
-            // says so. Not a block behind surfaces nobody opens.
-            await stockService.ensureStock(
-                surface: source.rawValue,
-                archiveQuery: ArchiveOrgClient.archiveBaseQuery(for: source))
-            knownShelfKeys = CatalogShelfSource.knownShelfKeys(for: source)
-            async let shelvesTask: Void = loadShelves(by: "open")
-            if paging.items.isEmpty {
-                // Seed from the overview's already-loaded preview so the page
-                // opens filled, then page onward from the network.
-                paging.items = seedItems()
-                await load()
-            }
-            await shelvesTask
-            logOverlap(by: "open")
-        }
+        .task { await open() }
         // The stock landing re-opens the shelves: they deferred to the
         // first fetch above and now answer from the fresh local stock.
         .task(id: KeptRead.entriesKey(stockService.read(source.rawValue))) {
@@ -176,6 +172,25 @@ struct CatalogSourcePage: View {
         guard source.isAllowed else { return }
         await loadShelves(by: "later")
         logOverlap(by: "later")
+    }
+
+    /// What the page does when it opens.
+    func open() async {
+        // The first visit of THIS surface fetches THIS collection, and
+        // says so. Not a block behind surfaces nobody opens.
+        await stockService.ensureStock(
+            surface: source.rawValue,
+            archiveQuery: ArchiveOrgClient.archiveBaseQuery(for: source))
+        knownShelfKeys = CatalogShelfSource.knownShelfKeys(for: source)
+        async let shelvesTask: Void = loadShelves(by: "open")
+        if paging.items.isEmpty {
+            // Seed from the overview's already-loaded preview so the page
+            // opens filled, then page onward from the network.
+            paging.items = seedItems()
+            await load()
+        }
+        await shelvesTask
+        logOverlap(by: "open")
     }
 
     /// E-Rest: a feed source is a TILE GRID too. The list form
@@ -258,8 +273,8 @@ struct CatalogSourcePage: View {
                 if showsShelfPlaceholder {
                     shelfPlaceholderRow(title: String(localized: "Loading genres…"))
                 }
-                if ShelvesFailedLine.isShown(arrived: shelves.count, failed: shelfFailures.count) {
-                    ShelvesFailedLine { Task { await loadShelves(by: "retry") } }
+                if shelves.isEmpty, ShelvesFailedLine.isShown(failed: shelfFailures.count) {
+                    ShelvesFailedLine(someArrived: !shelves.isEmpty || !decadeStock.isEmpty) { Task { await loadShelves(by: "retry") } }
                 }
             }
         }
@@ -334,7 +349,7 @@ struct CatalogSourcePage: View {
     var overviewRows: (byKey: [String: [LibraryItem]], rows: [[LibraryItem]],
                                emptied: Int, shorter: Int, refilled: Int) {
         var keys = [Self.popularRowKey]
-        var stocks = [paging.items]
+        var stocks = [paging.books]
         if source == .librivox {
             keys.append(Self.newRowKey)
             stocks.append(store.sourceRows.librivoxNew)
@@ -521,6 +536,7 @@ struct CatalogSourcePage: View {
     private func loadDecades() async -> [CatalogShelfSource.Way] {
         guard source == .oldTimeRadio else { return [] }
         let source = source
+        let askDecade = askDecade
         // The decades are shelves of the same surface, so they take the same
         // day store. Four queries, so they need no cap of their own.
         let storedDay = CatalogShelfSource.storedDay(surface: source.rawValue)
@@ -530,9 +546,7 @@ struct CatalogSourcePage: View {
                 let key = decade.key
                 group.addTask {
                     do {
-                        let (answer, way) = try await CatalogShelfSource.decadePreview(
-                            source: source, decade: key, rows: RowPreview.limit,
-                            storedDay: storedDay)
+                        let (answer, way) = try await askDecade(key, storedDay)
                         switch answer {
                         case .archive(let docs, let total): return (key, docs, total, nil, way)
                         default: return (key, [], nil, nil, way)
@@ -629,7 +643,7 @@ struct CatalogSourcePage: View {
         #endif
         let asked = paging.page
         let answer = await CatalogPopularSource.page(
-            source: source, page: asked, rows: pageSize, unfiltered: paging.languageFallback)
+            source: source, page: asked, rows: pageSize, unfiltered: paging.languageFallback, using: clients)
         paging.apply(answer)
         switch answer {
         case .cancelled:
@@ -643,6 +657,11 @@ struct CatalogSourcePage: View {
 }
 
 
+extension CatalogPaging {
+    /// What a page of books shows of its titles.
+    @MainActor var books: [LibraryItem] { items }
+}
+
 /// The full page behind the popular chevron. It is the home of endless
 /// paging: the same tile, the same page logic, only without the rows around
 /// it. It shares the source page's load path over `CatalogPopularSource`, so
@@ -650,11 +669,13 @@ struct CatalogSourcePage: View {
 struct CatalogPopularPage: View {
     let source: CatalogSource
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @ObservedObject private var store = FreeCatalogStore.shared
+    @ObservedObject var store = FreeCatalogStore.shared
     @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
     @Environment(\.catalogFacts) private var catalogFacts
-    @State private var paging = CatalogPaging()
+    @State var paging = CatalogPaging()
     @State private var isLoading = false
+    /// Who answers for the popularity list; a witness hands in its own.
+    var clients: CatalogClients = .live
 
     private let pageSize = 30
     private let columns = CoverGridLayout.columns
@@ -662,10 +683,10 @@ struct CatalogPopularPage: View {
     var body: some View {
         ScrollView {
             CoverGrid(columns: columns) {
-                ForEach(paging.items) { item in
+                ForEach(paging.books) { item in
                     CatalogItemTile(item: item, playerCoordinator: playerCoordinator)
                         .onAppear {
-                            if item.id == paging.items.last?.id { Task { await load() } }
+                            if item.id == paging.books.last?.id { Task { await load() } }
                         }
                 }
             }
@@ -699,7 +720,7 @@ struct CatalogPopularPage: View {
         #endif
         let asked = paging.page
         let answer = await CatalogPopularSource.page(
-            source: source, page: asked, rows: pageSize, unfiltered: paging.languageFallback)
+            source: source, page: asked, rows: pageSize, unfiltered: paging.languageFallback, using: clients)
         paging.apply(answer)
         if case .failed(let reason) = answer {
             Logger.library.error("FREECAT popular source=\(source.rawValue, privacy: .public) page=\(asked) FAILED: \(reason, privacy: .public)")
@@ -717,11 +738,14 @@ struct CatalogShelfPage: View {
     @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
     @Environment(\.catalogFacts) private var catalogFacts
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @State private var items: [LibraryItem] = []
+    @State var items: [LibraryItem] = []
     @State private var page = 1
     @State private var isLoading = false
-    @State private var loadFailed = false
+    @State var loadFailed = false
     @State private var reachedEnd = false
+    @ObservedObject var stockService = CatalogStockService.shared
+    /// Who answers for the shelves of archive.org; a witness hands in its own.
+    var ask = CatalogShelfSource.network
 
     private let pageSize = 30
     private let columns = CoverGridLayout.columns
@@ -799,8 +823,8 @@ struct CatalogShelfPage: View {
                 switch try await CatalogShelfSource.page(
                     source: source, shelf: shelfKey, languages: SuggestionLanguages.current(),
                     rows: pageSize, page: page,
-                    keptStock: await CatalogStockService.shared.awaitStock(source.rawValue),
-                    keptIndex: CatalogStockService.shared.index(source.rawValue)) {
+                    keptStock: await stockService.awaitStock(source.rawValue),
+                    keptIndex: stockService.index(source.rawValue), ask: ask) {
                 case .archive(let docs, _):
                     rawCount = docs.count
                     // Same gate as the row: de-duplication + denylist,
@@ -854,8 +878,10 @@ struct ArchiveSeriesPage: View {
     @State private var detail: LibraryItemDetail?
     /// The cheap head, so the sheet does not wait for the file list.
     @State private var quick: LibraryItemDetail?
-    @State private var failed = false
+    @State var failed = false
     @State private var failedReason = ""
+    /// The title's source is switched off: the page says that, without a retry.
+    @State var sourceIsOff = false
     @State private var visibleCount = 100
     /// How many of the album's songs did not resolve when it was last
     /// started; the line under the buttons says it.
@@ -990,16 +1016,20 @@ struct ArchiveSeriesPage: View {
         }
     }
 
-    private var listProblem: some View {
+    var listProblem: some View {
         // The reason in plain words; the measured one (status, transport
         // error, decode) is in the log line (`CatalogPageFailure`).
-        LoadFailedView(form: .line,
-                       sentence: Text("Could not load the episode list.")
-                           + Text(verbatim: failedReason.isEmpty ? "" : " (\(failedReason))")) {
+        TitleProblem(sourceIsOff: sourceIsOff,
+                     failure: LoadFailedView(form: .line,
+                                             sentence: Text(verbatim: Self.listProblemSentence(reason: failedReason))) {
             failed = false
             Task { await load() }
-        }
+        })
         .padding(.horizontal)
+    }
+
+    nonisolated static func listProblemSentence(reason: String) -> String {
+        String(localized: "Could not load the episode list.") + (reason.isEmpty ? "" : " (\(reason))")
     }
 
     /// The cheap head: title, creator and description from the sub-path
@@ -1099,8 +1129,9 @@ struct ArchiveSeriesPage: View {
                         } else {
                             DetailMainButton(title: String(localized: "Play"), systemImage: "play.fill") {
                                 Task {
-                                    await playerCoordinator.playInOrder(items: await albumSongs(),
-                                                                        contextSource: detail.media.metadata?.title)
+                                    await Self.playAlbum(songs: albumSongs, on: playerCoordinator) { songs in
+                                        await playerCoordinator.playInOrder(items: songs, contextSource: detail.media.metadata?.title)
+                                    }
                                 }
                             }
                             .disabled(tracks.isEmpty)
@@ -1118,6 +1149,13 @@ struct ArchiveSeriesPage: View {
             }
         }
         .padding(.horizontal)
+    }
+
+    /// Plays the album's songs once they are read. That can take seconds,
+    /// and what was asked for since wins.
+    static func playAlbum(songs: () async -> [LibraryItem], on coordinator: PlayerCoordinator,
+                          play: ([LibraryItem]) async -> Void) async {
+        await play(await songs())
     }
 
     /// What the page counts.

@@ -318,6 +318,7 @@ extension SourceFences {
             "ABSServerSwitchTests.swift": (1, "puts the register of owners back, and there is none to put back"),
             "AccountFaultTests.swift": (1, "an observer that counts the removals of one server only"),
             "BrowseColumnTitleTests.swift": (1, "the wait before it records the issue itself"),
+            "CatalogShelfRetryTests.swift": (2, "the wait before each records the issue itself"),
             "GoneTitleInQueueTests.swift": (1, "the end of the answers that name no other song; what they leave is asked above"),
             "FailedLoadTests.swift": (1, "a stand-in that renews its access only in the case that wants it"),
             "GutenbergColdTests.swift": (18, "each stands behind a wait that records the issue itself"),

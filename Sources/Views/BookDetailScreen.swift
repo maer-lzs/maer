@@ -79,6 +79,8 @@ struct BookDetailScreen: View {
     /// The detail could not be fetched: the page says so and offers the
     /// retry, instead of an empty description and a silent download button.
     @State private var detailFailed = false
+    /// The title's source is switched off: the page says that, without a retry.
+    @State private var sourceIsOff = false
     @Environment(\.holdDownload) private var holdDownload
     @State private var ownMark: BookFinishMark.OnPage?
     @State private var errorMessage: String?
@@ -432,7 +434,8 @@ struct BookDetailScreen: View {
         } else if isLoading {
             ProgressView().padding()
         } else if detailFailed {
-            LoadFailedView(form: .line) { Task { await loadDetail() } }
+            TitleProblem(sourceIsOff: sourceIsOff,
+                         failure: LoadFailedView(form: .line) { Task { await loadDetail() } })
                 .padding(.horizontal)
         }
 

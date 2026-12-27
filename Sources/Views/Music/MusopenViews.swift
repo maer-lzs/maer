@@ -152,9 +152,11 @@ struct MusopenItemTile: View {
 /// on its page.
 struct MusopenPage: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
+    /// Who answers for Musopen; a witness hands in its own.
+    var clients: CatalogClients = .live
     /// What the page holds, where it reads on and whether it failed
     /// (`MusopenPageReading`).
-    @State private var reading = MusopenPageReading()
+    @State var reading = MusopenPageReading()
     @State private var isLoading = false
 
     private let columns = CoverGridLayout.columns
@@ -214,10 +216,10 @@ struct MusopenPage: View {
     /// Every answer in turn through the one reading, the page updated after
     /// each; also "Try Again", which reads on from where it stood. One run
     /// at a time.
-    private func readAll() async {
+    func readAll() async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
-        reading = await MusopenLoader.readAll(reading) { reading = $0 }
+        reading = await MusopenLoader.readAll(reading, using: clients) { reading = $0 }
     }
 }

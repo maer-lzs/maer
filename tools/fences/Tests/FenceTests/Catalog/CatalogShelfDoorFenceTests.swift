@@ -39,9 +39,9 @@ extension SourceFences {
             "CatalogShelfSource.showsShelfPlaceholder(",
             in: "Sources/Networking/FreeCatalogClients.swift",
             askedIn: [
-                "Sources/Views/CatalogSourcePage.swift": ["CatalogShelfSource.showsShelfPlaceholder(surface: source.rawValue, kept: KeptRead.placeholder(stockService.read(source.rawValue)), passOutstanding: hasChips && !shelvesLoaded, dayIsEmpty: knownShelfKeys.isEmpty)"],
+                "Sources/Views/CatalogSourcePage.swift": ["CatalogShelfSource.showsShelfPlaceholder(surface: source.rawValue, kept: KeptRead.placeholder(stockService.read(source.rawValue)), passOutstanding: hasChips && !shelvesLoaded && source.isAllowed, dayIsEmpty: knownShelfKeys.isEmpty)"],
                 "Sources/Views/Music/ArchiveMusicPages.swift": [
-                    "CatalogShelfSource.showsShelfPlaceholder(surface: area.key, kept: KeptRead.placeholder(stockService.read(area.key)), passOutstanding: area.hasGenreShelves && !shelvesLoaded, dayIsEmpty: CatalogShelfSource.storedDay(surface: area.key).isEmpty)",
+                    "CatalogShelfSource.showsShelfPlaceholder(surface: area.key, kept: KeptRead.placeholder(stockService.read(area.key)), passOutstanding: area.hasGenreShelves && !shelvesLoaded && sourceIsOn, dayIsEmpty: CatalogShelfSource.storedDay(surface: area.key).isEmpty)",
                     "CatalogShelfSource.showsShelfPlaceholder(surface: key, kept: KeptRead.placeholder(stockService.read(key)), passOutstanding: rows.isEmpty && !loadFailed, dayIsEmpty: CatalogShelfSource.storedDay(surface: key).isEmpty)",
                 ],
             ],

@@ -86,6 +86,29 @@ struct LoadFailedView: View {
     private var retryPill: some View { RetryPill(action: retry) }
 }
 
+/// Why a title's page has no detail: the failure with its retry, or the one
+/// sentence when the title's source is switched off. Asking again cannot
+/// help then, so no button offers it; the page asks when it appears next.
+struct TitleProblem: View {
+    let sourceIsOff: Bool
+    let failure: LoadFailedView
+
+    var body: some View { failure }
+}
+
+/// The page of a catalogue whose source is switched off while it holds no
+/// title. Nobody was asked, so it says neither "nothing here" nor "failed",
+/// and offers no button; it asks when it appears with the source on.
+struct SourceOffPage: View {
+    let title: Text
+    let systemImage: String
+
+    var body: some View {
+        EmptyStateView(title: title, systemImage: systemImage,
+                       description: Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? ""))
+    }
+}
+
 /// "Retry" as a pill: the card pills' `PillLabel`, in the accent on a light
 /// tint, because those pills are white on a coloured card and would vanish
 /// on a list. `LoadFailedView` draws it in all three forms; a surface with a
