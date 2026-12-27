@@ -711,6 +711,23 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// This play as whoever takes stands in asks it; nil before the first
     /// play of a load and for a title whose server keeps its place.
     var runningPlay: RunningPlay?
+    /// The place this play began at, or where the app moved it since, while
+    /// nobody heard anything there. Nil before a play and after a jump of the
+    /// person, whose place counts unheard.
+    private var unheardPlace: Double?
+    /// The place a play begins at, where the source or this device has it
+    /// already. One kept nowhere yet, chosen before any answer, still has to
+    /// go out: nil.
+    private var placeAlreadyKept: Double? {
+        let kept: [Double?] = [lastSyncedTime, item.flatMap { ListeningStore.backup($0.id)?.first }]
+        return kept.contains { AccountSwitchHold.nothingWasHeard(at: currentTime, since: $0, told: Self.startOverTold) } ? currentTime : nil
+    }
+    /// Whether the running play has no place of its own yet. The place of a
+    /// work whose durations are estimated is kept on this device alone, and
+    /// without a moment: it takes nothing from another one.
+    private var playsUnheard: Bool {
+        !durationsEstimated && AccountSwitchHold.nothingWasHeard(at: currentTime, since: unheardPlace, told: Self.startOverTold)
+    }
     /// Seconds that only go on, to tell what was heard from a leap of the
     /// place; a witness hands in its own.
     var listeningClock: @MainActor () -> Double = { PlayerViewModel.clockBegan.duration(to: .now) / .seconds(1) }
@@ -969,6 +986,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         beganAtMs = nil
         lastOwnStampMs = 0
         openStandMs = nil
+        unheardPlace = nil
         adoptionOnTheWay = nil
         // A jump of the title before holds no start of this one.
         personsJump = nil
@@ -2110,6 +2128,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // Playback is an EVENT. From here on the sync path may
         // write this item's local state.
         eventSinceLoad = true
+        // A play pressed again while it plays keeps what was heard so far.
+        if !isPlaying { unheardPlace = placeAlreadyKept }
         // Takeover contract: playing claims. The other device notices the
         // foreign claim and stands down by itself (no remote control).
         playbackStartedAtMs = Date().timeIntervalSince1970 * 1000
@@ -2548,9 +2568,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// to the server, a prompt sync. Without it a following stop or
     /// background met the gate without an own stand (`noOwnStand`), and the
     /// server kept the last tick. Called before playing goes false.
+    /// A play nobody heard has no stand: its old place, stamped anew, would
+    /// go over one another device wrote since.
     func haltedWhilePlaying() {
         guard isPlaying else { return }
         pausedAt = Date()
+        guard !playsUnheard else {
+            Logger.player.notice("STAND halt owes nothing: nothing was heard of item=\(self.item?.id ?? "-", privacy: .private(mask: .hash))")
+            return
+        }
         recordHaltStand()
         pauseRecordPending = true
         Task { await syncProgress(.interruption) }
@@ -2805,6 +2831,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             Logger.player.notice("SEEK dropped, playback went back to a file it had left out to=\(WholeNumber.logged(clamped))")
             return
         }
+        unheardPlace = !userInitiated && playsUnheard ? clamped : nil
         currentTime = clamped
         startOverPlace = clamped
         missedPlace?.moved(to: clamped)
@@ -3762,6 +3789,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         cutQueue(from: index)
         observeBookEnd(lastItem: nil)
         currentTrackIndex = index
+        // The clock may have kept a stand behind it: the place here replaces
+        // that one, heard or not.
+        unheardPlace = nil
         currentTime = place
         updateCurrentChapter()
         if ended {
@@ -3945,6 +3975,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             return true
         }
         cutQueue(from: index)
+        unheardPlace = playsUnheard ? trackAbsoluteStart(next) : nil
         currentTime = trackAbsoluteStart(next)
         saysTheSongIsLeftOut(index)
         rebuildAfterLoadFailure(from: next, seekWithin: 0, reason: "song left out") { [weak self] rebuilt in

@@ -389,6 +389,12 @@ opening.
 from that list because the feed gives two episodes the same id, and one that is
 on the server already is recognised when its address got a new key.
 
+**A title that does not play leaves your place alone.** When a title could not
+be loaded, the place it stood at was written down as if you had just heard it.
+It could then take the place of a later one from another of your devices. Now a
+title that ends before you heard anything keeps its place as it was. What you
+did hear is still kept, also when the title fails after a few seconds.
+
 **A place that reaches Audiobookshelf late counts from when you heard it.** You
 play an episode that is not on the server yet, Mär saves it there, and the
 connection fails: your place waits with the time you listened and no longer

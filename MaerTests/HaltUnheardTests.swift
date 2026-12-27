@@ -51,6 +51,16 @@ struct HaltUnheardTests {
         await model.waitForTheRunningWrite()
     }
 
+    @Test("the rule: less than the told seconds from the place a play began at is nothing heard; without that place nothing says so")
+    func theRule() {
+        func nothing(_ place: Double, since began: Double?) -> Bool {
+            AccountSwitchHold.nothingWasHeard(at: place, since: began, told: 0.9)
+        }
+        #expect(nothing(25, since: 25) && nothing(25.5, since: 25) && nothing(24.5, since: 25))
+        #expect(!nothing(26, since: 25) && !nothing(15, since: 25))
+        #expect(!nothing(25, since: nil) && !nothing(.nan, since: 25))
+    }
+
     @Test("a title that fails before a second was heard leaves the further place another device wrote meanwhile")
     func theOtherPlaceStays() async throws {
         let id = "li_unheard-\(UUID().uuidString)"

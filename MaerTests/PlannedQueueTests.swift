@@ -255,13 +255,15 @@ struct PlannedQueueTests {
         let (quick, slow, title) = try await sixTracks()
         defer { quick.stop(); slow.stop() }
         let model = try await playingTheFirstTrack(title)
+        // Heard for more than a moment: less would owe no stand.
+        model.currentTime = 0.95
         // The queue has dropped the failed items before either failure is
         // told.
         model.player?.removeAllItems()
         for track in order { model._testLoadFails(at: track) }
-        #expect(model.currentTime == 0.5, "the failure of the next track moved the place to \(model.currentTime) s")
+        #expect(model.currentTime == 0.95, "the failure of the next track moved the place to \(model.currentTime) s")
         #expect(!model.isPlaying && model.sourceHint?.kind == .loadFailed, "playback did not stop with its hint")
-        #expect(ListeningStore.position(title.id) == 0.5, "the stand written is \(ListeningStore.position(title.id) ?? -1) s")
+        #expect(ListeningStore.position(title.id) == 0.95, "the stand written is \(ListeningStore.position(title.id) ?? -1) s")
         model.play()
         await waitFor { model._testQueuedTracks().first != nil }
         #expect(model._testQueuedTracks().first == 0, "play built the queue from track \(model._testQueuedTracks().first ?? -1)")

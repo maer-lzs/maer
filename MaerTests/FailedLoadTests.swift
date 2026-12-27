@@ -1077,7 +1077,7 @@ struct FailedLoadTests {
         try await playPastTheFailedFile(model, words)
         let playing = model.player?.currentItem
         words.release()
-        #expect(model.isPlaying && model.sourceHint == nil, "the album stopped: \(String(describing: model.sourceHint))")
+        #expect(model.isPlaying && model.sourceHint == .songSkipped, "the album stopped, or nothing says that a song is missing: \(String(describing: model.sourceHint))")
         #expect(model.player?.currentItem === playing && model.currentTime >= 2, "the place moved to \(model.currentTime)")
     }
 

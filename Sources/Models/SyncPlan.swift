@@ -240,6 +240,14 @@ nonisolated enum AccountSwitchHold {
         isPlaying ? freshMs : (ownStandMs ?? freshMs)
     }
 
+    /// Whether a play that ends at `place` told nothing: nobody heard more
+    /// than `told` seconds since it began at `began`. Without that place
+    /// nothing says so.
+    static func nothingWasHeard(at place: Double, since began: Double?, told: Double) -> Bool {
+        guard let began else { return false }
+        return abs(place - began) < told
+    }
+
     /// Whether a halt writes its stand: never over a stand in the stock
     /// that is newer than the halt's stamp.
     static func haltWrites(storedMs: Double?, haltMs: Double) -> Bool {
