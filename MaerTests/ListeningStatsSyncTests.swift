@@ -208,6 +208,7 @@ struct ListeningStatsSyncTests {
         #expect(stats.seconds(forItemId: item) == 2460, "the display did not take the rows read on save")
         #expect(!ListeningStatsSync.adoptionWrites(.unknown(seen: nil)))
         #expect(ListeningStatsSync.adoptionWrites(.fresh), "a fresh file takes the pot as a write")
+        #expect(ListeningStatsSync.adoptionWrites(.known(ListeningStatsData())), "known rows lose nothing by it")
     }
 
     /// A sync history that keeps what it is told, for the witnesses.

@@ -70,6 +70,47 @@ struct StatsCarrierTests {
         #expect(session.claims.isEmpty)
     }
 
+    /// The lines that name a device whose pot did not read.
+    private func unread(_ device: String, since: Date) throws -> Int {
+        try AppLogLines.library(since: since, prefix: "STATS pot not readable").filter { $0.contains("device=\(PodcastIdentity.stableHash(device))") }.count
+    }
+
+    @Test("a pot of another device that does not read says so where it arrives, on every carrier")
+    func anUnreadablePotIsSaid() async throws {
+        let since = Date(), nonsense = Data("nonsense".utf8)
+        let device = { "dev-broken-\(UUID().uuidString)" }
+
+        let store = InMemoryCloudStore(), onTheKeys = device()
+        store.set(nonsense, forKey: ListeningStatsSync.key(forDeviceId: onTheKeys))
+        #expect(KeyValueStatsCarrier(store: store).pots().isEmpty)
+        #expect(try unread(onTheKeys, since: since) == 1, "the key-value store")
+
+        let name = "stats-unread-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = CloudKitStatsCarrierTests.FakeZone(), inTheCloud = device()
+        zone.foreignWrite(CloudStatsRecord(deviceId: inTheCloud, payload: nonsense, t: 1))
+        let cloud = CloudKitStatsCarrier(database: zone, fallback: KeyValueStatsCarrier(store: InMemoryCloudStore()), defaults: defaults)
+        for _ in 0..<2 {
+            await cloud.refresh(by: "witness")
+            #expect(cloud.pots().isEmpty)
+        }
+        #expect(try unread(inTheCloud, since: since) == 1, "CloudKit, once for what arrived once")
+
+        let transport = MaerSyncCarrierTests.FakeTransport(), atTheService = device()
+        let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token")
+        let session = MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),
+                                      access: { access }, deviceId: { "dev-a" }, defaults: defaults)
+        let service = MaerSyncStatsCarrier(session: session)
+        service.start {}
+        transport.foreignWrite(kind: MaerSyncSession.statsKind, scope: atTheService, body: nonsense)
+        for _ in 0..<2 {
+            await session.refresh(by: "witness")
+            #expect(service.pots().isEmpty)
+        }
+        #expect(try unread(atTheService, since: since) == 1, "Mär Sync, once for what arrived once")
+    }
+
     @Test("the factory puts the statistics on the service as soon as an access exists, and otherwise on the key")
     func theFactoryChoosesByAccess() {
         let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token")
