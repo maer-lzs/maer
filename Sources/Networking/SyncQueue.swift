@@ -1049,6 +1049,10 @@ final class SyncQueue {
         return nil
     }
 
+    func unplaced() -> UnplacedStands? { nil }
+    func sendUnplaced(_ seen: UnplacedStands) async {}
+    func removeUnplaced(_ seen: UnplacedStands) async {}
+
     private func loadAll() -> [String: PendingUpdate] {
         storage.load()
     }
