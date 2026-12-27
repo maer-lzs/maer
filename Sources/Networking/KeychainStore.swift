@@ -358,6 +358,9 @@ nonisolated enum KeychainKey {
     static let apiAccess = "apiAccess"
     static let podcastIndexSecret = "podcastIndexSecret"
     static let gpodderPassword = "gpodderPassword"
+    /// Address, user and password a Nextcloud gave out in the browser, in
+    /// one item (`NextcloudAccess`).
+    static let gpodderAccess = "gpodderAccess"
     static let subsonicPassword = "subsonicPassword"
     static let subsonicApiKey = "subsonicApiKey"
     static let jellyfinPassword = "jellyfinPassword"

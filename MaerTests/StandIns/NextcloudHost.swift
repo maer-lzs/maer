@@ -33,7 +33,22 @@ nonisolated final class NextcloudHost: Sendable {
         /// The word on each feed and its second.
         var feeds: [String: (isIn: Bool, at: Int)] = [:]
         var stands: [Stand] = []
+
+        // The sign-in in the browser.
+        /// How many looks come before the person allows the access.
+        var looksBefore = 2
+        /// What the server names in place of its own addresses: "login",
+        /// "endpoint", "server".
+        var names: [String: String] = [:]
+        /// Whether a sign-in is under way; an access is handed out once.
+        var isAsked = false
+        /// The app passwords it made and still takes.
+        var issued: Set<String> = []
+        var made = 0
     }
+
+    /// The word a sign-in in the browser is looked at with.
+    static let word = "look+word/1"
 
     static let status = #"{"installed":true,"maintenance":false,"needsDbUpgrade":false,"version":"35.0.4.3","versionstring":"35.0.4","edition":"","productname":"Nextcloud","extendedSupport":false}"#
     private static let page = LoopbackServer.Answer(status: 404, headers: [("Content-Type", "text/html; charset=UTF-8")],
@@ -87,10 +102,11 @@ nonisolated final class NextcloudHost: Sendable {
         guard request.path.hasPrefix(folder + "/") else { return page }
         let path = String(request.path.dropFirst(folder.count))
         if path == "/status.php" { return .json(status) }
+        if let answer = browserAnswer(request, path: path, base: "http://\(request.header("Host") ?? "")\(folder)", state: &state) { return answer }
         if state.isDisabled { return .json(#"{"message":"Account disabled"}"#, status: 401) }
         guard state.hasApp, path.hasPrefix(appPath) else { return page }
         guard state.refusals < 10 else { return .json(#"{"message":"Reached maximum delay"}"#, status: 429) }
-        guard request.header("Authorization") == "Basic \(Data("anna:\(state.taken)".utf8).base64EncodedString())" else {
+        guard ([state.taken] + state.issued).contains(where: { signs(request, $0) }) else {
             state.refusals += 1
             return .json(#"{"message":""}"#, status: 401)
         }
@@ -127,6 +143,38 @@ nonisolated final class NextcloudHost: Sendable {
         }
         answer.headers.append(("Set-Cookie", "nc_session=planted; path=/"))
         return answer
+    }
+
+    private static func signs(_ request: LoopbackServer.Request, _ word: String) -> Bool {
+        request.header("Authorization") == "Basic \(Data("anna:\(word)".utf8).base64EncodedString())"
+    }
+
+    /// The sign-in in the browser and the way an app password goes back; nil
+    /// for every other path.
+    private static func browserAnswer(_ request: LoopbackServer.Request, path: String, base: String, state: inout State) -> LoopbackServer.Answer? {
+        switch (request.method, path) {
+        case ("POST", "/index.php/login/v2"):
+            state.isAsked = true
+            return .json(text(["poll": ["token": word, "endpoint": state.names["endpoint"] ?? base + "/login/v2/poll"],
+                               "login": state.names["login"] ?? base + "/login/v2/flow/page-1"]))
+        case ("POST", "/login/v2/poll"):
+            guard state.isAsked, String(decoding: request.body, as: UTF8.self) == "token=look%2Bword/1" else { return .json("[]", status: 404) }
+            guard state.looksBefore == 0 else {
+                state.looksBefore -= 1
+                return .json("[]", status: 404)
+            }
+            state.isAsked = false
+            state.made += 1
+            state.issued.insert("app-\(state.made)")
+            return .json(text(["server": state.names["server"] ?? base, "loginName": "anna", "appPassword": "app-\(state.made)"]))
+        case ("DELETE", "/ocs/v2.php/core/apppassword"):
+            guard request.header("OCS-APIRequest") == "true", let mine = state.issued.first(where: { signs(request, $0) }) else {
+                return .json(#"{"message":""}"#, status: 401)
+            }
+            state.issued.remove(mine)
+            return .json(#"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":[]}}"#)
+        default: return nil
+        }
     }
 
     private static func row(_ stand: Stand) -> [String: Any] {
