@@ -4366,9 +4366,13 @@ private nonisolated final class ICYMetadataCollector: NSObject, AVPlayerItemMeta
         let onValue = self.onValue
         Task {
             for item in handoff.items {
-                if let value = try? await item.load(.stringValue), !value.isEmpty {
-                    onValue(value)
-                    return
+                do {
+                    if let value = try await item.load(.stringValue), !value.isEmpty {
+                        onValue(value)
+                        return
+                    }
+                } catch {
+                    Logger.player.notice("RADIO stream title not read: \(FailureReason.of(error), privacy: .public)")
                 }
             }
         }

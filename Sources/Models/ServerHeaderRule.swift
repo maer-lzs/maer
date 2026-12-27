@@ -125,15 +125,29 @@ nonisolated enum ServerHeaderRule {
         return path
     }
 
+    /// The path without its dot segments, as a server reads it. Empty
+    /// segments go first, as servers that merge slashes do, so a ".." climbs
+    /// at least as far here as there.
+    static func resolved(_ path: String) -> String {
+        var kept: [Substring] = []
+        for part in path.split(separator: "/") where part != "." {
+            if part == ".." { _ = kept.popLast() } else { kept.append(part) }
+        }
+        return "/" + kept.joined(separator: "/")
+    }
+
     /// The entry whose server the address lies under; the longest path wins.
+    /// The path has to lie there as written and once its dots are resolved:
+    /// one that climbs out, encoded or not, is another server's.
     static func entry(for url: URL, in entries: [Entry]) -> Entry? {
         guard let origin = origin(url) else { return nil }
-        let path = url.path
+        let path = url.path, climbed = resolved(path)
         return entries
             .filter { entry in
                 guard Self.origin(entry.base) == origin else { return false }
                 let base = basePath(entry.base)
-                return base.isEmpty || path == base || path.hasPrefix(base + "/")
+                func isUnder(_ path: String, _ base: String) -> Bool { path == base || path.hasPrefix(base + "/") }
+                return base.isEmpty || (isUnder(path, base) && isUnder(climbed, resolved(base)))
             }
             .max { basePath($0.base).count < basePath($1.base).count }
     }

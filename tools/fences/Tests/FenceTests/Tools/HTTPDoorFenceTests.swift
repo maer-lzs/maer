@@ -66,7 +66,7 @@ extension SourceFences {
             Layer(folders: ["Sources/Views"], stock: ["BookmarkMeasure.swift": 3, "BottomBarState.swift": 3, "LibraryView.swift": 1, "PodcastsView.swift": 2, "DriveMode.swift": 1, "NavigationBarNudge.swift": 1, "PodcastShowView.swift": 1, "PodcastSourceView.swift": 1]),
             Layer(folders: ["Sources/ViewModels", "Sources/CarPlay"], stock: [
                 "AuthViewModel.swift": 1, "GlobalSearchModel.swift": 1,
-                "PlayerCoordinator.swift": 1, "PlayerViewModel.swift": 3, "PlayerViewModel+SleepTimer.swift": 1,
+                "PlayerCoordinator.swift": 1, "PlayerViewModel.swift": 2, "PlayerViewModel+SleepTimer.swift": 1,
                 "PlayerViewModel+Sync.swift": 5,
             ]),
         ]
