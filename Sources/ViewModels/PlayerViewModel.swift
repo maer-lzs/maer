@@ -2732,6 +2732,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
             Logger.player.notice("SEEK gives way to another device's place to=\(WholeNumber.logged(time))")
             return
         }
+        // A place chosen now is a later wish than the skips that still wait.
+        if userInitiated, kind == .chosen { skipsThatWait = [] }
         seekCount += 1
         let jump = seekCount
         let clamped = landing(of: time)
@@ -4038,12 +4040,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         saysTheSongIsLeftOut(index)
     }
 
-    /// Whether the load built no queue though a song behind the one it was to
-    /// begin with may still play.
-    var mayBeginBehindTheLostSong: Bool {
-        guard isMusicItem, needsLoadAgain, !queueWaitedForSignIn, isOnline(), let unbuiltLoad else { return false }
-        return tracks.indices.contains(unbuiltLoad.track + 1)
-    }
+    /// Whether the load built no queue for a song, and its start goes past it
+    /// (`goesPastTheUnbuiltSong`): to the one behind it in this title, or to
+    /// the next title.
+    var leavesItsLostSong: Bool { isMusicItem && needsLoadAgain && !queueWaitedForSignIn && isOnline() }
 
     /// The load built no queue for a song that is to play: this title begins
     /// with the one behind it, or the title after it opens, within the limits

@@ -160,8 +160,8 @@ func podcastMarkGesture(_ item: LibraryItem) -> ProgressMark.MarkGesture {
 /// ABS additionally on the server; then push to iCloud immediately.
 /// - Parameter syncCloud: bulk callers (mark all) pass false and run ONE full
 ///   reconcile afterwards instead of one merge per episode.
-/// - Parameter marksServer: false for one of many, whose act hands all of
-///   them to the server together.
+/// - Parameter marksServer: false for one of many, whose act tells the player
+///   and the server of all of them together.
 /// - Parameter router: where the server copy of the episode is asked for;
 ///   a witness passes its own.
 @MainActor
@@ -184,18 +184,23 @@ func podcastSetPlayed(_ item: LibraryItem, _ played: Bool, syncCloud: Bool = tru
     // rss/abspod twin) from the global Up-Next queue. Covers the episode menu,
     // swipe action, detail page and "mark all". They all route through here.
     if played { PlayQueue.shared.markedPlayed(item.id) }
-    // … and the SAME place owes the player its consequence: marking the
-    // RUNNING episode as heard is as if it had ended, so it stops and
-    // auto-continue advances (without this it kept playing).
-    // `markPlayedAndAdvance` is a no-op for a non-active item, so this stays
-    // one line instead of a condition at every surface.
-    if played { AppSession.shared.playerCoordinator.markPlayedAndAdvance(itemId: item.id) }
+    // … and the SAME place owes the player its consequence.
+    if played, marksServer { podcastLeavesThePlayer([item]) }
     // Mirror on the server too: the abspod: copy is self (abspod item) or the
     // server episode bridged via the feed guid (rss item).
     if marksServer { podcastMarkOnServer([item], played, router: router, server: server) }
     // Targeted single-id merge. The full reconcile enumerates ALL UserDefaults
     // keys and is far too expensive per episode (see bulk callers).
     if syncCloud { PodcastCloudSync.shared.reconcile(changedId: item.id) }
+}
+
+/// Marking the RUNNING episode as heard is as if it had ended: it stops and
+/// auto-continue advances. `markPlayedAndAdvance` does nothing for an episode
+/// that is not the player's, so no surface asks first.
+@MainActor
+private func podcastLeavesThePlayer(_ items: [LibraryItem]) {
+    let player = AppSession.shared.playerCoordinator
+    for item in items { player.markPlayedAndAdvance(itemId: item.id) }
 }
 
 /// Hands the marks of one act to the server that holds the episodes, which
@@ -221,12 +226,15 @@ func podcastMarkOnServer(_ items: [LibraryItem], _ played: Bool, router: ItemRou
 
 /// Marks many episodes in one go: the clears of the import marks are written
 /// once at the end, the server gets all of them in one act, and iCloud takes
-/// one pass over all of them instead of a write per episode.
+/// one pass over all of them instead of a write per episode. The player
+/// is told once all are marked: it asks what follows, and an episode not
+/// marked yet would open and take its mark back.
 @MainActor
 func podcastSetAllPlayed(_ items: [LibraryItem], _ played: Bool) {
     ForeignMarks.clearingTogether {
         for item in items { podcastSetPlayed(item, played, syncCloud: false, marksServer: false) }
     }
+    if played { podcastLeavesThePlayer(items) }
     podcastMarkOnServer(items, played)
     PodcastCloudSync.shared.reconcile()
 }

@@ -697,7 +697,8 @@ other rows, on iPhone and iPad.
 **Skipping after a long pause starts at the right place.** If you listened on
 another device meanwhile, a skip back or forward now counts from there, as
 play already did. That holds in the app, on the lock screen, with headphones
-and in the car.
+and in the car. When you choose a chapter or a place right after such a skip,
+playback stands exactly there.
 
 **What you choose in another title begins there.** When you tapped a chapter or
 a song in a title that was not open yet, a moment of the old place could sound
@@ -705,7 +706,7 @@ first. Now the title begins at the place you chose.
 
 **A song that cannot be reached no longer stops the music.** Mär goes on with
 the next one and says so in a short notice. It stops, and says why, when there
-is no network or three songs in a row cannot be reached.
+is no network or three songs in a row cannot be reached, also in Up Next.
 
 **The stations you hear most are yours.** When another person signed in to Mär
 Sync on this device, the Most Played row still showed the stations of the one
@@ -732,7 +733,8 @@ of an episode stays visible, and a failed one can be started again on its page.
 the start, before the shows were loaded, goes to Audiobookshelf too. When you
 mark a whole show, all of its episodes are written down first and then sent, so
 none is lost when you leave the app meanwhile. The same now holds for a single
-episode whose server is slow to answer.
+episode whose server is slow to answer. If an episode of that show is playing,
+none of the others starts after it.
 
 **A chapter that cannot be loaded no longer plays another place.** When a chapter
 in Up Next, or the beginning of a book you start over, could not be loaded, the

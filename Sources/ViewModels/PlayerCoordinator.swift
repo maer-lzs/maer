@@ -198,8 +198,8 @@ final class PlayerCoordinator: ObservableObject {
     /// the advance passes it for the process, and when the end of a title
     /// opened it, the advance goes on to the next one.
     private func titleFailedBeforeProgress(_ id: String) {
-        // An album that may begin with a later song is not lost yet.
-        if viewModel?.mayBeginBehindTheLostSong == true { return }
+        // A song that is to play is left by its own start, which counts it.
+        if viewModel?.leavesItsLostSong == true { return }
         guard let byAdvance = passesTheOrder(id), byAdvance, let next = resolveAdvance(after: id) else { return }
         goneOnFrom = id
         Task { await self.advance(to: next) }
@@ -234,6 +234,8 @@ final class PlayerCoordinator: ObservableObject {
             Logger.player.notice("ADVANCE stops: \(self.songsLostInARow) songs in a row could not be reached")
             songsLostInARow = 0
             model.stopsTheList = true
+            // An order is passed later on, but nothing opens in its place now.
+            _ = passesTheOrder(id)
             return false
         }
         if passesTheOrder(id) == nil { unstartable.insert(id) }
