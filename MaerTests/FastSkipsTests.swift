@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import AVFoundation
 import Testing
 import Foundation
 @testable import Maer
@@ -104,6 +105,141 @@ struct FastSkipsTests {
         #expect(asked.beforeTime == 10, "the way back leads elsewhere")
         #expect(asked.afterTime == 35, "the question names \(asked.afterTime) while the skips lead to 35")
         #expect(model.pendingSkipTarget == 35, "the sixth skip ran without an answer: \(String(describing: model.pendingSkipTarget))")
+    }
+
+    // MARK: After a long pause
+
+    /// Where the other device left its later place.
+    nonisolated enum Elsewhere: CaseIterable, Sendable { case claim, storedStand, server }
+
+    /// A title of sixty seconds that stands at ten.
+    @MainActor
+    private final class Still {
+        let id = "rss:skip-pause-\(UUID().uuidString):ep"
+        let host: TitleHost
+        let model: PlayerViewModel
+        init() async throws {
+            host = try TitleHost()
+            model = try await host.player(id)
+            try #require(model.player?.currentItem != nil, "the precondition: the title is loaded")
+            Self.stands(model)
+        }
+        static func stands(_ model: PlayerViewModel) {
+            model.answerInOwnSettings()
+            model.takesTheSession = {}
+            model.foreignClaim = { (nil, nil) }
+            model.player = HeldJumpPlayer()
+            model.skipInterval = 15
+            model.currentTime = 10
+        }
+        func playsElsewhere(at place: Double) {
+            let claim = PlaybackClaim(deviceId: "another-device", itemId: id, t: Date().timeIntervalSince1970 * 1000, position: place)
+            model.foreignClaim = { (claim, Date().timeIntervalSince1970 * 1000) }
+        }
+        func end() {
+            model.stop()
+            host.release(id)
+            host.remove()
+        }
+    }
+
+    private static func press(_ press: Press, _ model: PlayerViewModel, forward: Bool = true) {
+        switch press {
+        case .button: model.skip(by: forward ? 15 : -15)
+        case .lockScreen: model.skipFromLockscreen(by: forward ? 15 : -15)
+        case .titleKey: #expect(model.handleTitleButton(forward: forward), "the key does nothing for this title")
+        }
+    }
+
+    @Test("a skip after a long pause counts from the later place of another device", arguments: Press.allCases, [Elsewhere.claim, .storedStand])
+    func aSkipAfterALongPauseAsksFirst(_ press: Press, _ elsewhere: Elsewhere) async throws {
+        let still = try await Still()
+        defer { still.end() }
+        if elsewhere == .claim {
+            still.playsElsewhere(at: 40)
+        } else {
+            ListeningStore.record(still.id, position: 40, duration: 60, atMs: Date().timeIntervalSince1970 * 1000)
+        }
+        still.model._testPaused(minutesAgo: 90)
+        Self.press(press, still.model)
+        await eventually("the skip lands behind the other device's place") { still.model.currentTime == 55 }
+        #expect(still.model.currentTime == 55, "it counted from the place left here, the title stands at \(still.model.currentTime)")
+        #expect(!still.model.isPlaying, "a skip starts the title")
+    }
+
+    @Test("a skip after a long pause counts from the later place on the server", .heldTrack, arguments: Press.allCases)
+    func aSkipAfterALongPauseAsksTheServer(_ press: Press) async throws {
+        let server = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await server.fetchItemDetail(itemId: "skip-server-\(UUID().uuidString)"))
+        await model.reconcileWithServer()
+        defer { model.stop() }
+        Still.stands(model)
+        server.position = 40
+        server.lastUpdate = Date().timeIntervalSince1970 * 1000
+        model._testPaused(minutesAgo: 90)
+        Self.press(press, model, forward: false)
+        await eventually("the skip lands before the server's place") { model.currentTime == 25 }
+        #expect(model.currentTime == 25, "it counted from the place left here, the title stands at \(model.currentTime)")
+        await eventually("the skip is written") { server.position == 25 }
+    }
+
+    @Test("skips made while the other device is asked add up, and neither they nor the next one ask again", arguments: Press.allCases)
+    func skipsAfterALongPauseAskOnce(_ press: Press) async throws {
+        let still = try await Still()
+        defer { still.end() }
+        still.playsElsewhere(at: 20)
+        still.model._testPaused(minutesAgo: 90)
+        let asked = still.host.asked.count
+        Self.press(press, still.model)
+        Self.press(press, still.model)
+        await eventually("both skips land behind the other device's place") { still.model.currentTime == 50 }
+        #expect(still.model.currentTime == 50, "the title stands at \(still.model.currentTime)")
+        #expect(still.host.asked.count == asked + 1, "the source was asked \(still.host.asked.count - asked) times")
+        Self.press(press, still.model, forward: false)
+        await eventually("the next skip lands") { still.model.currentTime == 35 }
+        #expect(still.host.asked.count == asked + 1, "the next skip asked again")
+    }
+
+    @Test("a series from the lock screen after a long pause names its range from the other device's place")
+    func aSeriesAfterALongPauseNamesItsRange() async throws {
+        let still = try await Still()
+        defer { still.end() }
+        still.playsElsewhere(at: 20)
+        still.model._testPaused(minutesAgo: 90)
+        for _ in 0..<6 { still.model.skipFromLockscreen(by: 5) }
+        await eventually("the five skips land") { still.model.currentTime == 45 }
+        let asked = try #require(still.model.suspiciousLockscreenJump, "the sixth skip does not ask")
+        #expect(asked.beforeTime == 20 && asked.afterTime == 45, "the question names \(asked.beforeTime) to \(asked.afterTime)")
+    }
+
+    @Test("a source that never answers holds the skip no longer than a start", arguments: Press.allCases)
+    func aDeafSourceDoesNotHoldTheSkip(_ press: Press) async throws {
+        let still = try await Still()
+        defer { still.end() }
+        still.host.holds.insert(still.id)
+        still.model._testPaused(minutesAgo: 90)
+        Self.press(press, still.model)
+        await eventually("the skip lands", within: .seconds(5)) { still.model.currentTime == 25 }
+    }
+
+    nonisolated enum Certain: CaseIterable, Sendable { case shortPause, itPlays }
+
+    @Test("a skip after a short pause or while the title plays goes at once", arguments: Certain.allCases)
+    func aCertainPlaceIsNotAskedFor(_ certain: Certain) async throws {
+        let still = try await Still()
+        defer { still.end() }
+        if certain == .itPlays {
+            still.model.play(caller: "witness")
+            try #require(still.model.isPlaying, "the precondition: the title plays")
+        }
+        still.model._testPaused(minutesAgo: certain == .itPlays ? 90 : 1)
+        still.model.currentTime = 10
+        let asked = still.host.asked.count
+        still.model.skip(by: 15)
+        #expect(still.model.pendingSkipTarget == 25, "the skip waits: \(String(describing: still.model.pendingSkipTarget))")
+        await eventually("the skip lands") { still.model.currentTime == 25 }
+        #expect(still.host.asked.count == asked, "the source was asked")
     }
 }
 #endif
