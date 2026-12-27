@@ -610,6 +610,11 @@ episodes.
 Recently Played had one fixed width. Now they take the same width as the
 other rows, on iPhone and iPad.
 
+**Skipping after a long pause starts at the right place.** If you listened on
+another device meanwhile, a skip back or forward now counts from there, as
+play already did. That holds in the app, on the lock screen, with headphones
+and in the car.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

@@ -65,6 +65,17 @@ nonisolated enum SyncRules {
         ProgressMark.reachedEnd(position: currentTime, duration: duration)
     }
 
+    /// A pause shorter than this is short: play goes on at the place it was
+    /// left at, and a skip counts from it without a question.
+    static let shortPause: TimeInterval = 120
+
+    /// Whether a skip asks for the place of another device before it counts,
+    /// as play does. `knownFor` is how long ago the place here was last the
+    /// newest one for certain; while it plays, it is. Pure.
+    static func asksBeforeASkip(isPlaying: Bool, knownFor: TimeInterval) -> Bool {
+        !isPlaying && knownFor >= shortPause
+    }
+
     /// How the stand in the local store relates to the player's own before
     /// it plays on. `ownStandMs` is the moment of the player's own stand of
     /// the loaded item (its last own write or its pause), nil while it has

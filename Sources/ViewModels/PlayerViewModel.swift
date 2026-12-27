@@ -89,7 +89,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     @Published private(set) var waitsOnTheStream = false
 
     @Published var isPlaying = false {
-        didSet { if !isPlaying { runningPlay?.rests() } }
+        didSet {
+            if !isPlaying { runningPlay?.rests() }
+            if oldValue, !isPlaying { placeKnownAt = Date() }
+        }
     }
     /// Set by `stop()` and never taken back: a stopped model stays stopped.
     /// A task that comes back after an await (the check before play, a
@@ -167,6 +170,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     @Published var playbackRate: Float = 1.0
     /// When the current pause started. Basis for Smart Rewind on resume.
     private var pausedAt: Date?
+    /// When the place was last the newest one for certain: heard here, chosen
+    /// here, or asked for (`SyncRules.asksBeforeASkip`).
+    private var placeKnownAt = Date()
+    /// The skips that wait until another device's place is known, in order.
+    private var skipsThatWait: [Double] = []
     /// Skip interval in seconds (15/30/60), remembered app-wide.
     @Published var skipInterval: Double = AppStorageKeys.skipIntervalValue
     @Published var sleepTimerRemaining: TimeInterval?
@@ -956,6 +964,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         adoptionOnTheWay = nil
         // A jump of the title before holds no start of this one.
         personsJump = nil
+        placeKnownAt = Date()
+        skipsThatWait = []
         missedPlace = nil
         runningPlay?.ends()
         runningPlay = nil
@@ -2193,7 +2203,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let gap = Date().timeIntervalSince(pausedAt)
         let rewind: Double
         switch gap {
-        case ..<120: return false           // short pause: resume in place
+        case ..<SyncRules.shortPause: return false           // short pause: resume in place
         case ..<600: rewind = 10            // 2–10 min
         case ..<3600: rewind = 20           // 10–60 min
         default: rewind = 30                // an hour or more
@@ -2248,6 +2258,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // (`SyncPlan.Gate.queueOnly`). A title that stood in the mini
         // player since an earlier load used to count as answered, and its
         // old place went out over another device's newer one.
+        placeKnownAt = Date()
         let asksTheServer = asksTheServerFirst
         let asksBeside = jump != nil && jumped
         if asksTheServer {
@@ -2260,42 +2271,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 openStandKind = .tapped
             }
         }
-        // Podcast/KVS half of the device switch: the freshest state of a
-        // podcast episode lives in the iCloud blob, not behind
-        // `reconcileWithServer`. One targeted pull, then adopt a newer mark
-        // before playback starts. That is the takeover's "fetch the
-        // freshest state" step for the classes without a progress server.
-        if let item, PodcastCloudSync.potCarries(item.id) {
-            // Pull only: a play is not a change of state, and the whole pot
-            // beside the claim made the claim wait for the pot's upload.
-            // For EVERY class whose stand lives in the pot: a catalogue book
-            // used to start at the mark of the last full reconcile.
-            PodcastCloudSync.shared.reconcile(changedId: item.id, pushing: false)
-            if !jumped, let target = storedStandTarget() {
-                await seek(to: target, userInitiated: false)
-            }
-        }
-        // The takeover start for every source: the other device's claim
-        // carries where it stood, refreshed every few seconds, and that is
-        // fresher than any pot. Newer than the local mark wins. A jump begun
-        // since is waited for below.
-        if let item, !jumped, personsJump == nil {
-            let nowMs = Date().timeIntervalSince1970 * 1000
-            let (claim, receivedMs) = foreignClaim()
-            // A start over is newer than the stand in the store, and the
-            // place another device left before it does not move it.
-            let heldMs = max(ListeningStore.mark(item.id)?.updatedAtMs ?? 0, eventSinceLoad ? (ownStandMs ?? 0) : 0)
-            if let claimed = PlaybackClaimRules.takeoverPosition(
-                    claim: claim, itemId: item.id,
-                    ownDeviceId: SyncHistoryStore.deviceId, nowMs: nowMs,
-                    receivedMs: receivedMs, ownPerson: listenerNumber),
-               (claim?.t ?? 0) >= heldMs,
-               !endsTheStartOver(claimed, markedDuration: claim?.duration),
-               abs(claimed - currentTime) > 2 {
-                Logger.player.notice("CLAIM start-at item=\(item.id, privacy: .private(mask: .hash)) position=\(WholeNumber.logged(claimed))")
-                await seek(to: claimed, userInitiated: false)
-            }
-        }
+        await takesTheNewerPlace(unlessLanded: jumped)
         // Wait for the reconcile at most 1.5s. On a slow network (no immediate
         // offline error) the play button must not hang until the URLSession
         // timeout. If the reconcile takes longer, playback starts at once; a
@@ -2325,6 +2301,49 @@ final class PlayerViewModel: NSObject, ObservableObject {
         guard await startsOverAtItsEnd(before) else { return }
         play(caller: caller)
         if asksTheServer { keepAskingUntilAnswered(after: reconcile) }
+    }
+
+    /// The newer place another device left where no server is asked for it:
+    /// a later stand in the store, then the claim of a device that plays.
+    /// `jumped`: a place the person has just named stays.
+    private func takesTheNewerPlace(unlessLanded jumped: Bool = false) async {
+        let landings = personsLanding
+        // Podcast/KVS half of the device switch: the freshest state of a
+        // podcast episode lives in the iCloud blob, not behind
+        // `reconcileWithServer`. One targeted pull, then adopt a newer mark
+        // before playback starts. That is the takeover's "fetch the
+        // freshest state" step for the classes without a progress server.
+        if let item, PodcastCloudSync.potCarries(item.id) {
+            // Pull only: a play is not a change of state, and the whole pot
+            // beside the claim made the claim wait for the pot's upload.
+            // For EVERY class whose stand lives in the pot: a catalogue book
+            // used to start at the mark of the last full reconcile.
+            PodcastCloudSync.shared.reconcile(changedId: item.id, pushing: false)
+            if !jumped, let target = storedStandTarget() {
+                await seek(to: target, userInitiated: false)
+            }
+        }
+        // The takeover start for every source: the other device's claim
+        // carries where it stood, refreshed every few seconds, and that is
+        // fresher than any pot. Newer than the local mark wins. A jump begun
+        // since is waited for below.
+        if let item, !jumped, personsJump == nil, personsLanding == landings {
+            let nowMs = Date().timeIntervalSince1970 * 1000
+            let (claim, receivedMs) = foreignClaim()
+            // A start over is newer than the stand in the store, and the
+            // place another device left before it does not move it.
+            let heldMs = max(ListeningStore.mark(item.id)?.updatedAtMs ?? 0, eventSinceLoad ? (ownStandMs ?? 0) : 0)
+            if let claimed = PlaybackClaimRules.takeoverPosition(
+                    claim: claim, itemId: item.id,
+                    ownDeviceId: SyncHistoryStore.deviceId, nowMs: nowMs,
+                    receivedMs: receivedMs, ownPerson: listenerNumber),
+               (claim?.t ?? 0) >= heldMs,
+               !endsTheStartOver(claimed, markedDuration: claim?.duration),
+               abs(claimed - currentTime) > 2 {
+                Logger.player.notice("CLAIM start-at item=\(item.id, privacy: .private(mask: .hash)) position=\(WholeNumber.logged(claimed))")
+                await seek(to: claimed, userInitiated: false)
+            }
+        }
     }
 
     /// A start waits until the jump of the person on its way has ended, and
@@ -2798,6 +2817,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // A DELIBERATE jump picks a new position. Smart Rewind must not
             // pull away from it when playback resumes after a long pause.
             pausedAt = nil
+            placeKnownAt = Date()
             eventSinceLoad = true
             suppressConflictForNextSync = true
             personsLanding = max(personsLanding, jump)
@@ -2879,8 +2899,65 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Counts from the target of a skip still on its way: the time is set
     /// only after the player's seek, and two fast taps on +30 both counted
     /// from the same place.
+    ///
+    /// After a long pause another device may have gone on meanwhile: its place
+    /// is asked for first, as play does and no longer than that, and the skips
+    /// made until then count from the place it leads to.
     func skip(by seconds: Double) {
-        let target = SkipTarget.next(from: pendingSkipTarget ?? currentTime, by: seconds, duration: isLiveStream ? duration : knownDuration)
+        guard asksBeforeASkip || !skipsThatWait.isEmpty else { return skipNow(by: seconds) }
+        skipsThatWait.append(seconds)
+        guard skipsThatWait.count == 1, let id = item?.id else { return }
+        let left = currentTime
+        Task {
+            await asksForTheNewestPlace()
+            guard !isStopped, item?.id == id else { return }
+            if currentTime != left { lockscreenSeriesMoved(from: left) }
+            let waiting = skipsThatWait
+            skipsThatWait = []
+            for seconds in waiting { skipNow(by: seconds) }
+        }
+    }
+
+    /// Whether the place here may no longer be the newest one. A title whose
+    /// load built no queue is loaded again before the jump and asks there; a
+    /// jump on its way has named the place.
+    private var asksBeforeASkip: Bool {
+        guard item != nil, player != nil, !isStopped, !isLiveStream, !needsLoadAgain, loadingAgain == nil,
+              personsJump == nil, pendingSkipTarget == nil else { return false }
+        return SyncRules.asksBeforeASkip(isPlaying: isPlaying, knownFor: Date().timeIntervalSince(placeKnownAt))
+    }
+
+    /// Asks where another device stands and goes there, at most as long as a
+    /// start waits. A later answer meets the skip like any jump in a start
+    /// nobody answered yet (`holdJumpUntilAnswered`).
+    private func asksForTheNewestPlace() async {
+        placeKnownAt = Date()
+        if asksTheServerFirst { startSourceResolved = false }
+        let ask = Task {
+            await takesTheNewerPlace()
+            guard !isStopped else { return }
+            await reconcileWithServer()
+        }
+        await WaitLimit.wait(for: ask, atMost: Self.reconcileWaitLimit)
+    }
+
+    /// The series from the lock screen began at a place that was not the
+    /// newest one: the way back and the question count from the new place.
+    private func lockscreenSeriesMoved(from left: Double) {
+        if lockscreenSkipBaseline == left { lockscreenSkipBaseline = currentTime }
+        guard let jump = suspiciousLockscreenJump, jump.beforeTime == left else { return }
+        suspiciousLockscreenJump = SuspiciousLockscreenJump(beforeTime: currentTime, afterTime: skipsEnd(skipsThatWait))
+    }
+
+    /// Where the skips on their way and `more` behind them lead.
+    private func skipsEnd(_ more: [Double]) -> Double {
+        more.reduce(pendingSkipTarget ?? currentTime) {
+            SkipTarget.next(from: $0, by: $1, duration: isLiveStream ? duration : knownDuration)
+        }
+    }
+
+    private func skipNow(by seconds: Double) {
+        let target = skipsEnd([seconds])
         pendingSkipTarget = target
         Task {
             await seek(to: target, by: .skip)
@@ -2912,7 +2989,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             recentLockscreenSkipTimestamps.removeAll()
             if suspiciousLockscreenJump == nil, let baseline = lockscreenSkipBaseline {
                 suspiciousLockscreenJump = SuspiciousLockscreenJump(beforeTime: baseline,
-                                                                    afterTime: pendingSkipTarget ?? currentTime)
+                                                                    afterTime: skipsEnd(skipsThatWait))
             }
             return
         }
@@ -3805,7 +3882,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// For witnesses: a jump waits for the player or for its stream.
     var _testJumps: Bool { jumpTarget != nil }
     /// Witness only: the title was paused so many minutes ago.
-    func _testPaused(minutesAgo: Double) { pausedAt = Date().addingTimeInterval(-minutesAgo * 60) }
+    func _testPaused(minutesAgo: Double) {
+        placeKnownAt = Date().addingTimeInterval(-minutesAgo * 60)
+        pausedAt = placeKnownAt
+    }
     /// Witness only: a jump to that place is on its way; nil ends it.
     func _testJumpOnItsWay(to place: Double?) { jumpTarget = place }
     /// For witnesses: the playing item failed mid-play for the first time.
