@@ -160,8 +160,12 @@ extension SourceFences {
             Wire(ask: "publishProgress(itemId: itemId, fraction: completedFraction, trackEnd: true)", places: ["DownloadManager.swift": 1]),
             // The place another device takes over at. The app's one claim is
             // silent under a test, so no running case can read it.
-            Wire(ask: "PlaybackClaimSync.shared.release( itemId: item.id, position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && namesAPlace, currentTime: currentTime),",
+            Wire(ask: "PlaybackClaimSync.shared.release( itemId: item.id, position: PlaybackClaimRules.releasePosition(wasPlaying: leavesAStand && namesAPlace, currentTime: currentTime),",
                  places: ["PlayerViewModel.swift": 1]),
+            // The person did not press this pause: a play nobody heard leaves
+            // the place of the device that takes over alone. No case reaches it,
+            // the coordinator listens to the app's one claim.
+            Wire(ask: "target.pause(caller: \"takeover\", byThePerson: false)", places: ["PlayerCoordinator.swift": 1]),
             // A title that starts over unheard, or goes to another device's
             // place, names none to the others.
             Wire(ask: "position: namesAPlace ? currentTime : nil,", places: ["PlayerViewModel.swift": 2]),

@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import AVFoundation
 import CoreMedia
 import Foundation
 import Testing
@@ -241,6 +242,68 @@ struct HaltUnheardTests {
         await model.syncProgress(.tick)
         #expect(server.writes == written && server.position == 40, "the server got \(server.position)")
         try await Self.leaves(model)
+    }
+
+    /// What ends the playing by way of a pause the person did not press.
+    enum EndsByItself: CaseIterable, Sendable { case failedTwice, outputGone, sleepTimer, accountSwitch }
+
+    /// Plays a title whose stream never answers, and ends it. `moves` runs in
+    /// between, while it plays.
+    private static func playsUntil(_ end: EndsByItself, _ model: PlayerViewModel, moves: () -> Void) async throws {
+        // The load says whose place it began at; what follows has to come
+        // from this start.
+        model.sourceHint = nil
+        model.play()
+        moves()
+        try #require(model.isPlaying && model.sourceHint == nil, "the precondition: the title is to play")
+        switch end {
+        case .failedTwice:
+            let first = try #require(model.player?.currentItem, "the precondition: the title is asked")
+            model._testFailPlaying()
+            await eventually("the title is asked again") { model.player?.currentItem !== first }
+            try #require(model.isPlaying && model.sourceHint == nil, "the precondition: the first failure has its attempt again")
+            model._testFailPlaying()
+            try #require(model.sourceHint == .trackFailed, "the precondition: the second failure says so")
+        case .outputGone:
+            model.outputLost()
+        case .sleepTimer:
+            model.sleepTickPause = { _ in await Task.yield() }
+            model.startSleepTimer(minutes: 1.0 / 60, remember: false)
+            await eventually("the sleep timer ended") { model.sleepTimerRemaining == nil }
+        case .accountSwitch:
+            model.holdForAccountSwitch()
+        }
+        try #require(!model.isPlaying, "the precondition: the playing ended")
+    }
+
+    /// The other device wrote its place after the start here was answered.
+    @Test("a play nobody heard that ends without the person leaves the further place of another device, also where a pause ends it",
+          .heldTrack, arguments: EndsByItself.allCases)
+    func aPauseNobodyPressedOwesNothing(_ end: EndsByItself) async throws {
+        let id = "li_unheard-\(UUID().uuidString)"
+        defer { ListeningStore.clearBackup(id) }
+        let server = CutOffServer(file: try HeldTrack.address(), position: 25)
+        let model = try await Self.device(server, id, queue: Self.ownQueue())
+        try #require(model.currentTime == 25 && ListeningStore.backup(id) == nil, "the precondition: it stands at the server's place")
+        let written = server.writes
+        (server.position, server.lastUpdate) = (40, RestoreAsksFirstTests.ago(0))
+        try await Self.playsUntil(end, model) {}
+        let kept = ListeningStore.backup(id)
+        try await Self.leaves(model)
+        #expect(kept == nil, "the device keeps the old place as one of now: \(String(describing: kept))")
+        #expect(server.writes == written && server.position == 40, "the old place went over the other device's: \(server.position)")
+    }
+
+    @Test("what was heard before such an end goes out", .heldTrack, arguments: EndsByItself.allCases)
+    func aPauseNobodyPressedOwesWhatWasHeard(_ end: EndsByItself) async throws {
+        let id = "li_heard-\(UUID().uuidString)"
+        defer { ListeningStore.clearBackup(id) }
+        let server = CutOffServer(file: try HeldTrack.address(), position: 25)
+        let model = try await Self.device(server, id, queue: Self.ownQueue())
+        try #require(model.currentTime == 25, "the precondition: it stands at the server's place")
+        try await Self.playsUntil(end, model) { model.currentTime = 28 }
+        try await Self.leaves(model)
+        #expect(server.position == 28, "the server got \(server.position)")
     }
 }
 #endif

@@ -491,12 +491,24 @@ struct FailedLoadTests {
                      "the precondition: file 1 failed, and the queue plays file 2")
     }
 
+    /// The last file has played to its end and left the queue. The case says
+    /// so: the player's own word comes outside the case's task, and the end
+    /// would be kept in the app's settings and the app's widget.
+    private func playsToItsEnd(_ model: PlayerViewModel) async throws {
+        let last = try #require(model.player?.items().last, "the precondition: the last file is in the queue")
+        model.player?.removeAllItems()
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: last)
+        await waitFor { model.isFinished && !model.isPlaying }
+        try #require(model.isFinished && !model.isPlaying, "the precondition: the book ended")
+    }
+
     @Test("a file that failed is passed before its word is taken: playback comes back to its start and holds there with a hint, playing or paused",
           .needsAudio, arguments: [false, true])
     func aPassedFileHoldsAtItsStart(paused: Bool) async throws {
         let first = try tone(seconds: 1), third = try tone(seconds: 30)
         defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        model.answerInOwnSettings()
         let words = HeldWords()
         words.hold(on: model)
         let title = detail([(first.path, 1), ("dead.mp3", 1), (third.path, 30)])
@@ -508,7 +520,7 @@ struct FailedLoadTests {
             let round = try #require(model.pauseRound, "the pause keeps no round")
             await round.value
         }
-        let moment = ListeningStore.positions()[title.id]?[1] ?? 0
+        let moment = try #require(ListeningStore.positions()[title.id]?[1], "the precondition: a stand is kept before playback goes back")
         words.release()
 
         #expect(model.sourceHint?.kind == .loadFailed, "nothing says that a file was left out: \(String(describing: model.sourceHint))")
@@ -738,17 +750,18 @@ struct FailedLoadTests {
 
     @Test("the book ends behind the failed file before its word is taken: it is not finished, and holds at the start of that file", .needsAudio)
     func aBookThatEndedPastTheFailedFileIsNotFinished() async throws {
-        let first = try tone(seconds: 1), third = try tone(seconds: 6)
+        let first = try tone(seconds: 1), third = try tone(seconds: 30)
         defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         let words = HeldWords()
         words.hold(on: model)
-        let title = detail([(first.path, 1), ("dead.mp3", 1), (third.path, 6)])
+        let title = detail([(first.path, 1), ("dead.mp3", 1), (third.path, 30)])
         await model.load(item: title)
         defer { model.stop() }
         try await playPastTheFailedFile(model, words)
-        await waitFor { model.isFinished && !model.isPlaying }
-        try #require(model.isFinished, "the precondition: the book ended")
+        try await playsToItsEnd(model)
+        await waitFor { (ListeningStore.position(title.id) ?? 0) > 30 }
+        try #require((ListeningStore.position(title.id) ?? 0) > 30, "the precondition: the end of the book is kept")
         words.release()
         #expect(!model.isFinished, "the book counts as finished though a file was left out")
         #expect(abs(model.currentTime - 1) < 0.01, "stands at \(model.currentTime)")
@@ -759,7 +772,7 @@ struct FailedLoadTests {
 
     @Test("the word comes while the write of the book's end is on its way: nothing follows the book", .needsAudio)
     func aBookThatDidNotEndStartsNothingAfterIt() async throws {
-        let first = try tone(seconds: 1), third = try tone(seconds: 6)
+        let first = try tone(seconds: 1), third = try tone(seconds: 30)
         defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
         let source = MovingSource()
         let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
@@ -767,12 +780,12 @@ struct FailedLoadTests {
         model.onBookFinished = { ended.append($0) }
         let words = HeldWords()
         words.hold(on: model)
-        await model.load(item: detail([(first.path, 1), ("second", 1), (third.path, 6)]))
+        await model.load(item: detail([(first.path, 1), ("second", 1), (third.path, 30)]))
         defer { model.stop() }
         try await playPastTheFailedFile(model, words)
         source.holdsWrites = true
-        await waitFor { model.isFinished && !model.isPlaying }
-        try #require(model.isFinished, "the precondition: the book ran to its end")
+        try await playsToItsEnd(model)
+        try #require((WidgetSnapshot.load()?.fraction ?? 0) > 0.9, "the precondition: the widget shows the end of the book")
         let before = source.written.count
         words.release()
         source.holdsWrites = false
