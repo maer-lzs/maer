@@ -63,6 +63,8 @@ struct PodcastSourceView: View {
     /// A read foreign library waiting in its preview for Apply.
     @State private var pendingImport: PendingForeignImport?
 
+    /// Said when the switch of Audiobookshelf turned gpodder off.
+    @State private var podcastServerNote: String?
     @State private var isSyncing = false
     @State private var syncMessage: String?
     /// The switch of the server the mirror writes to (`AppStorageKeys.absPrivateFeeds`).
@@ -105,9 +107,16 @@ struct PodcastSourceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
         // Toggling takes effect immediately: ABS probes or clears its state.
-        .onChange(of: absPodcastsEnabled) { _, _ in
+        .onChange(of: absPodcastsEnabled) { _, on in
+            // One podcast server at a time, by the one setter; the person hears it.
+            if AppStorageKeys.setABSPodcastsEnabled(on) {
+                podcastServerNote = String(localized: "gpodder sync was turned off: only one podcast server at a time.")
+            }
             Task { await absPodcast.refresh() }
         }
+        .alert("Podcast source changed", isPresented: Binding(
+            get: { podcastServerNote != nil }, set: { if !$0 { podcastServerNote = nil } }
+        )) { Button("OK", role: .cancel) {} } message: { Text(podcastServerNote ?? "") }
         // What leaves the device, before it leaves: shows, episodes with
         // a state, and the private feeds held back (premium, access in the
         // address, the own server: `staysHome`). Their exclusion is
@@ -482,7 +491,7 @@ struct PodcastSourceView: View {
     @State private var pinchflatBusy = false
     @State private var showPinchflat = false
     /// The question before a sign-in at a public http address, and the
-    /// action it holds until „Sign In Anyway“.
+    /// action it holds until "Sign In Anyway".
     @State private var askingCleartext = false
     @State private var cleartextSignIn: (() -> Void)?
     @State private var headers = CustomHeadersDraft()
@@ -854,7 +863,7 @@ struct PodcastSourceView: View {
                 WorkingLine("Importing…")
             }
             // The guides are the ONE place that says how each app exports
-            // and what comes along; the footer used to try in one sentence.
+            // and what comes along.
             NavigationLink {
                 Form { ImportGuidesSection() }
                     .navigationTitle(Text("Bring your listening history"))

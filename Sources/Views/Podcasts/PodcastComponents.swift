@@ -16,16 +16,15 @@ struct PodcastFeaturedCard: View {
     @Environment(\.itemRouter) private var router
     @Environment(\.catalogFacts) private var catalogFacts
     let item: LibraryItem
-    /// Cell-cost sweep: the CARD carries no global observers. Every cell
-    /// creation used to set up 5 subscriptions (the per-cell bump). State is
-    /// read plain; refresh comes from the hosts' coarse recompute (gated
+    /// The CARD carries no global observers: each would be one subscription
+    /// per cell. State is read plain; refresh comes from the hosts' coarse recompute (gated
     /// section applies), the offline dim from the MediaAvailabilityScope LEAF
     /// around the artwork, live download state from CardDownloadBadge.
     let playerCoordinator: PlayerCoordinator
     @StateObject private var colorLoader = CoverColorLoader()
     private let width = CardMetrics.featuredCardWidth
     // The overlay pill and the fixed line heights scale with Dynamic
-    // Type. At AX sizes the pill used to grow into the text block.
+    // Type, or the pill grows into the text block at the large sizes.
     @ScaledMetric(relativeTo: .subheadline) private var pillReserve: CGFloat = 40
     @ScaledMetric(relativeTo: .headline) private var titleMinHeight: CGFloat = 44
     @ScaledMetric(relativeTo: .subheadline) private var showMinHeight: CGFloat = 20
@@ -98,7 +97,7 @@ struct PodcastFeaturedCard: View {
                 .overlay(alignment: .bottomLeading) { showBadge }
 
             VStack(alignment: .leading, spacing: 5) {
-                // Remaining · last played (formerly in the play pill). For
+                // Remaining · last played. For
                 // played episodes just "Played".
                 CardStatusLine(text: CardStatusLine.episodeText(item), played: isPlayed)
                 PodcastCardLines(title: item.title, show: item.media?.metadata?.authorName ?? " ",
@@ -386,8 +385,7 @@ struct PodcastEpisodeRow: View {
     private var isTextOnly: Bool { !facts.isPlayable }
 
     var body: some View {
-        // Resolve the play state ONCE per render. It deserializes UserDefaults,
-        // and the row used to read it 3-4 times per body evaluation.
+        // Resolve the play state ONCE per render: it deserializes UserDefaults.
         let state = podcastPlayState(for: item)
         let isPlayed = state == .played
         // The true end implies the shown played state, so the second read
@@ -549,6 +547,7 @@ struct EpisodeRowPlayButton: View {
     /// Whether the episode has anything to play. A text-only episode keeps
     /// the button's slot, invisible; a tap that still reaches it opens nothing.
     var playable = true
+    @ScaledMetric(relativeTo: .title) private var glyphSize: CGFloat = 30
 
     private var isCurrent: Bool { playerCoordinator.activeItem?.id == item.id }
     private var isPlayingThis: Bool { isCurrent && playerCoordinator.isPlaying }
@@ -556,9 +555,9 @@ struct EpisodeRowPlayButton: View {
     var body: some View {
         Button { Task { await tapped() } } label: {
             Image(systemName: isPlayingThis ? "pause.circle.fill" : "play.circle.fill")
-                .font(.system(size: 30))
+                .font(.system(size: glyphSize))
                 .foregroundStyle(.secondary)
-                .frame(width: 44, height: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

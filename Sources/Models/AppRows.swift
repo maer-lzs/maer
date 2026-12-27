@@ -333,6 +333,7 @@ nonisolated enum AppRows {
                            note: (Bool, String) -> Void) -> [String] {
         guard let storageKey = row.storageKey else { return [] }
         defaults.set(visible, forKey: storageKey)
+        note(visible, storageKey)
         guard !visible else { return [] }
         let unused = sourcesLeftUnused { isVisible($0, defaults: defaults) }
         var turnedOff: [String] = []
@@ -340,6 +341,7 @@ nonisolated enum AppRows {
             guard let source = ExternalSources.source(key: key),
                   ExternalSources.isAllowed(source, defaults: defaults) else { continue }
             defaults.set(false, forKey: source.storageKey)
+            note(false, source.storageKey)
             turnedOff.append(key)
         }
         return turnedOff

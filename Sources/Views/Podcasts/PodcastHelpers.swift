@@ -467,16 +467,18 @@ enum PodcastAutoDownload {
             let wanted = PodcastAutoDownloadRules.wanted(show.episodes, direction: direction,
                                                          since: cutoff, state: state)
             // Asked again before each deletion: a fetch takes its time, and
-            // an episode begun meanwhile is protected by then. The
-            // automatism does not know the player; the episode the player
-            // holds is the standby pointer, and it counts as playing.
+            // an episode begun meanwhile is protected by then. The title in
+            // the player counts as playing, and so does the standby pointer,
+            // which the player may not hold yet. The pointer alone does not
+            // do: a change of the sync account leaves a paused title without one.
             func held(_ owned: Set<String>) -> [PodcastAutoDownloadRules.Owned] {
                 let standby = defaults.string(forKey: AppStorageKeys.lastPlayedItemId)
+                let inPlayer = place.inPlayer()
                 return entries
                     .filter { owned.contains($0.item.id) && dm.isDownloaded(itemId: $0.item.id) }
                     .map { PodcastAutoDownloadRules.Owned(id: $0.item.id, pubDate: $0.episode.pubDate,
                                                           isProtected: PodcastAutoDownloadRules.protects(judgement($0.item))
-                                                              || $0.item.id == standby) }
+                                                              || $0.item.id == standby || inPlayer.contains($0.item.id)) }
             }
             // The person can switch the show off or leave it while the run
             // goes on. Only a show that was there at the start can leave.
@@ -628,7 +630,9 @@ enum PodcastAutoDownload {
             } ?? false
             return .init(id: id, isFinished: finished, finishedAt: finishedAt)
         }
-        let expired = PodcastAutoDownloadRules.expired(items, ownedByAutomation: owned, now: now)
+        // The title in the player keeps its file; the next run asks again.
+        let inPlayer = place.inPlayer()
+        let expired = PodcastAutoDownloadRules.expired(items, ownedByAutomation: owned, now: now).filter { !inPlayer.contains($0) }
         for id in expired { dm.deleteDownload(itemId: id) }
         if !expired.isEmpty {
             Logger.library.notice("AUTODOWNLOAD swept \(expired.count) finished downloads (kept manual ones)")

@@ -446,9 +446,8 @@ struct PodcastShowView: View {
     // MARK: - Preferences
 
     /// The ONE id the sort and the filter of this show are read AND written
-    /// under. They used to be read under the seed's id and written under the
-    /// live show's, so a page opened by its feed address read a key nobody
-    /// wrote and the choice fell back.
+    /// under: with the seed's id on one side and the live show's on the other,
+    /// a page opened by its feed address would read a key nobody wrote.
     private var preferencesId: String { liveShow?.id ?? feedURL }
 
     /// When the id or the state changes, the choice is read again: a page
@@ -719,9 +718,21 @@ struct PodcastShowView: View {
                                 feedURL: show.feedURL, id: ep.id, title: ep.title, enclosureURL: ep.enclosureUrl,
                                 publishedAt: ep.publishedAt, duration: ep.duration))
                             HStack(spacing: 12) {
-                                Image(systemName: "play.circle").font(.title2).foregroundStyle(.secondary)
-                                Text(ep.title).font(.subheadline).lineLimit(2)
-                                Spacer(minLength: 8)
+                                Button {
+                                    // Register for "download-on-play", then stream.
+                                    PodcastServerSave.shared.register(rssItemId: item.id, showId: show.id, feed: ep)
+                                    Task { await playerCoordinator.open(item: item) }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "play.circle").font(.title2).foregroundStyle(.secondary)
+                                            .accessibilityHidden(true)
+                                        Text(ep.title).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                                        Spacer(minLength: 8)
+                                    }
+                                    .padding(.vertical, 10)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                                 if downloading.contains(ep.id) {
                                     ProgressView()
                                 } else {
@@ -737,13 +748,7 @@ struct PodcastShowView: View {
                                     .accessibilityLabel(Text("Download"))
                                 }
                             }
-                            .padding(.horizontal).padding(.vertical, 10)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                // Register for "download-on-play", then stream.
-                                PodcastServerSave.shared.register(rssItemId: item.id, showId: show.id, feed: ep)
-                                Task { await playerCoordinator.open(item: item) }
-                            }
+                            .padding(.horizontal)
                             Divider().padding(.leading)
                         }
                     }

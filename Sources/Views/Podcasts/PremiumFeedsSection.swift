@@ -7,8 +7,8 @@ import SwiftUI
 import Combine
 
 /// THE premium-feed management. ALWAYS visible (an empty section
-/// with the manual marking path beats a hidden one: a detection hole used to
-/// hide the whole management), grouped by PROVIDER host, URLs
+/// with the manual marking path beats a hidden one: a detection hole
+/// would hide the whole management), grouped by PROVIDER host, URLs
 /// masked, one truth (`PodcastSubscriptions.isPremiumFeed` = automatic
 /// classes + manual markings) shared with the tab grouping, the badges, the
 /// replace dialog and the OPML-export guard. Twin repair on top:

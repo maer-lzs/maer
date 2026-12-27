@@ -520,7 +520,7 @@ struct SettingsView: View {
 
     private var appearanceSection: some View {
         Section("Appearance") {
-            Picker(selection: $appearance) {
+            Picker(selection: $appearance.travelling(as: AppStorageKeys.appearance)) {
                 Text("System").tag("system")
                 Text("Light").tag("light")
                 Text("Dark").tag("dark")
@@ -629,13 +629,13 @@ struct SettingsView: View {
     /// before; the per-source switches stay at their area on the map above.
     private var librariesSection: some View {
         Section {
-            tabMasterToggle("Audiobooks", isOn: $audiobooksTab)
+            tabMasterToggle("Audiobooks", isOn: $audiobooksTab.travelling(as: AppStorageKeys.audiobooksTabEnabled))
                 .accessibilityIdentifier("tab-master-audiobooks")
-            tabMasterToggle("Podcasts", isOn: $podcastsTab)
+            tabMasterToggle("Podcasts", isOn: $podcastsTab.travelling(as: AppStorageKeys.podcastsTabEnabled))
                 .accessibilityIdentifier("tab-master-podcasts")
-            tabMasterToggle("Music", isOn: $musicTab)
+            tabMasterToggle("Music", isOn: $musicTab.travelling(as: AppStorageKeys.musicTabEnabled))
                 .accessibilityIdentifier("tab-master-music")
-            tabMasterToggle("Radio", isOn: $radioTab)
+            tabMasterToggle("Radio", isOn: $radioTab.travelling(as: AppStorageKeys.radioTabEnabled))
                 .accessibilityIdentifier("tab-master-radio")
         } header: {
             Text("Libraries")
@@ -753,6 +753,7 @@ struct SettingsView: View {
             }
             .onChange(of: skipInterval) { _, newValue in
                 PlayerViewModel.chooseSkipInterval(newValue, for: .spokenWord, running: coordinator.viewModel)
+                AppStorageKeys.noteChoice(newValue, key: AppStorageKeys.skipInterval)
             }
 
             // The player has no skip interval button: both widths are set here.
@@ -765,6 +766,7 @@ struct SettingsView: View {
             }
             .onChange(of: musicSkipInterval) { _, newValue in
                 PlayerViewModel.chooseSkipInterval(newValue, for: .music, running: coordinator.viewModel)
+                AppStorageKeys.noteChoice(newValue, key: AppStorageKeys.musicSkipInterval)
             }
 
             Picker(selection: $defaultRate) {
@@ -776,6 +778,7 @@ struct SettingsView: View {
             }
             .onChange(of: defaultRate) { _, newValue in
                 AppStorageKeys.defaultPlaybackRateValue = Float(newValue)
+                AppStorageKeys.noteChoice(Float(newValue), key: AppStorageKeys.defaultPlaybackRate)
             }
 
             AppSwitch(isOn: $smartRewind) {
@@ -783,6 +786,7 @@ struct SettingsView: View {
             }
             .onChange(of: smartRewind) { _, newValue in
                 AppStorageKeys.set(newValue, for: AppStorageKeys.smartRewind)
+                AppStorageKeys.noteChoice(newValue, key: AppStorageKeys.smartRewind)
             }
 
             NavigationLink {
@@ -807,6 +811,7 @@ struct SettingsView: View {
             }
             .onChange(of: autoPlayNext) { _, newValue in
                 AppStorageKeys.autoPlayNextInSeriesValue = newValue
+                AppStorageKeys.noteChoice(newValue, key: AppStorageKeys.autoPlayNextInSeries)
             }
         } header: {
             Text("Books")
@@ -857,10 +862,10 @@ struct SettingsView: View {
     @AppStorage(AppStorageKeys.musicArtistImagesOnline) private var artistImagesOnline = true
     private var musicSection: some View {
         Section {
-            AppSwitch("Look up lyrics online", isOn: $lyricsOnline)
+            AppSwitch("Look up lyrics online", isOn: $lyricsOnline.travelling(as: AppStorageKeys.musicLyricsOnlineLookup))
                 .accessibilityIdentifier("music-lyrics-toggle")
-            AppSwitch("Load artist images from the web", isOn: $artistImagesOnline)
-            AppSwitch("High-res covers (Cover Art Archive)", isOn: $highResCovers)
+            AppSwitch("Load artist images from the web", isOn: $artistImagesOnline.travelling(as: AppStorageKeys.musicArtistImagesOnline))
+            AppSwitch("High-res covers (Cover Art Archive)", isOn: $highResCovers.travelling(as: AppStorageKeys.musicHighResCovers))
         } header: {
             Text("Metadata")
         } footer: {
@@ -1015,7 +1020,7 @@ struct SettingsView: View {
     /// settings join it.
     private var notificationsSection: some View {
         Section {
-            AppSwitch(isOn: $newEpisodeNotifications) {
+            AppSwitch(isOn: $newEpisodeNotifications.travelling(as: AppStorageKeys.podcastNewEpisodeNotifications)) {
                 Label("Notify About New Episodes", systemImage: "bell")
             }
             .onChange(of: newEpisodeNotifications) { _, on in

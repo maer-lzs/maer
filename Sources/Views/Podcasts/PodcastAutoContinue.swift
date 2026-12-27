@@ -12,9 +12,7 @@ import Foundation
 /// last started, still-in-progress episode across all subscriptions).
 @MainActor
 enum PodcastAutoContinue {
-    /// Shows of all podcast sources, each once. This said „Mirrors
-    /// `PodcastsView.allShows`" and did not: the tab's copy and this one both
-    /// missed the ABS source switch. Now there is nothing left to mirror.
+    /// Shows of all podcast sources, each once, gated by the source switches.
     static func allShows() -> [PodcastShow] { PodcastShowSources.active() }
 
     /// Resolves a show from a feed URL (for value-based navigation routes).

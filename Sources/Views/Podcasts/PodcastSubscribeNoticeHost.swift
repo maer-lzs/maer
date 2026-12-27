@@ -5,7 +5,7 @@
 
 import SwiftUI
 
-/// The ONE place that shows „this feed brought no episodes".
+/// The ONE place that says a feed brought no episodes.
 ///
 /// There are three ways to subscribe (the podcast settings page, the subscribe
 /// button on cards and show pages, the catalog page), and they are not one
@@ -26,7 +26,7 @@ private struct PodcastSubscribeNoticeHost: ViewModifier {
         content.alert(
             // The show's name is the headline, so the person sees WHICH feed
             // is meant. The subscription happened: that is why the sentence
-            // says „Subscribed" first and does not offer to undo anything.
+            // says "Subscribed" first and does not offer to undo anything.
             Text(subs.emptyFeedNotice ?? ""),
             isPresented: Binding(get: { subs.emptyFeedNotice != nil },
                                  set: { if !$0 { subs.emptyFeedNotice = nil } })

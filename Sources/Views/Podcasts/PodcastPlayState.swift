@@ -160,10 +160,12 @@ func podcastMarkGesture(_ item: LibraryItem) -> ProgressMark.MarkGesture {
 /// ABS additionally on the server; then push to iCloud immediately.
 /// - Parameter syncCloud: bulk callers (mark all) pass false and run ONE full
 ///   reconcile afterwards instead of one merge per episode.
+/// - Parameter marksServer: false for one of many, whose act hands all of
+///   them to the server together.
 /// - Parameter router: where the server copy of the episode is asked for;
 ///   a witness passes its own.
 @MainActor
-func podcastSetPlayed(_ item: LibraryItem, _ played: Bool, syncCloud: Bool = true,
+func podcastSetPlayed(_ item: LibraryItem, _ played: Bool, syncCloud: Bool = true, marksServer: Bool = true,
                       router: ItemRouter = .live) {
     let (log, server) = (PodcastListenLog.shared, ABSPodcastProvider.shared)
     let written = PodcastProgressStore.shared.setPlayed(item, played, server: server)
@@ -190,22 +192,26 @@ func podcastSetPlayed(_ item: LibraryItem, _ played: Bool, syncCloud: Bool = tru
     if played { AppSession.shared.playerCoordinator.markPlayedAndAdvance(itemId: item.id) }
     // Mirror on the server too: the abspod: copy is self (abspod item) or the
     // server episode bridged via the feed guid (rss item).
-    podcastMarkOnServer([item], played, router: router, server: server)
+    if marksServer { podcastMarkOnServer([item], played, router: router, server: server) }
     // Targeted single-id merge. The full reconcile enumerates ALL UserDefaults
     // keys and is far too expensive per episode (see bulk callers).
     if syncCloud { PodcastCloudSync.shared.reconcile(changedId: item.id) }
 }
 
 /// Hands the marks of one act to the server that holds the episodes, which
-/// queues what gets no answer. Nil when no server is owed one.
+/// queues what gets no answer, for many episodes in one write. Nil when no
+/// server is owed one. While the episodes of a show are not read, the one
+/// marked stands for the one the server holds; signed out, nothing is owed:
+/// the queue would reach the next server.
 @MainActor
 @discardableResult
 func podcastMarkOnServer(_ items: [LibraryItem], _ played: Bool, router: ItemRouter = .live,
                          server: ABSPodcastProvider = .shared) -> Task<Void, Never>? {
+    let allRead = server.showsReadWhole && server.unreadFeedKeys.isEmpty
     let held = items.compactMap { item -> LibraryItem? in
         let absId = ItemNamespace.isABSPodcast(item.id) ? item.id : server.bridgedABSId(forRSS: item.id)
         guard let absId else { return nil }
-        return router.item(absId)
+        return router.item(absId) ?? (absId == item.id && !allRead ? item : nil)
     }
     guard let first = held.first else { return nil }
     return Task {
@@ -214,12 +220,13 @@ func podcastMarkOnServer(_ items: [LibraryItem], _ played: Bool, router: ItemRou
 }
 
 /// Marks many episodes in one go: the clears of the import marks are written
-/// once at the end, and iCloud takes one pass over all of them instead of a
-/// write per episode.
+/// once at the end, the server gets all of them in one act, and iCloud takes
+/// one pass over all of them instead of a write per episode.
 @MainActor
 func podcastSetAllPlayed(_ items: [LibraryItem], _ played: Bool) {
     ForeignMarks.clearingTogether {
-        for item in items { podcastSetPlayed(item, played, syncCloud: false) }
+        for item in items { podcastSetPlayed(item, played, syncCloud: false, marksServer: false) }
     }
+    podcastMarkOnServer(items, played)
     PodcastCloudSync.shared.reconcile()
 }

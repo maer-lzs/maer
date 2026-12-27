@@ -247,7 +247,7 @@ struct SourceAreaPage: View {
     @ViewBuilder
     private var audiobooksSection: some View {
         Section {
-            sourceToggle("Audiobookshelf", isOn: $absAudiobooksOn)
+            sourceToggle("Audiobookshelf", isOn: $absAudiobooksOn.travelling(as: AppStorageKeys.absAudiobooksEnabled))
             NavigationLink { absDestination() } label: {
                 Label("Audiobookshelf server", systemImage: "server.rack")
             }
@@ -263,12 +263,12 @@ struct SourceAreaPage: View {
     @ViewBuilder
     private var musicSection: some View {
         Section {
-            sourceToggle("Music server (Subsonic)", isOn: $subsonicOn)
+            sourceToggle("Music server (Subsonic)", isOn: $subsonicOn.travelling(as: AppStorageKeys.subsonicEnabled))
             NavigationLink { SubsonicSourceView() } label: {
                 Label("Music Server", systemImage: "music.note")
             }
             .accessibilityIdentifier("settings-music-source")
-            sourceToggle("Jellyfin", isOn: $jellyfinOn)
+            sourceToggle("Jellyfin", isOn: $jellyfinOn.travelling(as: AppStorageKeys.jellyfinEnabled))
             NavigationLink { JellyfinSourceView() } label: {
                 Label("Jellyfin Server", systemImage: "music.note.house")
             }
@@ -283,14 +283,14 @@ struct SourceAreaPage: View {
         Section {
             // gpodder ↔ ABS podcasts stay mutually exclusive (one podcast
             // server at a time; RSS below stays free either way).
-            AppSwitch(isOn: $absPodcastsOn) { Text("Audiobookshelf podcasts") }
+            AppSwitch(isOn: $absPodcastsOn.travelling(as: AppStorageKeys.absPodcastsEnabled)) { Text("Audiobookshelf podcasts") }
                 .onChange(of: absPodcastsOn) {
                     if AppStorageKeys.setABSPodcastsEnabled(absPodcastsOn) {
                         podcastServerNote = String(localized: "gpodder sync was turned off: only one podcast server at a time.")
                     }
                     AppSession.shared.reconfigureSources()
                 }
-            sourceToggle("RSS feeds", isOn: $rssOn)
+            sourceToggle("RSS feeds", isOn: $rssOn.travelling(as: AppStorageKeys.rssEnabled))
                 .accessibilityIdentifier("settings-source-rss")
             NavigationLink { PodcastSourceView() } label: {
                 Label("Podcast sources", systemImage: "mic")
@@ -305,7 +305,7 @@ struct SourceAreaPage: View {
     private var radioSection: some View {
         Section {
             // The one switch of the Radio Browser directory; the tab has its own.
-            sourceToggle("Radio Catalog", isOn: $radioOn)
+            sourceToggle("Radio Catalog", isOn: $radioOn.travelling(as: AppStorageKeys.radioEnabled))
             NavigationLink { RadioSourceView() } label: {
                 Label("Radio", systemImage: "dot.radiowaves.left.and.right")
             }

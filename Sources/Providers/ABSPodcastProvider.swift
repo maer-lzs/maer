@@ -721,9 +721,21 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// (`played` nil). A mark set after this one stays: of two requests on
     /// their way the earlier one may end last.
     private func queueMark(_ itemId: String, played: Bool?, moment: ABSPlayedWriteRetry.Moment) {
-        if let queued = markMoment(of: itemId), queued.at > moment.at { return }
-        pendingPlayedWrites[itemId] = played
-        if played != nil { markMoments[itemId] = moment.stored }
+        queueMarks([itemId: moment], played: played)
+    }
+
+    /// The same for the marks of one act, in one write.
+    private func queueMarks(_ marks: [String: ABSPlayedWriteRetry.Moment], played: Bool?) {
+        var moments = markMoments
+        let due = marks.filter { id, moment in (moments[id]?.first ?? 0) <= moment.at }
+        guard !due.isEmpty else { return }
+        var queue = pendingPlayedWrites
+        for (id, moment) in due {
+            queue[id] = played
+            moments[id] = moment.stored
+        }
+        pendingPlayedWrites = queue
+        if played != nil { markMoments = moments }
     }
 
     /// The last mark per episode whose request has no answer yet.
@@ -1098,9 +1110,29 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         }
     }
 
-    /// Marks the episodes of one act.
+    /// Marks the episodes of one act. All of them stand in the queue before
+    /// the first goes out: what the app does not get through goes with the
+    /// next refresh, and the progress is read for all of them together.
     func setPlayed(_ items: [LibraryItem], _ played: Bool) async {
-        for item in items { await setPlayed(item, played) }
+        let ids = Set(items.map(\.id).filter { Self.split($0).episode != nil })
+        let (account, turn) = (AccountStamp.now(.audiobookshelf), serverTurn)
+        let left = LeftAccounts(defaults: AppStorageKeys.store), queue = standQueue()
+        for id in ids { left.dropMarks(of: id) }
+        let moments = Dictionary(uniqueKeysWithValues: ids.map { ($0, momentOfAMark($0)) })
+        // Signed out the marks wait for the one who left; an access that
+        // cannot be read now is no sign-out.
+        if let account, !client.holdsAccess, !client.accessUnknown {
+            for (id, moment) in moments { left.keep(played, of: id, for: account, moment: moment.stored) }
+            return
+        }
+        queueMarks(moments, played: played)
+        // The places that wait now are older than the marks; one heard from
+        // here on is newer and stays.
+        let places = ids.compactMap { id in queue.pendingUpdate(itemId: id).map { (id: id, before: $0) } }
+        for place in places { placesBefore[place.id] = place.before }
+        for place in places { await queue.remove(itemId: place.id, ifStill: place.before) }
+        guard turn == serverTurn else { return }
+        await flushPendingPlayedWrites()
     }
 
     /// Mark an episode (un)played on the server and re-pull progress.

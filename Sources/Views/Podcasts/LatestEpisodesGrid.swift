@@ -21,8 +21,8 @@ struct LatestEpisodesGrid: View {
     /// here read and normalised the heard list at every drawing.
     let coListened: [CoListened.Show]
     @Environment(\.pushPodcastRoute) private var pushRoute
-    // NO grid-level store observing. A download progress tick used to
-    // re-render all ~30 tiles on TWO mounted tabs. Availability is resolved
+    // NO grid-level store observing: a download progress tick would draw all
+    // tiles again on every mounted tab. Availability is resolved
     // per tile by the shared MediaAvailabilityScope.
     /// The full page reuses THIS grid without the row cap. One grid, two
     /// cuts.

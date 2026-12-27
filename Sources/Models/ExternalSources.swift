@@ -225,6 +225,7 @@ nonisolated enum ExternalSources {
                            note: (Bool, String) -> Void) {
         for source in switchable(podcastIndexConfigured: podcastIndexConfigured) {
             defaults.set(false, forKey: source.storageKey)
+            note(false, source.storageKey)
         }
     }
 

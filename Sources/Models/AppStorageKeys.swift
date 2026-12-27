@@ -671,9 +671,14 @@ nonisolated enum AppStorageKeys {
         return gpodderWasOn && !r.gpodder
     }
 
+    /// Writes the sides that change and notes each with its moment: a side
+    /// without one loses to an older choice of another device. One that
+    /// stands gets no new moment.
     private static func writePodcastServers(gpodder: Bool, abs: Bool, defaults: UserDefaults, note: (Any?, String) -> Void) {
-        defaults.set(gpodder, forKey: gpodderEnabled)
-        defaults.set(abs, forKey: absPodcastsEnabled)
+        for (key, on) in [(gpodderEnabled, gpodder), (absPodcastsEnabled, abs)] where defaults.bool(forKey: key) != on {
+            defaults.set(on, forKey: key)
+            note(on, key)
+        }
     }
 
     // MARK: - Library toggles: two levels, the tab and the source

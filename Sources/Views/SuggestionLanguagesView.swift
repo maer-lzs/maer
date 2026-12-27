@@ -66,7 +66,9 @@ struct SuggestionLanguagesView: View {
         } else {
             selected.insert(code)
         }
-        AppStorageKeys.set(Array(selected).sorted(), for: AppStorageKeys.suggestionLanguages)
+        let languages = Array(selected).sorted()
+        AppStorageKeys.set(languages, for: AppStorageKeys.suggestionLanguages)
+        AppStorageKeys.noteChoice(languages, key: AppStorageKeys.suggestionLanguages)
         // Bite WITHOUT an app restart. Invalidate the two caches
         // that hold language-shaped results and recompute right away (the
         // stores apply calm-gated; genre chips and catalog searches read the

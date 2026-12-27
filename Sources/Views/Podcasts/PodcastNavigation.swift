@@ -8,8 +8,7 @@ import SwiftUI
 /// Value-based navigation for the podcast area. Pushes go into the library's
 /// `navigationPath`, so the media-tab tap (which empties that path) pops back to
 /// the library root. Plain `NavigationLink { destination }` pushes are NOT in the
-/// path and would stay put. That was the "media bar doesn't return to library"
-/// bug on podcast pages.
+/// path and would stay put when the media tab is tapped.
 enum PodcastRoute: Hashable {
     /// THE show page, for a subscribed show and for one that is only being
     /// looked at. The page resolves the state itself, so a feed reached from
@@ -22,9 +21,9 @@ enum PodcastRoute: Hashable {
     /// The premium shows' full page (built like "Recently Added": heading ->
     /// full grid). The premium management surface is NOT this page. This one browses, management stays where it is.
     case premium
-    /// Welle 3: the continue row's full page (HOEREN grid. Tap plays).
+    /// The continue row's full page, a grid whose tiles play on a tap.
     case nextUpAll
-    /// Welle 3: the full recommendation pool. Home's Discover chevron and
+    /// The full recommendation pool. Home's Discover chevron and
     /// the podcast tab's Recommended chevron land on the SAME page.
     case recommendations
     /// Full pages behind the expanding rows (an expansion is not a page).

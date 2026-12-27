@@ -632,13 +632,21 @@ characters.
 
 **Automatic podcast downloads finish what they began.** They go on when you
 leave the Podcasts tab, and stop once you left the show or switched them off
-for it. The settings of a show say why a download failed. A paused download of
-an episode stays visible, and a failed one can be started again on its page.
+for it. They never delete the episode that is in the player, also when you
+paused it. The settings of a show say why a download failed. A paused download
+of an episode stays visible, and a failed one can be started again on its page.
 
-**Switches for podcasts hold.** A switch you set on the pages of the podcast
-sources is no longer undone by an older choice of another device. Removing the
-login of one feed no longer takes the permission from another feed on the same
-server.
+**Episodes you mark as played reach your server.** A mark you set right after
+the start, before the shows were loaded, goes to Audiobookshelf too. When you
+mark a whole show, all of its episodes are written down first and then sent, so
+none is lost when you leave the app meanwhile.
+
+**Settings hold.** A choice you make on one device is no longer undone by an
+older one from another. This holds for podcasts, sources, rows, content
+languages, appearance, playback and music. Turning on Audiobookshelf or gpodder
+for podcasts turns the other one off everywhere, and the later choice wins.
+Removing the login of one feed no longer takes the permission from another feed
+on the same server.
 
 **The sign-in of your own station has a page.** The password field stays in
 reach at the largest text sizes too, and when the sign-in could not be stored,

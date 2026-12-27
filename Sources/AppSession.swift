@@ -379,7 +379,14 @@ final class AppSession: ObservableObject {
     }
 
     private(set) lazy var libraryViewModel = LibraryViewModel(provider: provider, upNext: PlayQueue.shared, heldUnfinished: HeldUnfinished(database: .shared, kind: .books))
-    private(set) lazy var playerCoordinator = PlayerCoordinator(provider: provider)
+    private(set) lazy var playerCoordinator: PlayerCoordinator = {
+        let player = PlayerCoordinator(provider: provider)
+        // The automatic downloads delete no file under the player.
+        PodcastAutoDownload.Place.app.inPlayer = { [weak player] in
+            Set([player?.activeItem?.id, player?.viewModel?.item?.id].compactMap { $0 })
+        }
+        return player
+    }()
 
     /// The chapters and the stand of a book for its chapter entries.
     private(set) lazy var bookChapters = BookChapterSource(

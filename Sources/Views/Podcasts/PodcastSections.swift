@@ -103,11 +103,9 @@ enum PodcastSections {
 
     /// The snapshot side of the played state: newest-wins across bridge ids,
     /// ABS server state when its timestamp is fresher. And then THE shared
-    /// decision (`ProgressMark.state`). This used to be a replication that
-    /// compared against TODAY's duration, so a healed entry could never
-    /// become visible in Home or the podcast tab, which is where the symptom
-    /// shows. A replication with the same signature is not a shortcut; it is
-    /// a second truth.
+    /// decision (`ProgressMark.state`). A copy of it here that compared
+    /// against TODAY's duration would hide a healed entry from Home and the
+    /// podcast tab.
     nonisolated static func state(guid: String, duration: Double,
                                   snapshot: StateSnapshot) -> EpisodePlayState {
         let ids = snapshot.equivalents[guid] ?? [guid]
@@ -241,7 +239,7 @@ enum PodcastSections {
             fold.admits(mirrored: $0.show.origin != nil, premium: isPremium($0.show))
         }
         return PodcastSectionsResult(
-            // Welle 3 / C-Lehre: the SOURCE no longer culls. The row caps
+            // The SOURCE does not cull. The row caps
             // its preview (RowPreview), the page shows the full stock. 200 is
             // a sanity bound, not a curation.
             nextUp: picks.sorted { $0.playedAt > $1.playedAt }.prefix(200).map(\.item),

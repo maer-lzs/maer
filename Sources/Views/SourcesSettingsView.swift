@@ -142,7 +142,7 @@ private struct SourceToggleRow: View {
                 // green switch; the same page in the simulator cleared it by
                 // a few points). Inside the label the switch lays out AFTER
                 // the text block, so the lines can never enter its column.
-                AppSwitch(isOn: $allowed) {
+                AppSwitch(isOn: $allowed.travelling(as: source.storageKey)) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: source.title)
                         Text(verbatim: source.effectLine)

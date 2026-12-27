@@ -85,7 +85,7 @@ struct PodcastsView: View {
     @ObservedObject private var freeCatalogStore = FreeCatalogStore.shared
     // The tab root does NOT observe the noisy stores (progress store = every
     // playback save, DownloadManager = every download progress tick, ABS
-    // provider). Each publish used to re-render the WHOLE tab. The sections
+    // provider): each publish would draw the WHOLE tab again. The sections
     // recompute through `taskOnPodcastChange`, which observes the
     // deduplicating scope; rows/tiles observe at leaf level.
     @ObservedObject private var recommendations = PodcastRecommendationsStore.shared
@@ -145,8 +145,8 @@ struct PodcastsView: View {
     /// Why the new link was not followed; the alert says it.
     @State private var newLinkFailure: String?
     @State private var isRefreshing = false
-    /// Sections render only once the first complete snapshot exists. They
-    /// used to pop in one by one across several recompute passes.
+    /// Sections render only once the first complete snapshot exists, or they
+    /// would pop in one by one across several recompute passes.
     @State private var sectionsReady = false
     /// Layout-shift: gated snapshot of the recommendations store. A late
     /// arrival routes through the calm gate (a whole-section insert is exactly
@@ -389,9 +389,7 @@ struct PodcastsView: View {
             if initialFill { apply() } else { ScrollCalm.run(apply) }
             if !Task.isCancelled { lastComputed = (content, startedAt) }
             // Precompute card colors → nothing happens while scrolling.
-            for item in nextUp {
-                await CoverColorLoader.prewarm(url: router.coverURL(item.id))
-            }
+            await CoverPrewarm.run(RowPreview.cut(nextUpShown).map { router.coverURL($0.id) })
             // Load new episodes of active shows locally in the background.
             let shows = allShows
             await PodcastAutoDownload.apart { await PodcastAutoDownload.run(shows: shows) }
@@ -595,9 +593,8 @@ RowHeading(title: "Keep Listening", font: .title2,
     @ViewBuilder
     private var recommendationsSection: some View {
         // Layout-shift: renders from the GATED snapshot, not the live store.
-        // The section (2nd from top) used to insert whole when the external
-        // fetch landed, shoving everything below (the measured precision: the
-        // conditional if-!isEmpty card-row insert IS the shift).
+        // Drawn live, the section (2nd from top) would insert whole when the
+        // external fetch lands and push everything below it down.
         if !recommendationItems.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
 RowHeading(title: "Recommended",
@@ -824,7 +821,7 @@ RowHeading(title: "Recommended",
         let shows = PremiumShows.row(premiumShows, folded: premiumFolded)
         if !shows.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                // DIE REGEL: every row has a page; the chevron is
+                // Every row has a page; the chevron is
                 // pure COUNTING (total > shown). Page stays even when nobody
                 // can reach it today, because other people's libraries are
                 // bigger. Ad-hoc heading (not RowHeading): the lock icon is a
@@ -1039,8 +1036,8 @@ struct PremiumShowsPage: View {
 }
 
 
-/// The continue row's full page. HOEREN grid (the page inherits the
-/// row's tap class; tile tap PLAYS, progress on the tile).
+/// The continue row's full page: a grid whose tiles PLAY on a tap, like the
+/// row, with the progress on the tile.
 struct PodcastContinuePage: View {
     @Environment(\.itemRouter) private var router
     @ObservedObject var playerCoordinator: PlayerCoordinator
@@ -1083,9 +1080,9 @@ struct PodcastContinuePage: View {
     }
 }
 
-/// Welle 3: the FULL recommendation pool. One page for Home's Discover and
-/// the podcast tab's Recommended. NACHSCHLAGEN: tap opens the show
-/// preview, subscribing lives there.
+/// The FULL recommendation pool. One page for Home's Discover and the
+/// podcast tab's Recommended: a tap opens the show preview, subscribing
+/// lives there.
 struct RecommendationsPage: View {
     @ObservedObject private var recommendations = PodcastRecommendationsStore.shared
     @ObservedObject private var subs = PodcastSubscriptions.shared
@@ -1116,7 +1113,7 @@ struct RecommendationsPage: View {
 
 
 /// The FULL newest-per-show grid (the 2/6-row expansion on the tab
-/// is a preview, not a page. DIE REGEL). HOEREN class like the row.
+/// is a preview, not a page). A tap plays, like the row.
 struct LatestEpisodesPage: View {
     @Environment(\.itemRouter) private var router
     @ObservedObject var playerCoordinator: PlayerCoordinator
@@ -1147,7 +1144,7 @@ struct LatestEpisodesPage: View {
 }
 
 /// Every downloaded episode as a full list. The tab's shelf shows
-/// a capped, expandable cut. HOEREN rows (episode row plays).
+/// a capped, expandable cut. An episode row plays.
 struct PodcastDownloadsPage: View {
     @Environment(\.itemRouter) private var router
     @ObservedObject var playerCoordinator: PlayerCoordinator
