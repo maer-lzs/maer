@@ -290,7 +290,8 @@ struct SearchScreen: View {
             catalogCard(catalog)
             if model.isSearching { searchingFooter }
         } else {
-            if emptyLine == .server, let chosen = narrowedServer,
+            // Silent when a source did not answer: it may be this one.
+            if emptyLine == .server, !model.ownFailed, let chosen = narrowedServer,
                let name = router.musicServers().first(where: { $0.server == chosen })?.name {
                 Text("No matches on \(name).")
                     .font(.subheadline)

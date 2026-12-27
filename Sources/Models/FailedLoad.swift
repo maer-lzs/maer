@@ -47,10 +47,10 @@ nonisolated enum FailedLoad {
 
     /// Whether playback goes on behind the song at `index`, which cannot be
     /// reached (`lost` names it and the ones left out before). Not without a
-    /// network, where no song can be reached, and not behind too many in a
+    /// network or the name of the server, where no song can be reached, and not behind too many in a
     /// row: then something else is wrong than one song.
     static func goesPastASong(at index: Int, lost: Set<Int>, online: Bool, cause: NoticeCause) -> Bool {
-        guard online, cause != .network else { return false }
+        guard online, !cause.concernsEverySong else { return false }
         return !isLastOfTooMany(at: index, lost: lost)
     }
 

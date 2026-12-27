@@ -4033,9 +4033,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         isMusicItem && (stopsTheList || FailedLoad.isLastOfTooMany(at: index, lost: lostSongs))
     }
 
-    /// The cause a stop names: without a network that one, whatever was lost.
+    /// The cause a stop names: one that every song shares, whatever was lost.
     private func stopCause(_ cause: NoticeCause, at index: Int) -> NoticeCause {
-        cause != .network && stopsAfterLostSongs(at: index) ? .lostSongs : cause
+        !cause.concernsEverySong && stopsAfterLostSongs(at: index) ? .lostSongs : cause
     }
 
     private func saysTheSongIsLeftOut(_ index: Int) {

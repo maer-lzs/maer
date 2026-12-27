@@ -148,6 +148,9 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
 /// gets the info symbol.
 nonisolated enum NoticeCause: String, Equatable, Sendable, Codable {
     case network
+    /// The device may be online: nobody knows the name of the server, as
+    /// that of a home server while its VPN is off.
+    case nameNotFound
     case server
     case file
     case unknown
@@ -157,7 +160,7 @@ nonisolated enum NoticeCause: String, Equatable, Sendable, Codable {
 
     var icon: String {
         switch self {
-        case .network: "wifi.exclamationmark"
+        case .network, .nameNotFound: "wifi.exclamationmark"
         case .nothingYet: "info.circle"
         case .server, .file, .unknown, .lostSongs: "exclamationmark.triangle"
         }
@@ -166,8 +169,9 @@ nonisolated enum NoticeCause: String, Equatable, Sendable, Codable {
     /// URL loading codes that mean this device has no way out.
     private static let offlineCodes: Set<Int> = [
         NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorDataNotAllowed,
-        NSURLErrorInternationalRoamingOff, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed,
+        NSURLErrorInternationalRoamingOff,
     ]
+    private static let nameCodes: Set<Int> = [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed]
     /// URL loading codes AVFoundation sets when the host answered and
     /// refused (measured: 401 is -1013, 404 is -1100, 500 and 503 are
     /// -1008), or when nothing listens at a reachable address (-1004).
@@ -179,6 +183,10 @@ nonisolated enum NoticeCause: String, Equatable, Sendable, Codable {
     /// (measured: `AVFoundationErrorDomain -11800` over this code).
     private static let missingFileStatus = -17913
 
+    /// Whether every song fails alike: none is left out, and a stop names
+    /// this cause.
+    var concernsEverySong: Bool { self == .network || self == .nameNotFound }
+
     /// The cause of a load failure. Without the network, it is the network,
     /// whatever the error says.
     static func of(_ error: Error?, online: Bool) -> NoticeCause {
@@ -186,6 +194,7 @@ nonisolated enum NoticeCause: String, Equatable, Sendable, Codable {
         guard let error = error as NSError? else { return .unknown }
         if error.domain == NSURLErrorDomain {
             if offlineCodes.contains(error.code) { return .network }
+            if nameCodes.contains(error.code) { return .nameNotFound }
             if serverCodes.contains(error.code) { return .server }
             return .unknown
         }
