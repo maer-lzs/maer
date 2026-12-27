@@ -444,6 +444,11 @@ extension SourceFences {
             "Text(refusal.sentence)": 1,
             "if signedIn, syncAcrossDevices, let heldLine {": 1,
             "Text(heldLine)": 1,
+            "if offersANewStart {": 1,
+            "Button(\"Start Over with This Device\", role: .destructive) { asksToStartOver = true }": 1,
+            "Button(\"Start Over with This Device\", role: .destructive) { startOver() }": 1,
+            "Text(verbatim: heldLine)": 1,
+            "session.startAnew(by: \"page\")": 1,
             "Text((refusalWaits ? MaerSyncRefusalFooter.waitsForUpdate : .triesAgain).sentence)": 1,
             "failing: failing)": 1,
         ]
@@ -456,6 +461,7 @@ extension SourceFences {
             "\"No Mär Sync service answers": "MaerSyncSignIn.swift",
             "\"The service refused a write on": "MaerSyncClient.swift",
             "\"The service holds something that cannot be read": "MaerSyncCarriers.swift",
+            "\"Mär Sync holds data that cannot be read": "MaerSyncCarriers.swift",
             "\"Nothing was lost. This device syncs again": "MaerSyncClient.swift",
             "\"Nothing was lost: the device keeps": "MaerSyncClient.swift",
         ]

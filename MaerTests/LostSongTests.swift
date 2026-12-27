@@ -115,6 +115,22 @@ struct LostSongTests {
         #expect(model.placeTrackIndex == 1 && model._testQueuedTracks() == [1, 2, 3], "the queue moved: \(model._testQueuedTracks())")
     }
 
+    @Test("a stop after three songs in a row and a stop without a network say that, each with what helps")
+    func aStopSaysWhy() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.album(host, songs: 5)
+        defer { model.stop() }
+        model.play()
+        for song in 0..<3 { model._testLoadFails(at: song) }
+        #expect(model.sourceHint?.label == String(localized: "Three songs could not be reached. Tap play to try again."))
+        let offline = try await Self.album(host, online: false)
+        defer { offline.stop() }
+        offline.play()
+        offline._testLoadFails(at: 0)
+        #expect(offline.sourceHint?.label == String(localized: "No connection. Tap play once you are online again."))
+    }
+
     @Test("the third lost song in a row stops the album and says so, and the next play tries on from there")
     func threeInARowStop() async throws {
         let host = try TitleHost()
@@ -350,6 +366,8 @@ struct LostSongTests {
             }
         }
         #expect(list.stands == 2, "song \(list.stands ?? -1) stands in the player")
+        #expect(list.notices.held?.label == String(localized: "Three songs could not be reached. Tap play to try again."),
+                "each song is a title of its own, and nothing says that there were three")
     }
 
     @Test("without a network the list stays at its song")

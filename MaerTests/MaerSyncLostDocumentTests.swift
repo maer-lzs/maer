@@ -270,6 +270,24 @@ struct MaerSyncLostDocumentTests {
         #expect(transport.writes.count == writes, "it goes out again without a reason")
     }
 
+    @Test("the only device reads that it may start over and what that costs; beside another one it reads that the other renews it")
+    func theLineFollowsTheOffer() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let kind = MaerSyncSession.playlistsKind, transport = FakeTransport()
+        let session = try await heldAlone(kind, transport, defaults)
+        try #require(session.offersANewStart, "the precondition: it is offered")
+        #expect(session.heldLine == String(localized: "Mär Sync holds data that cannot be read: \(String(localized: "playlists")). You can start over with the data on this device. Anything only Mär Sync had will be gone."),
+                "it waits for another device that does not exist")
+        var rings = 0
+        session.onRefusalChange = { rings += 1 }
+        transport.documents[FakeTransport.key(MaerSyncSession.claimKind, "dev-b")] = .init(body: Data("{}".utf8), format: 1, version: 1)
+        await session.refresh(by: "witness")
+        try #require(session.heldKinds == [kind] && !session.offersANewStart, "the precondition: a second device ends the offer")
+        #expect(session.heldLine == MaerSyncSession.heldLine(for: [kind]))
+        #expect(rings > 0, "an open page keeps the button")
+    }
+
     @Test("a tap whose write the service refused goes out with the next round")
     func theWriteAfterTheTapIsRefused() async throws {
         let (defaults, name) = suite()

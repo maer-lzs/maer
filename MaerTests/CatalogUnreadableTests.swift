@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Combine
 import Foundation
+import SwiftUI
 import Testing
 @testable import Maer
 
@@ -75,6 +76,17 @@ struct CatalogUnreadableTests {
         if keptStock { try #require(own.store.save(OwnStockService.stock(Self.surface, ["old"]))) }
         #expect(await Self.told(by: own.service)
                 == [.loading(done: 0, total: 0), .loading(done: 1, total: 1), .ready(1)])
+    }
+
+    @Test("the notice says that the saved catalog is damaged and loads again, only while it does")
+    func theNoticeSaysItWhileItLoads() {
+        func words(_ state: State) -> [String] {
+            ViewParts.words(in: CatalogStockNotice(state: state, collection: "Books").body)
+        }
+        let sentence = ViewParts.words(of: Text("The saved catalog is damaged. Mär is loading it again."))
+        #expect(words(.loading(done: 0, total: 0, again: true)).contains(sentence))
+        #expect(!words(.loading(done: 0, total: 0)).contains(sentence), "a first load names a damage")
+        #expect(!words(.failed).contains(sentence), "nothing loads and it says so")
     }
 
     @Test("without Wi-Fi nothing loads, so the surface asks as before and promises no load")
