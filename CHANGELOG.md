@@ -17,6 +17,10 @@ Nextcloud locks you out after ten failed attempts.
 Mär was already asking the feed there, the feed stayed under "Not followed
 yet" and asked for a sign-in. Now Mär asks it once more by itself.
 
+**Adding a private feed asks only when it has to.** Mär asked whether to send
+the login without encryption also for feeds it always reaches encrypted. Now it
+asks only for a feed on your own server that is reached over plain http.
+
 **Messages say what you can do next.** When a source is off, Mär tells you
 where to turn it on, also on the audiobooks page, which called the library
 empty. When a podcast, a file or a song could not be added, it says what to

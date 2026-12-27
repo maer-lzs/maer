@@ -349,8 +349,11 @@ struct PodcastSourceView: View {
                                               typed: { (user: $0, password: $1) }) {
             // A login for a public http address goes there only with the
             // consent of its origin: the question first, the add again on a yes.
-            if CleartextConsent.feedAsksBeforeLogin(url, user: login.user, password: login.password) {
-                feedLoginQuestion = url
+            // Asked by the address the feed is reached at: a foreign host is
+            // raised to https, so nothing goes there in the open.
+            let asked = PodcastFeedAddress.requestURL(url)?.absoluteString ?? url
+            if CleartextConsent.feedAsksBeforeLogin(asked, user: login.user, password: login.password) {
+                feedLoginQuestion = asked
                 return
             }
             // A login the keychain did not take is said, and the
