@@ -33,6 +33,9 @@ nonisolated final class NextcloudHost: Sendable {
         /// The word on each feed and its second.
         var feeds: [String: (isIn: Bool, at: Int)] = [:]
         var stands: [Stand] = []
+        /// Holds the answer to the next question for the stands until it is
+        /// signalled; what comes after is answered at once.
+        var holdsNextStands: DispatchSemaphore?
 
         // The sign-in in the browser.
         /// How many looks come before the person allows the access.
@@ -73,7 +76,13 @@ nonisolated final class NextcloudHost: Sendable {
     static func start(folder: String = "", _ first: State = State()) async throws -> NextcloudHost {
         let box = Box(first)
         let server = try await LoopbackServer.start { request in
-            box.value.withLock { .answer(answer(request, folder: folder, state: &$0)) }
+            let (reply, gate): (LoopbackServer.Answer, DispatchSemaphore?) = box.value.withLock { state in
+                let gate = request.method == "GET" && request.path.hasSuffix("/episode_action") ? state.holdsNextStands : nil
+                if gate != nil { state.holdsNextStands = nil }
+                return (answer(request, folder: folder, state: &state), gate)
+            }
+            gate?.wait()
+            return .answer(reply)
         }
         return NextcloudHost(server: server, folder: folder, state: box)
     }

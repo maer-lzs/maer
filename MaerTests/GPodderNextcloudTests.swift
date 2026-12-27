@@ -363,6 +363,51 @@ struct GPodderNextcloudTests {
         }
     }
 
+    /// The places a play sent, in the order they came.
+    private func placesSent(to host: NextcloudHost) throws -> [Int] {
+        try host.server.requests.filter { $0.path.hasSuffix("episode_action/create") }
+            .flatMap { try #require(try JSONSerialization.jsonObject(with: $0.body) as? [[String: Any]]) }
+            .compactMap { $0["position"] as? Int }
+    }
+
+    @Test("two jumps within one second: the later place stands at the server, and the same one goes out once")
+    func aSecondJumpInTheSameSecond() async throws {
+        let host = try await NextcloudHost.start()
+        defer { host.stop() }
+        try await device(host, feeds: [Self.feed]) { _, _ in
+            let moment = String(Date(timeIntervalSince1970: Double(Self.day)).formatted(.iso8601).dropLast())
+            for (place, afterMs) in [(400, 100.0), (800, 700.0), (800, 900.0)] {
+                let action: [String: Any] = ["podcast": Self.feed, "episode": Self.audio, "action": "play", "started": 0, "position": place,
+                                             "total": 1800, "timestamp": moment]
+                try await client(host).uploadStand(action, heardAtMs: Double(Self.day) * 1000 + afterMs)
+            }
+        }
+        #expect(host.now.stands == [stand(800, at: Self.day)], "the server keeps the place before the last jump")
+        #expect(try placesSent(to: host) == [400, 800])
+    }
+
+    @Test("a place that was overtaken while the server was asked is not written, so it cannot land behind the newer one")
+    func anOvertakenPlaceStaysHere() async throws {
+        let host = try await NextcloudHost.start()
+        defer { host.stop() }
+        let gate = DispatchSemaphore(value: 0)
+        try await device(host, feeds: [Self.feed]) { _, sync in
+            defer { gate.signal() }
+            _ = await sync.reconcile()
+            let before = host.server.requests.count { $0.path.hasSuffix("/episode_action") }
+            host.change { $0.holdsNextStands = gate }
+            hears(400, at: Self.day)
+            sync.notePlayback(itemId: Self.episode, position: 400, duration: 1800)
+            await eventually("the first place asks") { host.server.requests.count { $0.path.hasSuffix("/episode_action") } > before }
+            hears(800, at: Self.day + 1)
+            sync.notePlayback(itemId: Self.episode, position: 800, duration: 1800)
+            gate.signal()
+            await eventually("the later place is there") { host.now.stands == [stand(800, at: Self.day + 1)] }
+            let sent = try placesSent(to: host)
+            #expect(sent == [800], "the overtaken place was written too: \(sent)")
+        }
+    }
+
     @Test("the action in capitals reads, and a length the server never heard of is none")
     func theFormsThatComeBack() async throws {
         let host = try await NextcloudHost.start(.init(stands: [NextcloudHost.Stand(podcast: Self.feed, episode: Self.audio, at: Self.day, position: 77, started: -1, total: -1)]))
