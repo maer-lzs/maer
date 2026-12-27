@@ -354,16 +354,17 @@ struct MusicView: View {
                     RowHeading.plain("Recently Played")
                 }
                 ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 16) {
+                    LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(RowPreview.cut(entries), id: \.self) { entry in
                             switch entry {
                             case .album(let id):
                                 if let item = heard.first(where: { $0.id == id }) {
-                                    AlbumCell(item: item, width: 150, playerCoordinator: playerCoordinator)
+                                    AlbumCell(item: item, playerCoordinator: playerCoordinator)
+                                        .cardRowSlot(spacing: 14)
                                 }
                             case .catalogTrack(let id):
-                                CatalogTrackCell(itemId: id, width: 150,
-                                                 playerCoordinator: playerCoordinator)
+                                CatalogTrackCell(itemId: id, playerCoordinator: playerCoordinator)
+                                    .cardRowSlot(spacing: 14)
                             case .station, .ownList:
                                 EmptyView()
                             }
@@ -382,11 +383,12 @@ struct MusicView: View {
             RowHeading(title: title, total: items.count,
                        shown: RowPreview.cut(items).count, destination: page)
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .top, spacing: 14) {
                     // Capped: a row is a preview, not a cell per album of
                     // the library.
                     ForEach(RowPreview.cut(items)) { item in
-                        AlbumCell(item: item, width: 150, playerCoordinator: playerCoordinator)
+                        AlbumCell(item: item, playerCoordinator: playerCoordinator)
+                            .cardRowSlot(spacing: 14)
                     }
                 }
                 .padding(.horizontal)

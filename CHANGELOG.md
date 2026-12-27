@@ -606,6 +606,10 @@ device and follow its free version on another, or its feed has moved: Mär now
 goes on with the same episode there also when the podcast only numbers its
 episodes.
 
+**The rows of the music tab fit the screen.** The tiles of your albums and of
+Recently Played had one fixed width. Now they take the same width as the
+other rows, on iPhone and iPad.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

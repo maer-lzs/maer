@@ -17,7 +17,8 @@ import OSLog
 struct CatalogTrackCell: View {
     @Environment(\.itemRouter) private var router
     let itemId: String
-    let width: CGFloat
+    /// Nil takes the width the row gives.
+    var width: CGFloat? = nil
     @ObservedObject var playerCoordinator: PlayerCoordinator
     /// A placeholder is a TRANSITION, not an end state: the resolution runs
     /// again whenever the placeholder cell appears (`.task` starts with each
