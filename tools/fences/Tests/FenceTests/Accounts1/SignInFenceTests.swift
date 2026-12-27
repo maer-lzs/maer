@@ -78,6 +78,24 @@ extension SourceFences {
             }
         }
 
+        /// A sheet is found by its section of headers, so a new one is asked
+        /// too.
+        @Test("every sheet with headers signs in with the rows on its screen and ends the attempt")
+        func everySheetSignsInWithItsRows() throws {
+            let files = try Tree.shared.shipped()
+            let setup = try files.at("Sources/Views/SetupView.swift")
+            Fence.eachFile(files, offenders: [
+                TreeFile(path: "Sources/Views/X.swift", text: "CustomHeadersSection(address: url, draft: $headers); Button { signIn() }"),
+                setup.replacing("headers.trying(at: ", with: "attempt(at: "),
+                setup.replacing("ServerHeaders.finishAttempt(signedIn: ", with: "finish("),
+                setup.replacing("draft: $headers)", with: "draft: .constant(rows))"),
+            ]) { file in
+                guard file.code.contains("CustomHeadersSection(address:") else { return [] }
+                return ["draft: $headers)", "headers.trying(at: ", "ServerHeaders.finishAttempt(signedIn: "]
+                    .filter { !file.code.contains($0) }.map { "a sheet with headers without `\($0)`" }
+            }
+        }
+
         /// Where the check of a connection asks whether a guard stands in
         /// front of the server, and the forms that check through the one test.
         static let guarded: Set = ["Sources/ViewModels/AuthViewModel.swift", "Sources/ViewModels/SourceConnectionTest.swift",

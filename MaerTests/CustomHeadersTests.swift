@@ -266,15 +266,10 @@ struct CustomHeadersTests {
         }
     }
 
-    @Test("Fence: every sheet with headers signs in with the rows on its screen, and every way of signing in ends the attempt", .needsTheSources)
-    func everySheetSignsInWithItsRows() throws {
-        for sheet in ["SetupView", "JellyfinSourceView", "SubsonicSourceView", "GPodderSettingsView", "PodcastSourceView", "MaerSyncSettingsView"] {
-            let code = try FetchAnswerTests.squeezedSource("Sources/Views/\(sheet).swift")
-            #expect(code.contains("draft: $headers)"), "\(sheet)")
-            #expect(code.contains("headers.trying(at: "), "\(sheet) signs in without its rows")
-        }
-        for file in ["ViewModels/SourceConnectionTest", "ViewModels/AuthViewModel", "Views/SetupView", "Views/JellyfinSourceView",
-                     "Views/PodcastSourceView", "Views/MaerSyncSettingsView"] {
+    /// The sheets themselves are found by `SignInFenceTests`.
+    @Test("Fence: the sign-ins shared by the sheets end the attempt", .needsTheSources)
+    func theSharedSignInsEndTheAttempt() throws {
+        for file in ["ViewModels/SourceConnectionTest", "ViewModels/AuthViewModel"] {
             #expect(try FetchAnswerTests.squeezedSource("Sources/\(file).swift").contains("ServerHeaders.finishAttempt(signedIn: "), "\(file)")
         }
     }

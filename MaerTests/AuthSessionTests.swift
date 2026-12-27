@@ -48,6 +48,20 @@ struct AuthSessionTests {
         #expect(await offline.probeAuthorization() == .unreachable)
     }
 
+    @Test("a probe that ends nowhere says in the log why: the status answered, or the reason nothing came")
+    func theProbeSaysWhyItFailed() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.status(503)) }
+        defer { server.stop() }
+        let since = Date()
+        #expect(await APIClient(baseURL: server.url(), token: "T").probeAuthorization() == .unreachable)
+        let gone = try await LoopbackServer.start { _ in .hangUp }
+        defer { gone.stop() }
+        #expect(await APIClient(baseURL: gone.url(), token: "T").probeAuthorization() == .unreachable)
+        let lines = try AppLogLines.library(since: since, prefix: "AUTH probe ")
+        #expect(lines.contains { $0.contains("status=503") }, "\(lines)")
+        #expect(lines.contains { $0.contains("reason=") }, "\(lines)")
+    }
+
     @Test("a sign-in that worked ends the doubt, also one that already offered a new sign-in")
     func successfulSignInClearsTheDoubt() async throws {
         let server = try await ABSLoopback.start(login: .accept("token-new"), libraries: .accept, userId: "u1")

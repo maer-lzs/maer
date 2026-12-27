@@ -95,6 +95,35 @@ struct PocketCastsLookupTests {
         #expect(library.lookupAsked == 300 && library.lookupAnswered == 300)
     }
 
+    /// The sentence the person reads about a library Pocket Casts refused.
+    private func sentence(at refused: String, status: Int) async -> String? {
+        do {
+            _ = try await PocketCastsClient.readLibrary(email: "a@example.org", password: "pc-value-7", sending: { request, _ in
+                let path = request.url?.path ?? ""
+                let answer = path == "/user/login" ? #"{"token": "t"}"# : #"{"podcasts": [{"uuid": "p1", "title": "One"}]}"#
+                let response = request.url.flatMap {
+                    HTTPURLResponse(url: $0, statusCode: path == refused ? status : 200, httpVersion: nil, headerFields: nil)
+                }
+                return (Data(answer.utf8), response)
+            })
+            return nil
+        } catch {
+            return ErrorSentence.of(error)
+        }
+    }
+
+    @Test("a service that is busy or down is not reachable; it did not change its interface",
+          arguments: ["/user/login", "/user/podcast/list", "/import/export_feed_urls"], [429, 500, 503])
+    func aBusyServiceDidNotChange(at refused: String, status: Int) async {
+        #expect(await sentence(at: refused, status: status) == ErrorSentence.of(PocketCastsError.unreachable))
+    }
+
+    @Test("a redirect of the sign-in and a status nobody expects are a changed interface",
+          arguments: ["/user/login", "/user/podcast/list"], [302, 404])
+    func anUnknownAnswerIsAChange(at refused: String, status: Int) async {
+        #expect(await sentence(at: refused, status: status) == ErrorSentence.of(PocketCastsError.changed("x")))
+    }
+
     @Test("one show whose states or cache fail costs only that show; the import goes on with the others")
     func oneFailedShowCostsOnlyItself() async throws {
         func json(_ object: Any) -> Data { try! JSONSerialization.data(withJSONObject: object) }

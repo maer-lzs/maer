@@ -262,6 +262,17 @@ struct FeedCleartextConsentTests {
         #expect(!CleartextConsent.coversOrigin(own, defaults: store), "a removed login left its consent")
     }
 
+    @Test("removing a feed's login leaves the consent of a server set up at the same origin; without the server it goes",
+          .ownStores, arguments: [true, false])
+    func aServersConsentStaysWithIt(setUp: Bool) {
+        let server = "http://pf.example.com:8945"
+        let store = AppStorageKeys.store
+        store.set(setUp ? server + "/" : "", forKey: AppStorageKeys.pinchflatServerURL)
+        CleartextConsent.give(server, defaults: store)
+        CleartextConsent.forgetOrigin(server + "/feeds/a.xml", defaults: store)
+        #expect(CleartextConsent.mayReach(server, defaults: store) == setUp)
+    }
+
     static let mirrored = ["http://pf.example.com:8945/feeds/a.xml", "http://pf.example.com:8945/feeds/b.xml",
                            "http://pf.example.com:8946/feeds/c.xml", "http://pf.example.com:8946/feeds/d.xml"]
 
