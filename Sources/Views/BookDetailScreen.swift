@@ -866,6 +866,18 @@ private struct BookDownloadCapsule: View {
     /// The room for "100 %" beside the running bar, grown with the text.
     @ScaledMetric(relativeTo: .caption) private var percentWidth: CGFloat = 36
 
+    private var deleteButton: some View {
+        Button {
+            downloadManager.deleteDownload(itemId: itemId)
+        } label: {
+            Image(systemName: "trash")
+                .foregroundStyle(.secondary)
+                .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text("Delete Download"))
+    }
+
     init(itemId: String, canStart: Bool, compact: Bool, start: @escaping () async -> Void) {
         self.itemId = itemId
         self.canStart = canStart
@@ -917,15 +929,7 @@ private struct BookDownloadCapsule: View {
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel(Text("Load Missing Files"))
-                    Button {
-                        downloadManager.deleteDownload(itemId: itemId)
-                    } label: {
-                        Image(systemName: "trash")
-                            .foregroundStyle(.secondary)
-                            .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(Text("Delete Download"))
+                    deleteButton
                 }
                 // ONE height source for the whole action row. Every
                 // capsule is min. the 44 pt control height + 2 pt padding, so
@@ -1002,17 +1006,21 @@ private struct BookDownloadCapsule: View {
                             .font(.caption)
                             .foregroundStyle(AppTheme.accent)
                             .lineLimit(2)
-                        Button {
-                            Task { await start() }
-                        } label: {
-                            // Completed tracks are kept. Only missing files load.
-                            Label("Load Missing Files", systemImage: "arrow.down.circle")
-                                .font(.subheadline)
-                                .foregroundStyle(.primary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
+                        HStack(spacing: 8) {
+                            Button {
+                                Task { await start() }
+                            } label: {
+                                // Completed tracks are kept. Only missing files load.
+                                Label("Load Missing Files", systemImage: "arrow.down.circle")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                            }
+                            .modifier(AdaptiveGlassBackground(shape: Capsule()))
+                            // A check that failed leaves the stored book here.
+                            if downloadManager.isDeletableDownload(itemId: itemId) { deleteButton }
                         }
-                        .modifier(AdaptiveGlassBackground(shape: Capsule()))
                     }
                 }
             } else if MediaDownloadOffer.isPossible(router.provider(itemId).capabilities,

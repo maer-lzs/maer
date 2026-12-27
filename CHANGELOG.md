@@ -573,7 +573,7 @@ behind Listen Again show a changed radio station at once.
 
 **The page of a book.** A downloaded book shows its description and its
 chapters offline, and checking a download shows how far it is, or why it
-failed. The list of the chapters follows the one that is playing. A book
+failed, and the book can still be deleted then. The list of the chapters follows the one that is playing. A book
 opened from Spotlight comes to the front.
 
 **The bar of the player lets go.** When a call or a gesture of the system
