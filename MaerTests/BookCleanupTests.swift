@@ -265,5 +265,95 @@ struct BookCleanupTests {
         #expect(!swept, "a switch with two libraries set off a sweep")
         #expect(ListeningStore.backup(started)?.first == 321, "the switch cleaned the stand of the other library")
     }
+
+    /// Where the device holds no book of the library that answers empty,
+    /// while it still has what belongs to its books.
+    enum NothingHeld: CaseIterable, CustomTestStringConvertible {
+        /// The kept rows were read and are empty.
+        case noRows
+        /// The library was made anew on the server: its id is another one.
+        case otherLibrary
+        /// As `noRows`, on a device that knew a second server.
+        case noRowsTwoServers
+
+        var testDescription: String {
+            switch self {
+            case .noRows: "no rows"
+            case .otherLibrary: "another library"
+            case .noRowsTwoServers: "no rows, two servers"
+            }
+        }
+    }
+
+    @Test("an empty answer cleans nothing, also where the device holds no book of the library: stand, speed, jump ring, bookmarks and owner stay",
+          arguments: NothingHeld.allCases)
+    @MainActor
+    func anEmptyAnswerOverNothingHeldCleansNothing(_ held: NothingHeld) async throws {
+        let ownersFile = ItemOwnerShelf.app?.file
+        let savedOwners = ownersFile.flatMap { try? Data(contentsOf: $0) }
+        defer {
+            if let ownersFile {
+                if let savedOwners { try? savedOwners.write(to: ownersFile, options: .atomic) } else { try? FileManager.default.removeItem(at: ownersFile) }
+            }
+        }
+        let server = "https://one.example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(server, for: AppStorageKeys.absLastFullLoadServer)
+        AppStorageKeys.set(held == .noRowsTwoServers ? true : nil, for: AppStorageKeys.absMoreThanOneServer)
+        let database = OwnDatabase.make()
+        let d = AppStorageKeys.store
+        let book = "nothing-held-\(UUID().uuidString)"
+
+        if held == .otherLibrary {
+            AppStorageKeys.set("lib-old", for: AppStorageKeys.selectedLibraryId)
+            let before = LibraryViewModel(provider: Libraries(["lib-old": [book]]), database: database)
+            await before.showCachedLibraryIfAvailable()
+            await before.loadLibrary()
+            // may be nil: nothing of the book is planted yet.
+            await before.keySweep?.value
+            await before._testAwaitCacheWrite()
+        }
+        var owners = ItemOwnerShelf.app?.read().value ?? ItemOwners()
+        owners.noteFullLoad(ids: [book], server: server)
+        ItemOwnerShelf.app?.write(owners, afterCorruptRead: false)
+        ListeningStore.store(book, entry: [321, Date().timeIntervalSince1970 * 1000])
+        d.set(1.5, forKey: AppStorageKeys.playbackRate(book))
+        JumpRingRows.matching(d).setEntry(CarrierRowsSpec.entryOwner, book, [])
+        BookmarkCacheRows.matching(d).setEntry(CarrierRowsSpec.entryOwner, book, [])
+        #expect(ItemOwnerShelf.app?.read().value?.owner(of: book) == server, "the precondition: the register names the book")
+
+        // The one library of the server, and it names no book.
+        AppStorageKeys.set("lib-new", for: AppStorageKeys.selectedLibraryId)
+        let model = LibraryViewModel(provider: Libraries(["lib-new": []]), database: database)
+        await model.showCachedLibraryIfAvailable()
+        await model.loadLibrary()
+        let swept = model.keySweep != nil
+        // may be nil: swept above keeps whether it ran; the case wants none.
+        await model.keySweep?.value
+        #expect(model._testLibraryId == "lib-new", "the precondition: the empty answer was taken")
+        #expect(!swept, "an empty list set off a sweep of keys")
+        #expect(ListeningStore.backup(book)?.first == 321, "an empty list removed the stand")
+        #expect(d.object(forKey: AppStorageKeys.playbackRate(book)) as? Double == 1.5, "an empty list removed the speed")
+        #expect(JumpRingRows.matching(d).entry(CarrierRowsSpec.entryOwner, book) != nil, "an empty list removed the jump ring")
+        #expect(BookmarkCacheRows.matching(d).entry(CarrierRowsSpec.entryOwner, book) != nil, "an empty list removed the bookmarks")
+        #expect(ItemOwnerShelf.app?.read().value?.owner(of: book) == server, "an empty list took the book from the register")
+    }
+
+    /// An empty list is no full load: the first one that names a book still
+    /// counts as the first, and that one cleans nothing.
+    @Test("an empty answer is not remembered as the last full load of the server")
+    @MainActor
+    func anEmptyAnswerIsNoFullLoad() async throws {
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absLastFullLoadServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absMoreThanOneServer)
+        AppStorageKeys.set("lib-new", for: AppStorageKeys.selectedLibraryId)
+        let model = LibraryViewModel(provider: Libraries(["lib-new": []]), database: OwnDatabase.make())
+        await model.showCachedLibraryIfAvailable()
+        await model.loadLibrary()
+        #expect(model._testLibraryId == "lib-new", "the precondition: the empty answer was taken")
+        #expect(AppStorageKeys.string(AppStorageKeys.absLastFullLoadServer) == nil,
+                "an empty list counted as a full load, and the next list would clean")
+    }
 }
 #endif

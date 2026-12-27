@@ -129,6 +129,8 @@ extension SourceFences.SurfacePlaceFenceTests {
                          "Sources/Views/Music/MusicView.swift": 1],
                 otherwise: "a page does not follow what was heard"),
         Passage(text: ".task(id: revision.value)", places: ["Sources/Views/ListenHistoryScreen.swift": 1], otherwise: "the history is read once per opening"),
+        Passage(text: "guard let validIds else { return } guard !validIds.isEmpty else {", places: ["Sources/ViewModels/LibraryViewModel.swift": 1],
+                otherwise: "an empty list of the server cleans what the device keeps of its books"),
         Passage(text: "catchUp.bump(loaded:", places: ["Sources/ViewModels/LibraryViewModel.swift": 1], otherwise: "the library drops an early event"),
         Passage(text: "catchUp.loaded()", places: ["Sources/ViewModels/LibraryViewModel.swift": 1], otherwise: "the library does not catch up on an early event"),
         Passage(text: "listenAgainTotal", otherwise: "Start counts what was heard in drawing"),
