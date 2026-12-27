@@ -1,0 +1,284 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// Two people use the device one after the other, each with an account of Mär
+/// Sync. The title one of them held goes with them: their last word lies under
+/// their account, the player ends, and nothing they heard begins the next
+/// one's listening. The same person again, and the first account of a device,
+/// are no change.
+@MainActor
+@Suite(.serialized, .ownStores, .ownWidgetFiles, .timeLimit(.minutes(1)))
+struct AccountChangeEndsThePlayerTests {
+    /// What the app's own register does before the stock moves
+    /// (`AccessFollowers`, held by the fence `OnePlaceFenceTests`: the
+    /// register is one shared object no case may switch).
+    private static func whatTheAppDoes(at coordinator: PlayerCoordinator) {
+        coordinator.viewModel?.holdForAccountSwitch()
+    }
+
+    /// Hands its runner's stock over and leaves the carrier as it is.
+    private final class HandOverOnly: AccessFollower {
+        let followerName: String
+        private let handOver: (String?) -> Void
+        init(_ name: String, _ handOver: @escaping (String?) -> Void) { (followerName, self.handOver) = (name, handOver) }
+        func followOwner(previous: String?) { handOver(previous) }
+        func followAccess(signedIn: Bool, identityChanged: Bool, by caller: String) {}
+    }
+
+    private final class ChoicePots: ChoiceCarrier {
+        var name: String { "accounts" }
+        let scope: () -> String?
+        private var pots: [String: [String: Any]] = [:]
+        init(scope: @escaping () -> String?) { self.scope = scope }
+        func loadBlob() -> [String: Any] { pots[scope() ?? "-"] ?? [:] }
+        func storeBlob(_ blob: [String: Any]) { pots[scope() ?? "-"] = blob }
+        func flush() {}
+        func start(onChange: @escaping @MainActor () -> Void) {}
+        func stop() {}
+    }
+
+    /// A device: the player with its bar, the places and the choices, and the
+    /// register that hands both to the account signed in.
+    @MainActor
+    private final class Rig {
+        var scope: String?
+        let id = "rss:held:\(UUID().uuidString)"
+        let folder: OwnFolder
+        let source: PlaybackEndsAndJumpsTests.PlainSource
+        let coordinator: PlayerCoordinator
+        lazy var pots = StandOwnerTests.AccountCarrier(scope: { [unowned self] in scope })
+        lazy var places = PodcastCloudSync(carrier: pots, defaults: AppStorageKeys.store, identity: { [unowned self] in scope },
+                                           shelf: RestingShelf(directory: folder.url), standsMarked: { _ in true })
+        lazy var choices = UserChoiceCloudSync(defaults: AppStorageKeys.store, carrier: ChoicePots(scope: { [unowned self] in scope }),
+                                               syncEnabled: { true }, identity: { [unowned self] in scope },
+                                               shelf: RestingShelf(directory: folder.url), idFormSettled: { true })
+        lazy var register = AccessRegister(identity: { [unowned self] in scope }, defaults: AppStorageKeys.store,
+                                           onSwitch: { [unowned self] in AccountChangeEndsThePlayerTests.whatTheAppDoes(at: coordinator) })
+        private var followers: [HandOverOnly] = []
+
+        init(_ scope: String?) throws {
+            AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+            self.scope = scope
+            folder = try OwnFolder()
+            let file = folder.url.appendingPathComponent("title.wav")
+            try SilentAudio.wav(seconds: 60).write(to: file)
+            source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [(file.path, 60)])
+            coordinator = CoordinatorRig.make(provider: source)
+            follows(coordinator)
+            choices.sourcesAdopted = {}
+            followers = [HandOverOnly("choices") { [unowned self] in choices.followOwner(previous: $0) },
+                         HandOverOnly("places") { [unowned self] in places.followOwner(previous: $0) }]
+            for follower in followers { _ = register.enroll(follower) }
+            if scope != nil { register.followAll(by: "start") }
+        }
+
+        /// The player asks this device's choices and this source.
+        func follows(_ player: PlayerCoordinator) {
+            player.route = { [source] _ in source }
+            player.choices = { [unowned self] in choices }
+            player.choiceStamps = { [unowned self] in choices.localStamps() ?? [:] }
+            player._testStandbyAnswer = { Self.title($0) }
+        }
+
+        static func title(_ id: String) -> LibraryItem {
+            LibraryItem(id: id, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil), addedAt: nil)
+        }
+
+        func signsIn(_ account: String?) {
+            scope = account
+            register.followAll(by: account == nil ? "sign-out" : "sign-in")
+        }
+
+        var place: Double? { ListeningStore.backup(id)?.first }
+
+        /// The title in the bar plays on an engine without a clock, and it is
+        /// heard to `place`.
+        func hears(to place: Double) throws {
+            let model = try #require(coordinator.viewModel, "the precondition: a title is open")
+            model.takesTheSession = {}
+            model.player = HeldJumpPlayer()
+            model.play(caller: "witness")
+            model.currentTime = place
+        }
+
+        func pauses() async throws {
+            let model = try #require(coordinator.viewModel, "the precondition: a title is open")
+            model.pause(caller: "witness")
+            try await TaskWait.required(model.pauseRound, "the pause's round")
+        }
+
+        func end() {
+            coordinator.viewModel?.stop()
+            folder.remove()
+        }
+    }
+
+    private static func with(_ account: String? = "account-a", _ body: (Rig) async throws -> Void) async throws {
+        let rig = try Rig(account)
+        defer { rig.end() }
+        try await Reachability.$assumed.withValue(true) { try await body(rig) }
+    }
+
+    nonisolated enum Way: CaseIterable, Sendable { case directly, afterASignOut }
+
+    @Test("another person signs in: the title of the one before leaves the bar, the next one's play begins nothing of it, and at the return it stands where it was left",
+          arguments: Way.allCases, [true, false])
+    func theTitleGoesWithItsPerson(way: Way, playing: Bool) async throws {
+        try await Self.with { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            try rig.hears(to: 30)
+            if !playing { try await rig.pauses() }
+            if way == .afterASignOut { rig.signsIn(nil) }
+            rig.signsIn("account-b")
+            #expect(rig.coordinator.activeItem == nil && rig.coordinator.viewModel == nil, "the title of the person before stands in the bar")
+            try #require(rig.place == nil, "the precondition: the places rest with their person")
+
+            // What the next person's tap on play does to it.
+            if rig.coordinator.viewModel != nil {
+                try rig.hears(to: 35)
+                try await rig.pauses()
+            }
+            rig.places.reconcile()
+            #expect(rig.place == nil && rig.pots.pots["account-b"]?[rig.id] == nil,
+                    "the place of one person begins the other's: \(String(describing: rig.place))")
+
+            rig.signsIn("account-a")
+            #expect(rig.place == 30, "at the return the place is \(String(describing: rig.place))")
+            await rig.coordinator.refreshStandbyFromTruth()
+            await eventually("the title of the person stands in the bar again") { rig.coordinator.viewModel?.item?.id == rig.id }
+            #expect(rig.coordinator.viewModel?.currentTime == 30, "it stands at \(String(describing: rig.coordinator.viewModel?.currentTime))")
+        }
+    }
+
+    @Test("a title that still loads when another person signs in opens for nobody")
+    func aTitleOnItsWay() async throws {
+        try await Self.with { rig in
+            let slow = HeldDetailProvider(file: rig.folder.url.appendingPathComponent("title.wav"))
+            rig.coordinator.route = { _ in slow }
+            let opening = Task { await rig.coordinator.open(item: Rig.title(rig.id)) }
+            try #require(try await slow.asked(), "the precondition: the open waits for its detail")
+            rig.signsIn("account-b")
+            slow.release()
+            await opening.value
+            #expect(rig.coordinator.activeItem == nil && rig.coordinator.viewModel == nil, "the title of the person before opened")
+        }
+    }
+
+    @Test("over choices whose stamps are not read the title leaves all the same")
+    func theStampsAreNotRead() async throws {
+        try await Self.with { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            rig.coordinator.choiceStamps = { nil }
+            rig.signsIn("account-b")
+            await rig.coordinator.refreshStandbyFromTruth()
+            #expect(rig.coordinator.activeItem == nil, "the title of the person before stands in the bar")
+        }
+    }
+
+    /// Who asks for the last title while the choices could not be handed over.
+    nonisolated enum Asks: CaseIterable, Sendable { case theBar, theStart, theDoorThatGoesOn }
+
+    @Test("while the choices are still those of the person before, their last title comes back neither into the bar, nor at a start, nor by a tap that goes on",
+          arguments: Asks.allCases)
+    func theOldPointerOpensNothing(asks: Asks) async throws {
+        try await Self.with { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            rig.choices.subscriptionsFollow = { _, _ in false }
+            rig.signsIn("account-b")
+            try #require(AppStorageKeys.lastPlayedItemIdValue == rig.id, "the precondition: the choices could not be handed over")
+            // As after a start of the app: nothing is open.
+            let later = CoordinatorRig.make(provider: rig.source)
+            rig.follows(later)
+            defer { later.viewModel?.stop() }
+            switch asks {
+            case .theBar: await later.refreshStandbyFromTruth()
+            case .theStart: await later.restoreLastSession(from: [])
+            case .theDoorThatGoesOn:
+                _ = await later.resume(namedItemId: nil, by: .view, lastPlayedId: rig.id, resolve: { id, _, _ in Rig.title(id) })
+            }
+            #expect(later.activeItem == nil && later.viewModel == nil, "the last title of the person before opened")
+        }
+    }
+
+    nonisolated enum NoChange: CaseIterable, Sendable {
+        /// Signed out or thrown out, then the same account again.
+        case theSameAgain
+        /// The device had no account yet: what lies on it becomes theirs.
+        case theFirst
+        /// Signed out, and nobody came: the stock is still theirs.
+        case nobodyAfter
+    }
+
+    @Test("the same person again, the first account of the device and a sign-out alone are no change: the title stays and goes on under its place",
+          arguments: NoChange.allCases)
+    func theTitleStays(_ what: NoChange) async throws {
+        try await Self.with(what == .theFirst ? nil : "account-a") { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            try rig.hears(to: 30)
+            let model = try #require(rig.coordinator.viewModel)
+            if what != .theFirst { rig.signsIn(nil) }
+            if what != .nobodyAfter { rig.signsIn("account-a") }
+            #expect(rig.coordinator.viewModel === model && rig.coordinator.activeItem?.id == rig.id, "the title left the bar")
+            #expect(model.isPlaying && !model.isStopped, "it plays no longer")
+            model.currentTime = 32
+            try await rig.pauses()
+            #expect(rig.place == 32, "its place is \(String(describing: rig.place))")
+        }
+    }
+
+    @Test("a last word that does not get out waits under its person, and the player ends all the same")
+    func theLastWordWaits() async throws {
+        try await Self.with { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            try rig.hears(to: 30)
+            rig.signsIn("account-b")
+            #expect(rig.coordinator.viewModel == nil, "the player waits for the word")
+            rig.places.reconcile()
+            #expect(rig.pots.pots["account-a"]?[rig.id] == nil && rig.pots.pots["account-b"]?[rig.id] == nil,
+                    "the precondition: the word reached no account: \(rig.pots.pots)")
+            rig.signsIn("account-a")
+            rig.places.reconcile()
+            #expect(rig.pots.pots["account-a"]?[rig.id]?.first == 30, "the word is lost: \(rig.pots.pots)")
+            #expect(rig.pots.pots["account-b"]?[rig.id] == nil, "the word went to the other person")
+        }
+    }
+
+    /// A book of a server stays with the person signed in there; its last word
+    /// goes to that server, or waits for it.
+    @Test("a book of a server that does not answer ends too, and its last word waits for that server")
+    func aServersBook() async throws {
+        try await Self.with { rig in
+            let id = "li_held-\(UUID().uuidString)"
+            let server = RestoreAsksFirstTests.Server(file: rig.source.tracks[0].path, id: id, position: 5, minutesAgo: 60)
+            rig.coordinator.route = { _ in server }
+            await rig.coordinator.open(item: Rig.title(id), autoplay: false)
+            let model = try #require(rig.coordinator.viewModel)
+            let queue = SyncQueue(storage: SyncQueueRowStorage(database: OwnDatabase.make()))
+            model.syncQueue = queue
+            try rig.hears(to: 30)
+            server.offline = true
+            rig.signsIn("account-b")
+            #expect(rig.coordinator.viewModel == nil && model.isStopped, "the player waits for the server")
+            await eventually("the last word waits") { queue.pendingUpdate(itemId: id)?.currentTime == 30 }
+        }
+    }
+
+    @Test("the widget shows no title of the person before")
+    func theWidget() async throws {
+        try await Self.with { rig in
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            try rig.hears(to: 30)
+            try #require(WidgetSnapshot.load()?.itemId == rig.id, "the precondition: the widget shows the title")
+            rig.signsIn("account-b")
+            await eventually("the widget lets the title go") { WidgetSnapshot.load() == nil }
+        }
+    }
+}
+#endif

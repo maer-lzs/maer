@@ -160,6 +160,9 @@ extension SourceFences {
             // place, names none to the others.
             Wire(ask: "position: namesAPlace ? currentTime : nil,", places: ["PlayerViewModel.swift": 2]),
             Wire(ask: "private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil && !holdsAnothersPlace }", places: ["PlayerViewModel.swift": 1]),
+            // A round that lands after another sync account took the stock
+            // tells neither it nor gpodder.
+            Wire(ask: "position: written.position, duration: length, epoch: standEpoch)", places: ["PlayerViewModel+Sync.swift": 1]),
             // The clock counts what is heard after a missed place. The cases
             // hand the clock in and do not run through the tick.
             Wire(ask: "self.missedPlaceSounds(to: newTime)", places: ["PlayerViewModel.swift": 1]),

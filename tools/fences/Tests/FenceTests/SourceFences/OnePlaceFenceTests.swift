@@ -47,8 +47,10 @@ extension SourceFences {
             Place(what: "the name of the hybrid protocol", forms: ["\"Noise_NKhfs_25519+MLKEM768_ChaChaPoly_SHA256\""],
                   stock: ["NoiseHybrid.swift": 1]),
             // The app's register is one shared object no case may switch.
-            Place(what: "the hold of the player at a change of account", forms: ["viewModel?.holdForAccountSwitch()"],
+            Place(what: "the end of the player at a change of account", forms: ["playerCoordinator.endForAnotherAccount()"],
                   stock: ["AccessFollowers.swift": 1]),
+            Place(what: "the last word of the player before that end", forms: ["viewModel?.holdForAccountSwitch()"],
+                  stock: ["PlayerCoordinator.swift": 1]),
             // The scene coming back asks the runners in one function, whose
             // order the cases of the app hold.
             Place(what: "the runners asked when the scene comes back", forms: ["refreshCarriersOnReturn("],
@@ -76,7 +78,7 @@ extension SourceFences {
                     + "guard Self.followsTheSubscriptions(on: MaerDatabase.restingShelf) else { return report } guard roundGate.begin() else {",
             ], stock: ["GPodderSync.swift": 1]),
             Place(what: "the push of a playback asks whose subscriptions these are first, and quietly", forms: [
-                "func notePlayback(itemId: String, position: Double, duration: Double) { "
+                "func notePlayback(itemId: String, position: Double, duration: Double, epoch: Int? = nil) { "
                     + "guard AppStorageKeys.gpodderEnabledValue, config != nil else { return } "
                     + "guard Self.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true) else { return }",
             ], stock: ["GPodderSync.swift": 1]),

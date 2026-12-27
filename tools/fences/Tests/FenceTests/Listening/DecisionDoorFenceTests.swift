@@ -79,6 +79,8 @@ extension SourceFences {
             ]),
             OneDecision("ContinueRowsWriter.forgetServer(", in: "Sources/Providers/ContinueRowsWriter.swift", askedIn: [
                 "Sources/Providers/ServerLeaving.swift": ["ContinueRowsWriter.forgetServer(owns, allRows: allRows)"],
+                // Another account of the sync takes the device, with every title.
+                "Sources/ViewModels/PlayerCoordinator.swift": ["ContinueRowsWriter.forgetServer({ _ in true }, allRows: true)"],
             ]),
             OneDecision("ServerLeaving.forget(", in: "Sources/Providers/ServerLeaving.swift", askedIn: [
                 "Sources/Providers/JellyfinProvider.swift": ["ServerLeaving.forget(ItemNamespace.isJellyfin, covers: .jellyfin, replaced: true, player: player)"],
