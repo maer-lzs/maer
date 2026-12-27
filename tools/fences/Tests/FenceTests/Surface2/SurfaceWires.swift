@@ -19,7 +19,7 @@ extension SourceFences.SurfacePlaceFenceTests {
     /// in its own file: each whole, at its place. The rules themselves are
     /// run by their own tests; only a drawn page shows these lines, so a
     /// lost one is seen here.
-    static let wires: [Passage] = [playerWires, columnWires, settingsWires, rowWires, sourceWires, pageWires, stateWires, widgetWires, logLines]
+    static let wires: [Passage] = [playerWires, columnWires, settingsWires, rowWires, sourceWires, pageWires, stateWires, widgetWires, logLines, trueSentences]
         .flatMap { $0 }
 
     private static let playerWires: [Passage] = [
@@ -360,5 +360,22 @@ extension SourceFences.SurfacePlaceFenceTests {
                 places: ["Sources/Networking/FeedAuthSync.swift": 1], otherwise: "a round without a key passes without a line"),
         Passage(text: "Logger.library.error(\"DOWNLOADS file kept under its old ending, the rename failed: \\(FailureReason.of(error), privacy: .public)\")",
                 places: ["Sources/Networking/DownloadManager.swift": 1], otherwise: "a rename that failed passes without a line"),
+    ]
+
+    /// What a surface says of the way data takes: each sentence was once
+    /// written for a state of the app that is gone.
+    private static let trueSentences: [Passage] = [
+        Passage(text: "Your Audiobookshelf user name and password. Mär renews the sign-in by itself.", places: ["Sources/Views/SetupView.swift": 1],
+                otherwise: "the sign-in warns of an end the renewal prevents"),
+        Passage(text: "Mixes everything (server music, open catalogs and local files) and travels between your devices over iCloud or Mär Sync. Another client of your server does not see it.", places: ["Sources/Views/Music/AddToPlaylistSheet.swift": 1],
+                otherwise: "a Mär playlist is said to need iCloud"),
+        Passage(text: "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts.", places: ["Sources/Views/GPodderSettingsView.swift": 1],
+                otherwise: "the logins of feeds are said to need iCloud"),
+        Passage(text: "Premium feeds carry access data in their address. When this is off, they do not go to this server; mirrors stay out either way.", places: ["Sources/Views/PodcastAccountBehaviour.swift": 1],
+                otherwise: "a premium feed is said to stay on this device alone"),
+        Passage(text: "Access is embedded in the feed URL (token). This feed is never synced to a gpodder server.", places: ["Sources/Views/PodcastSourceView.swift": 1],
+                otherwise: "a feed with a token is said to stay on this device alone"),
+        Passage(text: "Feeds work without any account. iCloud or Mär Sync keeps your subscriptions the same on your devices.", places: ["Sources/Views/SourceMapCard.swift": 1],
+                otherwise: "the subscriptions are said to need a server"),
     ]
 }
