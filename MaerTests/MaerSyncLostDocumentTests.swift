@@ -223,6 +223,89 @@ struct MaerSyncLostDocumentTests {
         #expect(try #require(transport.documents[key]).version > 82, "the device stays held")
     }
 
+    // MARK: - Beginning anew, on a tap alone
+
+    @Test("beginning anew is offered only where a kind is held and no other device is known to the account")
+    func whenItIsOffered() {
+        #expect(Rule.offersANewStart(held: [MaerSyncSession.choicesKind], otherDevices: 0))
+        #expect(!Rule.offersANewStart(held: [], otherDevices: 0), "nothing is held")
+        #expect(!Rule.offersANewStart(held: [MaerSyncSession.choicesKind], otherDevices: 1), "another device may hold a copy")
+        #expect(!Rule.offersANewStart(held: [MaerSyncSession.choicesKind], otherDevices: nil), "nobody knows of other devices yet")
+        #expect(Rule.step(.unreadable, copyRead: false, version: nil, startsAnew: true) == .send)
+        #expect(Rule.step(.readable(version: "8"), copyRead: false, version: nil, startsAnew: true) == .take, "a document that reads is taken")
+    }
+
+    /// A device without a copy, held by a document that does not read, with
+    /// a state of its own.
+    private func heldAlone(_ kind: String, _ transport: FakeTransport, _ defaults: UserDefaults) async throws -> MaerSyncSession {
+        transport.documents[FakeTransport.key(kind, "")] = .init(body: Self.broken, format: 1, version: 81)
+        let session = session(transport, defaults)
+        write(session, kind, "own")
+        await session.refresh(by: "witness")
+        await session.refresh(by: "witness")
+        try #require(session.heldKinds == [kind], "the precondition: the kind is held")
+        return session
+    }
+
+    private func ownState(_ kind: String) throws -> Data {
+        kind == MaerSyncSession.standsKind ? try MaerSyncStandsWire.encode(["own": [1, 1_000]]) : FakeTransport.document("own")
+    }
+
+    @Test("the only device begins anew on a tap: its own state goes out, the bytes are kept, and then nothing more is sent",
+          arguments: [MaerSyncSession.standsKind] + whole)
+    func theOnlyDeviceBeginsAnew(kind: String) async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport(), key = FakeTransport.key(kind, "")
+        let session = try await heldAlone(kind, transport, defaults)
+        #expect(session.offersANewStart, "it is not offered")
+        #expect(transport.documents[key]?.version == 81, "it began anew by itself")
+        await session.startAnew(by: "witness")
+        let own = try ownState(kind)
+        #expect(transport.documents[key]?.body == own, "the service does not hold this device's state")
+        #expect(aside(kind, defaults) == Self.broken, "the bytes that did not read are gone")
+        #expect(session.heldKinds.isEmpty && !session.offersANewStart)
+        let writes = transport.writes.count
+        await session.refresh(by: "witness")
+        #expect(transport.writes.count == writes, "it goes out again without a reason")
+    }
+
+    @Test("a tap whose write the service refused goes out with the next round")
+    func theWriteAfterTheTapIsRefused() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let kind = MaerSyncSession.choicesKind, transport = FakeTransport(), key = FakeTransport.key(kind, "")
+        let session = try await heldAlone(kind, transport, defaults)
+        transport.refuseNextWrite = "busy"
+        await session.startAnew(by: "witness")
+        await session.refresh(by: "witness")
+        #expect(transport.documents[key]?.body == FakeTransport.document("own"), "the tap is forgotten")
+    }
+
+    @Test("with another device known to the account it is not offered, and a tap writes nothing", arguments: [MaerSyncSession.standsKind] + whole)
+    func notBesideAnotherDevice(kind: String) async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        transport.documents[FakeTransport.key(MaerSyncSession.claimKind, "dev-b")] = .init(body: Data("{}".utf8), format: 1, version: 1)
+        let session = try await heldAlone(kind, transport, defaults)
+        #expect(!session.offersANewStart)
+        await session.startAnew(by: "witness")
+        #expect(transport.documents[FakeTransport.key(kind, "")]?.version == 81)
+    }
+
+    @Test("the document reads again by the time of the tap: it is taken, and what waited here joins it", arguments: whole)
+    func itReadsAgainAtTheTap(kind: String) async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport(), key = FakeTransport.key(kind, "")
+        let session = try await heldAlone(kind, transport, defaults)
+        transport.documents[key] = .init(body: FakeTransport.document("other"), format: 1, version: 82)
+        await session.startAnew(by: "witness")
+        await session.refresh(by: "witness")
+        #expect(try names(transport.documents[key]?.body).isSuperset(of: ["other", "own"]), "one of the two is lost")
+    }
+
     @Test("an open page hears that a kind is held, and hears it go once the document reads again",
           arguments: [MaerSyncSession.standsKind] + whole)
     func anOpenPageHearsTheHold(kind: String) async throws {

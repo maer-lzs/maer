@@ -101,6 +101,8 @@ final class MaerSyncSession {
         let list = names.joined(separator: ", ")
         return String(localized: "The service holds something that cannot be read: \(list). Yours stays on this device until another of your devices renews it there.")
     }
+    var offersANewStart: Bool { false }
+    func startAnew(by caller: String) async {}
     /// Kinds whose body here rests on a document of the service: read from
     /// it, or accepted by it. Kept per identity.
     private var readCopies: Set<String> = []

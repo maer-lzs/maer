@@ -42,7 +42,7 @@ nonisolated enum MaerSyncDocumentRule {
     /// `waits` says whether a body of this device was not taken yet: it is
     /// owed until the service has it, so it joins every document served,
     /// however often another device writes in between.
-    static func step(_ served: Served, copyRead: Bool, version: String?, waits: Bool = false) -> Step {
+    static func step(_ served: Served, copyRead: Bool, version: String?, waits: Bool = false, startsAnew: Bool = false) -> Step {
         switch served {
         case .none: return .send
         case .unreadable: return copyRead ? .send : .hold
@@ -52,6 +52,13 @@ nonisolated enum MaerSyncDocumentRule {
             guard let version else { return .join }
             return wentBack(from: version, to: now) ? .join : .take
         }
+    }
+
+    /// Whether the person may begin the held kinds anew with what this device
+    /// has. Only where no other device is known to the account, for one may
+    /// hold a copy; nil while that was not asked.
+    static func offersANewStart(held: Set<String>, otherDevices: Int?) -> Bool {
+        false
     }
 
     /// Whether a document's version count began again: a service set up
