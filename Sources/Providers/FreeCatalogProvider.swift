@@ -126,7 +126,7 @@ final class FreeCatalogProvider: AudioProvider {
     private static func jamendoReadable(_ item: LibraryItem) -> LibraryItem {
         guard item.id.hasPrefix(FreeCatalog.jamendoPrefix), var meta = item.media?.metadata else { return item }
         func text(_ stored: String) -> String {
-            htmlEntities.contains { stored.contains($0.entity) } ? htmlPlainText(stored) : stored
+            htmlCharactersDecoded(stored) == stored ? stored : htmlPlainText(stored)
         }
         meta.title = meta.title.map(text)
         meta.authorName = meta.authorName.map(text)

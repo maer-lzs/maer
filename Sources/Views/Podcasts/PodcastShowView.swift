@@ -14,7 +14,7 @@ nonisolated enum BrowsedFeedLoad: Equatable {
     /// After a fetch that brought no show; one that was cancelled because
     /// the page was left is no failure.
     static func withoutShow(cancelled: Bool) -> BrowsedFeedLoad {
-        .failed
+        cancelled ? .loading : .failed
     }
 }
 
@@ -78,7 +78,7 @@ struct PodcastShowView: View {
     /// The freshly parsed feed of a show nobody subscribed to. It lives for
     /// the visit; leaving the page discards it.
     @State private var fetchedShow: PodcastShow?
-    @State private var fetchFailed = false
+    @State private var feedLoad = BrowsedFeedLoad.loading
     /// Sort and filter. Loaded through the ONE rule that decides whether they
     /// were ever written down, so a browsed show starts from the default.
     @State private var preferences = PodcastShowPreferences.default
@@ -182,17 +182,9 @@ struct PodcastShowView: View {
         }
     }
 
-    /// Bulk mark every episode of this show as played/unplayed. One iCloud
-    /// reconcile at the end instead of one per episode (each full reconcile
-    /// scans ALL UserDefaults keys). The import marks the tombstones clear
-    /// are written once at the end, not per episode.
+    /// Bulk mark every episode of this show as played/unplayed.
     private func markAllEpisodes(played: Bool) {
-        ForeignMarks.clearingTogether {
-            for item in sortedItems {
-                podcastSetPlayed(item, played, syncCloud: false)
-            }
-        }
-        PodcastCloudSync.shared.reconcile()
+        podcastSetAllPlayed(sortedItems, played)
     }
 
     var body: some View {
@@ -494,9 +486,10 @@ struct PodcastShowView: View {
     /// A subscribed show never runs this: its store already answers.
     private func loadIfBrowsed() async {
         guard mode == .browsed, fetchedShow == nil else { return }
-        guard let url = PodcastFeedAddress.requestURL(feedURL) else { fetchFailed = true; return }
+        feedLoad = .loading
+        guard let url = PodcastFeedAddress.requestURL(feedURL) else { feedLoad = .failed; return }
         guard let parsed = await PodcastSubscriptions.fetchAndParse(feedURL: url) else {
-            fetchFailed = true
+            feedLoad = .withoutShow(cancelled: Task.isCancelled)
             return
         }
         fetchedShow = parsed
@@ -506,9 +499,11 @@ struct PodcastShowView: View {
     @ViewBuilder
     private var loadingOrFailureRow: some View {
         if mode == .browsed, fetchedShow == nil {
-            if fetchFailed {
-                EmptyStateView("The feed could not be loaded.", systemImage: "wifi.exclamationmark")
-                    .padding(.top, 24)
+            if feedLoad == .failed {
+                EmptyStateView("The feed could not be loaded.", systemImage: "wifi.exclamationmark") {
+                    RetryPill { Task { await loadIfBrowsed() } }
+                }
+                .padding(.top, 24)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity)

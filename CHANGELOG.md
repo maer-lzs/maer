@@ -619,6 +619,31 @@ and in the car.
 the next one and says so in a short notice. It stops, and says why, when there
 is no network or three songs in a row cannot be reached.
 
+**The podcast pages say what is so.** The Podcasts tab no longer says there
+are no podcasts before your server has answered, and offers Retry when it did
+not. Folders list and count every show they hold, also premium shows, shows
+from Pinchflat and shows without an episode, and the page of a folder stands
+in two columns on wide screens. Episodes from Audiobookshelf open from the
+listening history, and the history says when it cannot be read instead of
+looking empty. The podcast search says when a feed could not be loaded, a new
+link for a feed that could not be followed says why, and an import says when
+its file could not be opened. Special characters in descriptions are shown as
+characters.
+
+**Automatic podcast downloads finish what they began.** They go on when you
+leave the Podcasts tab, and stop once you left the show or switched them off
+for it. The settings of a show say why a download failed. A paused download of
+an episode stays visible, and a failed one can be started again on its page.
+
+**Switches for podcasts hold.** A switch you set on the pages of the podcast
+sources is no longer undone by an older choice of another device. Removing the
+login of one feed no longer takes the permission from another feed on the same
+server.
+
+**The sign-in of your own station has a page.** The password field stays in
+reach at the largest text sizes too, and when the sign-in could not be stored,
+the page says so and stays open.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

@@ -165,7 +165,7 @@ extension SourceFences.SurfacePlaceFenceTests {
                 places: ["Sources/Views/Podcasts/PodcastShowView.swift": 1], otherwise: "the show page reads an unreadable sign-in as none"),
         Passage(text: "ShownAddressText(",
                 places: ["Sources/Views/PodcastSourceView.swift": 1, "Sources/Views/Podcasts/NotFollowedRow.swift": 1,
-                         "Sources/Views/Podcasts/PremiumFeedsSection.swift": 1, "Sources/Views/RadioSourceView.swift": 1],
+                         "Sources/Views/Podcasts/PremiumFeedsSection.swift": 1, "Sources/Views/RadioSourceView.swift": 2],
                 otherwise: "a page shows an address with its access"),
         Passage(text: "assignment = after.page if let write = after.write { AppStorageKeys.subsonicAssignment = write }",
                 places: ["Sources/Views/SubsonicSourceView.swift": 1], otherwise: "a choice made during the load is shown and not stored"),

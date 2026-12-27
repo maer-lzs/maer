@@ -139,32 +139,6 @@ struct PremiumFeedsSection: View {
                 Text("Token feeds carry their access in the URL. They are never shown unmasked, never synced to a gpodder server and left out of OPML exports by default.")
             }
         }
-        .sheet(item: $editTarget) { show in
-            // The stack carries the editor's title and its Done.
-            NavigationStack { PremiumFeedEditor(show: show) }
-                .softTopScrollEdge()
-                .followsAppearanceChoice()
-        }
-
-        .confirmationDialog(
-            Text("Remove \(removeTarget?.title ?? "")?"),
-            isPresented: Binding(get: { removeTarget != nil },
-                                 set: { if !$0 { removeTarget = nil } }),
-            titleVisibility: .visible
-        ) {
-            // Through the ONE unsubscribe, like every other user path.
-            // A token feed leaks nothing on that way: the gpodder reconcile
-            // compares only VISIBLE subscriptions, and token feeds are hidden
-            // in both directions unless the per-account opt-in is on
-            // (`GPodderVisibleSubscriptions.split`). What it adds is the half
-            // that was missing here: a server twin of the same feed is
-            // archived instead of standing on in the tab.
-            Button("Unsubscribe", role: .destructive) {
-                if let show = removeTarget { podcastUnsubscribe(show) }
-                removeTarget = nil
-            }
-            Button("Cancel", role: .cancel) { removeTarget = nil }
-        }
     }
 
     private func row(_ show: PodcastShow) -> some View {
@@ -196,6 +170,33 @@ struct PremiumFeedsSection: View {
             Button(role: .destructive) {
                 removeTarget = show
             } label: { Label("Unsubscribe", systemImage: "trash") }
+        }
+        // On the row they belong to: on the section they would be attached
+        // once per row.
+        .sheet(item: $editTarget.only(show)) { show in
+            // The stack carries the editor's title and its Done.
+            NavigationStack { PremiumFeedEditor(show: show) }
+                .softTopScrollEdge()
+                .followsAppearanceChoice()
+        }
+        .confirmationDialog(
+            Text("Remove \(show.title)?"),
+            isPresented: Binding(get: { removeTarget?.id == show.id },
+                                 set: { if !$0 { removeTarget = nil } }),
+            titleVisibility: .visible
+        ) {
+            // Through the ONE unsubscribe, like every other user path.
+            // A token feed leaks nothing on that way: the gpodder reconcile
+            // compares only VISIBLE subscriptions, and token feeds are hidden
+            // in both directions unless the per-account opt-in is on
+            // (`GPodderVisibleSubscriptions.split`). What it adds is the half
+            // that was missing here: a server twin of the same feed is
+            // archived instead of standing on in the tab.
+            Button("Unsubscribe", role: .destructive) {
+                podcastUnsubscribe(show)
+                removeTarget = nil
+            }
+            Button("Cancel", role: .cancel) { removeTarget = nil }
         }
     }
 

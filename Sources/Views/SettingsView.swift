@@ -158,6 +158,8 @@ struct SettingsView: View {
     @AppStorage(AppStorageKeys.radioTabEnabled) private var radioTab = true
 
     @State private var coverCacheBytes: Int64 = 0
+    /// The general podcast settings; this page asks their question.
+    @State private var podcastGenerals = PodcastGeneralChoices()
 
     /// Same speed steps as the full player's speed menu.
     private static let speedSteps: [Double] = [0.8, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0]
@@ -195,6 +197,7 @@ struct SettingsView: View {
             // The selected media pill can disappear (library toggled off).
             if !visibleTabs.contains(tab) { tab = .general }
         }
+        .asksForAllShows($podcastGenerals)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -304,7 +307,7 @@ struct SettingsView: View {
         case .podcasts:
             // What every show follows unless it has its own, and the shows
             // that do.
-            PodcastGeneralSection()
+            PodcastGeneralSection(choices: $podcastGenerals)
             // Where the mirror's and the premium shows stand.
             PodcastSubscriptionFoldSection()
             // Folders by the topic each show names: the hint and the preview.

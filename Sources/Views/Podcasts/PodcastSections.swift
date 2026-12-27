@@ -178,7 +178,8 @@ enum PodcastSections {
         sort: PodcastSortOption = .zuletztAktualisiert,
         filter: PodcastFilterOption = .alle
     ) async -> PodcastSectionsResult? {
-        await computeDetached(shows: shows, snapshot: snapshot, sort: sort, filter: filter)
+        let result = await computeDetached(shows: shows, snapshot: snapshot, sort: sort, filter: filter)
+        return Task.isCancelled ? nil : result
     }
 
     nonisolated static func compute(
@@ -194,6 +195,7 @@ enum PodcastSections {
     ) -> PodcastSectionsResult {
         var picks: [(item: LibraryItem, playedAt: Double)] = []
         var infos: [RecentShowInfo] = []
+        var everyShow: [RecentShowInfo] = []
         var downloadedItems: [LibraryItem] = []
 
         for show in shows {
@@ -220,14 +222,15 @@ enum PodcastSections {
                 }
             }
 
-            if !hideFromInbox, newest > 0 {
-                let newCount = lastPlayedAdded.map { lp in unplayedAdded.filter { $0 > lp }.count }
-                    ?? unplayedAdded.count
-                infos.append(RecentShowInfo(
-                    show: show, lastUpdated: newest, newCount: newCount,
-                    hasDownloads: showHasDownloads, unplayedCount: unplayedAdded.count
-                ))
-            }
+            let newCount = lastPlayedAdded.map { lp in unplayedAdded.filter { $0 > lp }.count }
+                ?? unplayedAdded.count
+            // A show kept out of the new episodes has none to count.
+            let info = RecentShowInfo(
+                show: show, lastUpdated: newest, newCount: hideFromInbox ? 0 : newCount,
+                hasDownloads: showHasDownloads, unplayedCount: unplayedAdded.count
+            )
+            everyShow.append(info)
+            if !hideFromInbox, newest > 0 { infos.append(info) }
         }
 
         // Mirrored shows split into their own group (the group is their
@@ -243,6 +246,7 @@ enum PodcastSections {
             // a sanity bound, not a curation.
             nextUp: picks.sorted { $0.playedAt > $1.playedAt }.prefix(200).map(\.item),
             recentShows: arrange(regular, sort: sort, filter: filter),
+            everyShow: everyShow,
             mirroredShows: mirrored.sorted { $0.lastUpdated > $1.lastUpdated },
             downloaded: downloadedItems.sorted { ($0.addedAt ?? 0) > ($1.addedAt ?? 0) }
         )

@@ -13,6 +13,11 @@ extension Binding where Value == Bool {
     /// a witness hands in its own.
     func travelling(as key: String,
                     note: @escaping @MainActor (Any?, String) -> Void = { AppStorageKeys.noteChoice($0, key: $1) }) -> Binding<Bool> {
-        self
+        Binding(
+            get: { wrappedValue },
+            set: { on in
+                wrappedValue = on
+                note(on, key)
+            })
     }
 }

@@ -20,7 +20,7 @@ struct PodcastSubscriptionFoldSection: View {
     var body: some View {
         if PinchflatClient.isConfigured(PinchflatClient.serverURL) {
             Section {
-                AppSwitch(isOn: $pinchflatFolded) {
+                AppSwitch(isOn: $pinchflatFolded.travelling(as: AppStorageKeys.podcastsPinchflatInSubscriptions)) {
                     Label("Show Pinchflat feeds in the subscription list", systemImage: PinchflatGlyph.symbol)
                 }
                 .accessibilityIdentifier("fold-pinchflat")
@@ -31,7 +31,7 @@ struct PodcastSubscriptionFoldSection: View {
             }
         }
         Section {
-            AppSwitch(isOn: $premiumFolded) {
+            AppSwitch(isOn: $premiumFolded.travelling(as: AppStorageKeys.podcastsPremiumInSubscriptions)) {
                 Label("Show premium feeds in the subscription list", systemImage: "lock.fill")
             }
             .accessibilityIdentifier("fold-premium")

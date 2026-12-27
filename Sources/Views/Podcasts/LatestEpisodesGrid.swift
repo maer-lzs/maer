@@ -21,7 +21,6 @@ struct LatestEpisodesGrid: View {
     /// here read and normalised the heard list at every drawing.
     let coListened: [CoListened.Show]
     @Environment(\.pushPodcastRoute) private var pushRoute
-    /// Connectivity/download flips must re-render the badge state.
     // NO grid-level store observing. A download progress tick used to
     // re-render all ~30 tiles on TWO mounted tabs. Availability is resolved
     // per tile by the shared MediaAvailabilityScope.
@@ -132,8 +131,4 @@ struct LatestEpisodesGrid: View {
         }
         .podcastEpisodeMenu(item: item, playerCoordinator: playerCoordinator, coListened: coListened)
     }
-
-    /// The show cover as a corner badge only when the tile image is the
-    /// episode's OWN artwork (feed-provided). Never double the show cover.
-
 }

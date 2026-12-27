@@ -32,18 +32,20 @@ struct SmartFolderSettingsSection: View {
             }
             .disabled(!SmartFolderSuggestion.offersPreview(suggestions: suggestions.count))
             .accessibilityIdentifier("smart-folders-setting-preview")
+            // On the row that opens it: on the section it would be attached
+            // once per row.
+            .sheet(item: Binding(get: { previewing.map(SmartFolderPreview.init) }, set: { previewing = $0?.suggestions })) { preview in
+                SmartFolderSheet(suggestions: preview.suggestions, titles: Dictionary(
+                    subscriptions.map { (PodcastIdentity.feedKey($0.feedURL), $0.title) }, uniquingKeysWith: { first, _ in first }),
+                    store: store)
+                    .followsAppearanceChoice()
+            }
         } footer: {
             if SmartFolderSuggestion.offersPreview(suggestions: suggestions.count) {
                 Text("Folders from the topic each show names in its own feed.")
             } else {
                 Text("No topic is shared by two shows that are not in a folder yet.")
             }
-        }
-        .sheet(item: Binding(get: { previewing.map(SmartFolderPreview.init) }, set: { previewing = $0?.suggestions })) { preview in
-            SmartFolderSheet(suggestions: preview.suggestions, titles: Dictionary(
-                subscriptions.map { (PodcastIdentity.feedKey($0.feedURL), $0.title) }, uniquingKeysWith: { first, _ in first }),
-                store: store)
-                .followsAppearanceChoice()
         }
     }
 }

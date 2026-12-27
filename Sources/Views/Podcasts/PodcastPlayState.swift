@@ -201,4 +201,13 @@ func podcastSetPlayed(_ item: LibraryItem, _ played: Bool, syncCloud: Bool = tru
     if syncCloud { PodcastCloudSync.shared.reconcile(changedId: item.id) }
 }
 
-// MARK: - Shared helpers
+/// Marks many episodes in one go: the clears of the import marks are written
+/// once at the end, and iCloud takes one pass over all of them instead of a
+/// write per episode.
+@MainActor
+func podcastSetAllPlayed(_ items: [LibraryItem], _ played: Bool) {
+    ForeignMarks.clearingTogether {
+        for item in items { podcastSetPlayed(item, played, syncCloud: false) }
+    }
+    PodcastCloudSync.shared.reconcile()
+}

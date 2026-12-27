@@ -16,8 +16,6 @@ struct RadioSourceView: View {
     @State private var addError: String?
     /// The station whose sign-in is entered now.
     @State private var signingIn: RadioStation?
-    @State private var user = ""
-    @State private var password = ""
     /// The address of the station to add, while the question for it stands.
     @State private var loginQuestion: String?
 
@@ -34,11 +32,13 @@ struct RadioSourceView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        Button(StationAccess.isHeld(station.id) ? "Change sign-in" : "Sign in") {
-                            (user, password) = ("", "")
+                        Button {
                             signingIn = station
+                        } label: {
+                            Text(StationAccess.isHeld(station.id) ? "Change sign-in" : "Sign in")
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                        .font(.caption)
                         .buttonStyle(.borderless)
                         .accessibilityLabel(Text("Sign in to \(station.name)"))
                         .accessibilityIdentifier("radio-manual-signin")
@@ -84,27 +84,11 @@ struct RadioSourceView: View {
         .onReceive(NotificationCenter.default.publisher(for: .radioStationsChanged).receive(on: RunLoop.main)) { _ in
             manualStations = RadioStore.manualStations()
         }
-        .alert("Sign in to \(signingIn?.name ?? "")", isPresented: Binding(get: { signingIn != nil }, set: { if !$0 { signingIn = nil } }),
-               presenting: signingIn) { station in
-            TextField("Username", text: $user)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            SecureField("Password", text: $password)
-            if asksFirst(station) {
-                CleartextSendAnyway(address: station.streamURL) { signIn(to: station) }
-            } else {
-                Button("Save") { signIn(to: station) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { station in
-            Text(asksFirst(station) ? CleartextSendAnyway.stationSentence : "The sign-in stays on this device.")
+        .sheet(item: $signingIn, onDismiss: { manualStations = RadioStore.manualStations() }) { station in
+            NavigationStack { StationSignInPage(station: station) }
+                .softTopScrollEdge()
+                .followsAppearanceChoice()
         }
-    }
-
-    /// Asked for the address, whatever the fields hold: the sentence stands
-    /// before anything is typed.
-    private func asksFirst(_ station: RadioStation) -> Bool {
-        StationAccess.asksFirst(station.streamURL, user: "-", password: "")
     }
 
     /// Adds the typed station. Asked again after the question gave the consent.
@@ -123,10 +107,61 @@ struct RadioSourceView: View {
         newURL = ""
         addError = nil
     }
+}
 
-    private func signIn(to station: RadioStation) {
-        let taken = StationAccess.set(station, user: SourcePageWrite.typed(user), password: password)
-        addError = taken ? nil : ErrorSentence.notStored(status: KeychainStore.failedStatus(forKey: StationAccess.account(station.id)))
-        manualStations = RadioStore.manualStations()
+/// The sign-in of a station entered by hand, a page of its own: it scrolls
+/// at every text size. Two empty fields take the sign-in away.
+struct StationSignInPage: View {
+    let station: RadioStation
+    @Environment(\.dismiss) private var dismiss
+    @State private var user = ""
+    @State private var password = ""
+    /// The sentence of a sign-in the keychain did not take.
+    @State private var saveError: String?
+
+    /// Asked for the address, whatever the fields hold: the sentence stands
+    /// before anything is typed.
+    private var asksFirst: Bool { StationAccess.asksFirst(station.streamURL, user: "-", password: "") }
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Sign in to \(station.name)").font(.headline)
+                ShownAddressText(station.streamURL)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                CredentialField.username("Username", text: $user, id: "radio-signin-user")
+                CredentialField.secret("Password", text: $password, id: "radio-signin-password")
+                if asksFirst {
+                    CleartextSendAnyway(address: station.streamURL, send: save)
+                } else {
+                    Button("Save", action: save)
+                        .accessibilityIdentifier("radio-signin-save")
+                }
+                if let saveError {
+                    Text(saveError).font(.footnote).foregroundStyle(.red)
+                }
+            } footer: {
+                Text(asksFirst ? CleartextSendAnyway.stationSentence : "The sign-in stays on this device.")
+            }
+        }
+        .navigationTitle("Sign in")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+        }
+    }
+
+    /// The page stays open when the keychain did not take the sign-in.
+    private func save() {
+        guard StationAccess.set(station, user: SourcePageWrite.typed(user), password: password) else {
+            saveError = ErrorSentence.notStored(status: KeychainStore.failedStatus(forKey: StationAccess.account(station.id)))
+            return
+        }
+        dismiss()
     }
 }

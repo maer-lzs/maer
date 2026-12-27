@@ -35,11 +35,11 @@ struct PodcastAccountBehaviour: View {
         // empty section would be a promise without a referent.
         if absPodcastsEnabled && absPodcast.hasPodcasts {
             Section {
-                AppSwitch(isOn: $subscribeToServer) {
+                AppSwitch(isOn: $subscribeToServer.travelling(as: AppStorageKeys.podcastSubscribeToServer)) {
                     Label("Subscribe on server", systemImage: "cloud")
                 }
                 .accessibilityIdentifier("podcast-abs-subscribe-on-server")
-                AppSwitch(isOn: $autoSaveOnPlay) {
+                AppSwitch(isOn: $autoSaveOnPlay.travelling(as: AppStorageKeys.podcastAutoSaveOnPlay)) {
                     Label("Auto-save to server on play", systemImage: "arrow.down.circle")
                 }
                 .accessibilityIdentifier("podcast-abs-autosave")
@@ -51,7 +51,7 @@ struct PodcastAccountBehaviour: View {
         }
         if gpodderEnabled {
             Section {
-                AppSwitch(isOn: $syncsPremium) {
+                AppSwitch(isOn: $syncsPremium.travelling(as: AppStorageKeys.gpodderSyncsPremiumFeeds)) {
                     Label("Sync premium feeds", systemImage: "key")
                 }
                 .accessibilityIdentifier("podcast-gpodder-premium")

@@ -345,7 +345,7 @@ nonisolated struct EpisodeRowOffer: Equatable {
 
     init(isTextOnly: Bool) {
         queues = !isTextOnly
-        marksAndLoads = true
+        marksAndLoads = !isTextOnly
     }
 }
 
@@ -394,6 +394,7 @@ struct PodcastEpisodeRow: View {
         // happens only for a row that shows played.
         let gesture = isPlayed ? podcastMarkGesture(item) : .markPlayed
         let textOnly = isTextOnly
+        let offer = EpisodeRowOffer(isTextOnly: textOnly)
         HStack(alignment: .center, spacing: 2) {
             // No Spacer next to the max-width row body. Two equally
             // flexible siblings made SwiftUI split the width and pushed the
@@ -420,10 +421,9 @@ struct PodcastEpisodeRow: View {
         .contentShape(Rectangle())
         .podcastEpisodeMenu(item: item, playerCoordinator: playerCoordinator)
         // Swipe actions apply in `List` contexts (show page, queue); in pure
-        // `LazyVStack` previews the context menu remains. Text-only rows
-        // offer no queue swipes (never queueable).
+        // `LazyVStack` previews the context menu remains.
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if !textOnly {
+            if offer.queues {
                 Button {
                     PlayQueue.shared.playNext(item.id)
                 } label: {
@@ -441,34 +441,31 @@ struct PodcastEpisodeRow: View {
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button {
-                podcastSetPlayed(item, gesture.marksPlayed)
-            } label: {
-                Label(
-                    gesture.marksPlayed ? String(localized: "Mark as Played") : String(localized: "Mark as Unplayed"),
-                    systemImage: gesture.marksPlayed ? "checkmark.circle" : "arrow.uturn.backward.circle"
-                )
-            }
-            .tint(.green)
-            if DownloadManager.shared.isDeletableDownload(itemId: item.id) {
-                Button(role: .destructive) {
-                    DownloadManager.shared.deleteDownload(itemId: item.id)
-                } label: {
-                    Label("Delete Download", systemImage: "trash")
-                }
-            } else if MediaDownloadOffer.isPossible(router.provider(item.id).capabilities,
-                                                    mayKeep: router.provider(item.id).mayKeep(itemId: item.id)) {
+            if offer.marksAndLoads {
                 Button {
-                    let id = item.id
-                    Task {
-                        await CellularDownload.start(hold: holdDownload) {
-                            await DownloadManager.shared.startDownload(itemId: id, kind: .podcasts)
-                        }
-                    }
+                    podcastSetPlayed(item, gesture.marksPlayed)
                 } label: {
-                    Label("Download", systemImage: "arrow.down.circle")
+                    Label(
+                        gesture.marksPlayed ? String(localized: "Mark as Played") : String(localized: "Mark as Unplayed"),
+                        systemImage: gesture.marksPlayed ? "checkmark.circle" : "arrow.uturn.backward.circle"
+                    )
                 }
-                .tint(.blue)
+                .tint(.green)
+                if DownloadManager.shared.isDeletableDownload(itemId: item.id) {
+                    Button(role: .destructive) {
+                        DownloadManager.shared.deleteDownload(itemId: item.id)
+                    } label: {
+                        Label("Delete Download", systemImage: "trash")
+                    }
+                } else if MediaDownloadOffer.isPossible(router.provider(item.id).capabilities,
+                                                        mayKeep: router.provider(item.id).mayKeep(itemId: item.id)) {
+                    Button {
+                        startEpisodeDownload(item.id, hold: holdDownload)
+                    } label: {
+                        Label("Download", systemImage: "arrow.down.circle")
+                    }
+                    .tint(.blue)
+                }
             }
         }
     }
@@ -611,14 +608,51 @@ enum EpisodeDownloadSign: Equatable {
 
     static func of(downloaded: Bool, showsDownloaded: Bool, phase: DownloadManager.DownloadPhase?) -> EpisodeDownloadSign {
         if downloaded { return showsDownloaded ? .downloaded : .nothing }
-        if case .downloading(let fraction) = phase { return .ring(fraction, paused: false) }
-        return .nothing
+        switch phase {
+        case .downloading(let fraction): return .ring(fraction, paused: false)
+        case .paused(let fraction): return .ring(fraction, paused: true)
+        case .failed(let reason): return .failed(reason)
+        case nil: return .nothing
+        }
+    }
+}
+
+/// Starts the download of an episode by hand, asking first where cellular
+/// data would carry it.
+@MainActor
+func startEpisodeDownload(_ itemId: String, hold: HoldDownload) {
+    Task {
+        await CellularDownload.start(hold: hold) {
+            await DownloadManager.shared.startDownload(itemId: itemId, kind: .podcasts)
+        }
+    }
+}
+
+/// Why the download of an episode failed, with the way to ask again; nothing
+/// in every other state. For the page of the episode, as the book's page
+/// says it; a row keeps its entry "Download".
+struct EpisodeDownloadFailure: View {
+    let itemId: String
+    @Environment(\.holdDownload) private var holdDownload
+    @ObservedObject private var downloadProgress: ItemDownloadProgress
+
+    init(itemId: String) {
+        self.itemId = itemId
+        _downloadProgress = ObservedObject(wrappedValue: DownloadManager.progress.item(itemId))
+    }
+
+    var body: some View {
+        if case .failed(let reason) = EpisodeDownloadSign.of(downloaded: false, showsDownloaded: false, phase: downloadProgress.phase) {
+            LoadFailedView(form: .line, sentence: Text(verbatim: reason)) {
+                startEpisodeDownload(itemId, hold: holdDownload)
+            }
+        }
     }
 }
 
 /// Download state of a podcast episode (from the DownloadManager): a ring
-/// while loading (a tap cancels), the downloaded mark when stored, nothing
-/// otherwise. Downloading is an entry of the episode's long-press menu,
+/// while loading or paused (a tap cancels), the downloaded mark when stored,
+/// nothing otherwise. Downloading is an entry of the episode's long-press menu,
 /// never a sign in the row or on the page. Reused in page + row.
 struct PodcastDownloadButton: View {
     let item: LibraryItem
@@ -636,23 +670,33 @@ struct PodcastDownloadButton: View {
     }
 
     var body: some View {
-        if downloads.isDownloaded(itemId: item.id) {
-            if showsDownloadedState {
-                // The downloaded mark means stored; the check means heard.
-                DownloadedMark(size: .control)
-                    .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
-            }
-        } else if case .downloading(let f) = downloads.phase[item.id] {
-            // Tapping the running ring cancels, like the album download button.
-            CancelDownloadRing(fraction: f, side: CoverBadge.detailControl) {
+        switch EpisodeDownloadSign.of(downloaded: downloads.isDownloaded(itemId: item.id),
+                                      showsDownloaded: showsDownloadedState, phase: downloads.phase[item.id]) {
+        case .downloaded:
+            // The downloaded mark means stored; the check means heard.
+            DownloadedMark(size: .control)
+                .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
+        case .ring(let fraction, let paused):
+            // Tapping the ring cancels, like the album download button.
+            CancelDownloadRing(fraction: fraction, side: CoverBadge.detailControl) {
                 downloads.cancelDownload(itemId: item.id)
             }
             .buttonStyle(.plain)
+            .background {
+                // The pause stands in the ring, as on the episode's card,
+                // behind the control: the tap stays the ring's.
+                if paused {
+                    Image(systemName: "pause.fill")
+                        .resizable().scaledToFit().frame(width: 8, height: 8)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+        case .failed, .nothing:
+            EmptyView()
         }
     }
 }
-
-// MARK: - Playback state
 
 // MARK: - Inline subscribe control (Discover)
 
@@ -708,8 +752,13 @@ struct PodcastSubscribeBadge: View {
 
     static func subscribe(_ feedURL: String) async {
         let (tap, onServer) = await SubscribeTap.subscribe(feedURL)
-        if !onServer { await GPodderSync.shared.reconcile() }   // push the new subscription to the server
+        await tellGpodder(onServer: onServer)
         settle(tap, feedURL: feedURL)
+    }
+
+    /// A subscription made on this device goes to gpodder at once.
+    static func tellGpodder(onServer: Bool) async {
+        if !onServer { await GPodderSync.shared.reconcile() }
     }
 
     /// What a tap leaves behind. The badge has no line of its own: a tap

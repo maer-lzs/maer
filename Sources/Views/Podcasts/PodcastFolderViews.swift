@@ -123,7 +123,7 @@ nonisolated struct PodcastFolderCounts {
     init() {}
 
     init(_ sections: PodcastSectionsResult) {
-        for info in sections.recentShows where new[info.feedKey] == nil {
+        for info in sections.everyShow where new[info.feedKey] == nil {
             new[info.feedKey] = info.newCount
             newest[info.feedKey] = info.lastUpdated
             unplayed[info.feedKey] = info.unplayedCount
@@ -232,18 +232,17 @@ struct PodcastFoldersPage: View {
         }
         .taskOnPodcastChange(all.map { $0.itemIds.joined(separator: ",") }.joined(separator: ";")) {
             let shows = all.flatMap(\.itemIds).compactMap(PodcastFolder.feedKey(of:)).compactMap(RoutinePlayback.show(feedKey:))
-            let sections = await PodcastSections.computeDetached(shows: shows, snapshot: PodcastSections.snapshot(shows: shows))
-            counts = Dictionary(sections.recentShows.map { (PodcastIdentity.feedKey($0.show.feedURL), $0.newCount) },
-                                uniquingKeysWith: { first, _ in first })
-            newest = Dictionary(sections.recentShows.map { (PodcastIdentity.feedKey($0.show.feedURL), $0.lastUpdated) },
-                                uniquingKeysWith: { first, _ in first })
-            unplayed = Dictionary(sections.recentShows.map { (PodcastIdentity.feedKey($0.show.feedURL), $0.unplayedCount) },
-                                  uniquingKeysWith: { first, _ in first })
+            guard let sections = await PodcastSections.forTask(shows: shows, snapshot: PodcastSections.snapshot(shows: shows)) else { return }
+            let read = PodcastFolderCounts(sections)
+            counts = read.new
+            newest = read.newest
+            unplayed = read.unplayed
         }
     }
 }
 
-/// A folder's page: the mosaic with its name and counts, Play and Shuffle
+/// A folder's page, in two columns where the window is wide: the mosaic
+/// with its name and counts, Play and Shuffle
 /// over the newest unheard episode of each show, the sentence that says so,
 /// and the grid of its shows. A show leaves the folder from its menu; the
 /// page menu edits the folder in the sheet it was made in (name and shows)
@@ -278,8 +277,7 @@ struct PodcastFolderPage: View {
         .onChange(of: store.playlist(id: folderId) == nil) { _, gone in
             if gone { dismiss() }
         }
-        .navigationTitle(store.playlist(id: folderId)?.name ?? "")
-        .navigationBarTitleDisplayMode(.inline)
+        .untitledDetailPage()
         .pageActions("podcast-folder-actions", shown: store.playlist(id: folderId) != nil) {
             Button {
                 editing = store.playlist(id: folderId)
@@ -305,17 +303,14 @@ struct PodcastFolderPage: View {
             let entries = store.playlist(id: folderId)?.itemIds ?? []
             let shows = entries.compactMap(PodcastFolder.feedKey(of:)).compactMap(RoutinePlayback.show(feedKey:))
             let snapshot = PodcastSections.snapshot(shows: shows)
-            let sections = await PodcastSections.computeDetached(shows: shows, snapshot: snapshot)
-            infos = PodcastFolderOrder.sorted(RecentShowInfo.inFolder(sections.recentShows, entries: entries),
-                                              by: settings.order,
-                                              key: { PodcastIdentity.feedKey($0.show.feedURL) },
-                                              title: { $0.show.title }, newest: { $0.lastUpdated })
+            guard let sections = await PodcastSections.forTask(shows: shows, snapshot: snapshot) else { return }
+            infos = Self.infos(sections, by: settings.order, entries: entries)
         }
     }
 
     /// The shows of the folder as the page lists them.
     static func infos(_ sections: PodcastSectionsResult, by order: PodcastFolderOrderChoice, entries: [String]) -> [RecentShowInfo] {
-        PodcastFolderOrder.sorted(RecentShowInfo.inFolder(sections.recentShows, entries: entries),
+        PodcastFolderOrder.sorted(RecentShowInfo.inFolder(sections.everyShow, entries: entries),
                                   by: order,
                                   key: { PodcastIdentity.feedKey($0.show.feedURL) },
                                   title: { $0.show.title }, newest: { $0.lastUpdated })
@@ -323,7 +318,9 @@ struct PodcastFolderPage: View {
 
     private func page(_ folder: MaerPlaylists.Playlist) -> some View {
         let newCount = infos.reduce(0) { $0 + $1.newCount }
-        return ScrollView {
+        // In a wide window the head stands beside the shows, divided at the
+        // fold (`DetailScrollColumns`).
+        return DetailScrollColumns(spacing: 16) {
             VStack(alignment: .leading, spacing: 16) {
                 DetailHeader(title: folder.name) { side in
                     PlaylistArtwork(playlistID: folder.id,
@@ -355,25 +352,25 @@ struct PodcastFolderPage: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 14)],
-                          alignment: .leading, spacing: 18) {
-                    ForEach(infos) { info in
-                        NavigationLink(value: PodcastRoute.show(feedURL: info.show.feedURL)) {
-                            RecentShowTile(info: info, lock: subs.lock(feedURL: info.show.feedURL))
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(role: .destructive) {
-                                store.unfile(show: PodcastIdentity.feedKey(info.show.feedURL), from: folder.id)
-                            } label: {
-                                Label("Remove from Folder", systemImage: "folder.badge.minus")
-                            }
+            }
+        } content: {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 14)],
+                      alignment: .leading, spacing: 18) {
+                ForEach(infos) { info in
+                    NavigationLink(value: PodcastRoute.show(feedURL: info.show.feedURL)) {
+                        RecentShowTile(info: info, lock: subs.lock(feedURL: info.show.feedURL))
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            store.unfile(show: PodcastIdentity.feedKey(info.show.feedURL), from: folder.id)
+                        } label: {
+                            Label("Remove from Folder", systemImage: "folder.badge.minus")
                         }
                     }
                 }
-                .padding(.horizontal)
             }
-            .padding(.vertical, 8)
+            .padding(.horizontal)
         }
     }
 }

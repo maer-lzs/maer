@@ -165,6 +165,7 @@ struct PodcastEpisodeDetailView: View {
                                     PodcastDownloadButton(item: item)
                                     markPlayedButton
                                 }
+                                EpisodeDownloadFailure(itemId: item.id)
                             }
                             episodeLinks
                         }

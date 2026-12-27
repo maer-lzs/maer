@@ -111,6 +111,7 @@ extension SourceFences {
             "PodcastDirectory.swift": (1, clock),
             "PodcastDuration.swift": (1, guarded),
             "PodcastGeneralSettings.swift": (6, "\(choices) and \(text)"),
+            "PodcastHelpers.swift": (3, "\(text) and \(integer)"),
             "PodcastListenLog.swift": (1, clock),
             "PodcastNotes.swift": (1, integer),
             "PodcastRecommendationsStore.swift": (1, constant),

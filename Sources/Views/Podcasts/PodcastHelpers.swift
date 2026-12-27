@@ -125,12 +125,7 @@ private struct EpisodeDownloadMenuButton: View {
 
     var body: some View {
         Button {
-            let id = itemId
-            Task {
-                await CellularDownload.start(hold: holdDownload) {
-                    await DownloadManager.shared.startDownload(itemId: id, kind: .podcasts)
-                }
-            }
+            startEpisodeDownload(itemId, hold: holdDownload)
         } label: { Label("Download", systemImage: "arrow.down.circle") }
     }
 }
@@ -164,9 +159,7 @@ private struct PodcastShowMenuItems: View {
 
     var body: some View {
         Button {
-            for ep in show.episodes {
-                podcastSetPlayed(podcastLibraryItem(show: show, episode: ep), true)
-            }
+            podcastSetAllPlayed(show.episodes.map { podcastLibraryItem(show: show, episode: $0) }, true)
         } label: { Label("Mark All as Played", systemImage: "checkmark.circle") }
         // The same entry as on the show's page, under the same rule.
         if PodcastFolder.fileable(show) != nil {
@@ -446,6 +439,7 @@ enum PodcastAutoDownload {
         // The shows were handed in for the accounts of now; each download
         // takes its time, and nothing of theirs loads for the next one.
         let accounts = DownloadManager.Accounts()
+        let followedAtStart = followed()
         var mayLoad = await wifi()
         if !mayLoad {
             Logger.library.notice("AUTODOWNLOAD no Wi-Fi: tidying only, nothing fetched (cellular is never used unattended)")
@@ -480,6 +474,12 @@ enum PodcastAutoDownload {
                                                           isProtected: PodcastAutoDownloadRules.protects(judgement($0.item))
                                                               || $0.item.id == standby) }
             }
+            // The person can switch the show off or leave it while the run
+            // goes on. Only a show that was there at the start can leave.
+            func stillWanted() -> Bool {
+                isEnabled(show.id, defaults: defaults)
+                    && (!followedAtStart.contains(show.id) || followed().contains(show.id))
+            }
             let own = held(owned)
             let keep = keep(show.id, defaults: defaults)
             let plan = PodcastAutoDownloadRules.hold(wanted: wanted, isDownloaded: { dm.isDownloaded(itemId: $0) },
@@ -500,7 +500,17 @@ enum PodcastAutoDownload {
             guard mayLoad else { continue }
             var failure: String?
             var left = false
+            // The run stopped before its plan was done: no failure, and no
+            // word about the one that stood.
+            var interrupted = false
             for item in plan.fetch.compactMap({ byId[$0]?.item }) where !dm.isDownloaded(itemId: item.id) {
+                // Asked for each episode: a run outlives the page that
+                // started it, and a source on the device does not notice a
+                // cancel.
+                guard !Task.isCancelled, stillWanted() else {
+                    interrupted = true
+                    break
+                }
                 let begunByRun = place.ownedByAutomation.contains(item.id) || place.begunThisSession.contains(item.id)
                 guard PodcastAutoDownloadRules.takes(hasPhase: dm.downloadPhase(itemId: item.id) != nil,
                                                      partial: dm.hasPartialDownload(itemId: item.id),
@@ -515,6 +525,7 @@ enum PodcastAutoDownload {
                 mayLoad = await wifi()
                 guard mayLoad else {
                     Logger.library.notice("AUTODOWNLOAD ends for show=\(LogId.of(show.id), privacy: .public): no Wi-Fi any more")
+                    interrupted = true
                     break
                 }
                 let provider = router.provider(item.id)
@@ -523,8 +534,14 @@ enum PodcastAutoDownload {
                     left = true
                     break
                 }
+                let title = item.media?.metadata?.title ?? item.id
                 do {
                     let detail = try await provider.fetchItemDetail(itemId: item.id)
+                    mayLoad = await wifi()
+                    guard !Task.isCancelled, mayLoad, stillWanted() else {
+                        interrupted = true
+                        break
+                    }
                     guard accounts.hold(for: item.id) else {
                         left = true
                         break
@@ -548,22 +565,35 @@ enum PodcastAutoDownload {
                     place.ownedByAutomation.insert(item.id)
                     let began = await dm.download(item: detail, provider: provider, kind: .podcasts, wifiOnly: true)
                     if !began && !wasOwn { place.ownedByAutomation.remove(item.id) }
+                    // A download does not throw: it leaves its reason in the phase.
+                    if case .failed(let reason) = dm.downloadPhase(itemId: item.id) {
+                        failure = String(localized: "\(title) could not be downloaded: \(reason)")
+                    }
                     letGo()
                 } catch {
+                    if error.isCancellation || Task.isCancelled {
+                        interrupted = true
+                        break
+                    }
                     guard accounts.hold(for: item.id) else {
                         left = true
                         break
                     }
-                    // An episode that cannot be fetched used to fall
-                    // out of the run silently. It says so now, and says why.
-                    let title = item.media?.metadata?.title ?? item.id
+                    // An episode that cannot be fetched says so and why.
                     failure = String(localized: "\(title) could not be downloaded: \(ErrorSentence.of(error))")
                     Logger.library.error("AUTODOWNLOAD failed for \(LogId.of(item.id), privacy: .public): \(FailureReason.of(error), privacy: .public)")
                 }
             }
             // A run cut off by the next account says nothing about the show.
-            // One cut off by the network says only what failed before.
-            if !left, mayLoad || failure != nil { defaults.set(failure, forKey: errorKey(show.id)) }
+            // One that stopped says only what failed before. Only writing a
+            // reason asks for the show again: the question reads every
+            // subscription.
+            if !left, let failure {
+                if stillWanted() { defaults.set(failure, forKey: errorKey(show.id)) }
+            } else if !left, !interrupted {
+                defaults.removeObject(forKey: errorKey(show.id))
+            }
+            if Task.isCancelled { break }
         }
         sweep(disk: disk, place: place)
     }
@@ -572,7 +602,7 @@ enum PodcastAutoDownload {
     /// task ends with a switch of the tab and with every finished download,
     /// and the run would end with it in the middle of its episodes.
     static func apart(_ run: @escaping @MainActor () async -> Void) async {
-        await run()
+        await Task { await run() }.value
     }
 
     /// Delete finished automatic downloads after the keep window. And only
@@ -631,17 +661,35 @@ extension DownloadManager: AutoDownloadDisk {}
 
 /// Reduce the HTML of a description to plain text, for books, shows and
 /// episodes alike: paragraph and line breaks become real breaks, every
-/// other tag goes, and the common entities are decoded. A simple cleanup,
+/// other tag goes, and the characters named by number or by a common name
+/// are decoded, each once. A simple cleanup,
 /// not a render, which is enough for plain-text descriptions.
 func htmlPlainText(_ html: String) -> String {
     var text = html
     text = text.replacingOccurrences(of: "</p>", with: "\n\n", options: .caseInsensitive)
     text = text.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.caseInsensitive, .regularExpression])
     text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-    for (entity, replacement) in htmlEntities {
-        text = text.replacingOccurrences(of: entity, with: replacement)
+    return htmlCharactersDecoded(text).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// The characters a text names by number or by a common name, in one pass
+/// over the text: an escaped "&amp;lt;" stays the "&lt;" it says.
+func htmlCharactersDecoded(_ text: String) -> String {
+    guard text.contains("&") else { return text }
+    return text.replacing(#/&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|[A-Za-z][A-Za-z0-9]*);/#) { match -> String in
+        let code = match.output.1.flatMap { UInt32($0) } ?? match.output.2.flatMap { UInt32($0, radix: 16) }
+        let whole = String(match.output.0)
+        return (code.map(htmlCharacter) ?? htmlEntityTexts[whole]) ?? whole
     }
-    return text.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// The character of a number in HTML, nil when the number names none. The
+/// numbers 128 to 159 mean the characters of Windows-1252, as browsers read
+/// them; old feeds write their quotation marks so.
+nonisolated private func htmlCharacter(_ code: UInt32) -> String? {
+    if (0x80...0x9F).contains(code) { return String(bytes: [UInt8(code)], encoding: .windowsCP1252) }
+    guard code != 0, let scalar = Unicode.Scalar(code) else { return nil }
+    return String(Character(scalar))
 }
 
 /// `htmlPlainText` for a text a server may leave out (an artist's
@@ -652,11 +700,30 @@ func htmlPlainTextOrNil(_ html: String?) -> String? {
     return text.isEmpty ? nil : text
 }
 
-/// The entities in a fixed order, `&amp;` last: decoded first, it would
-/// turn "&amp;lt;" into "<" instead of the "&lt;" the text says.
+/// The characters descriptions name: the marks of XML, punctuation, and the
+/// letters of the languages of the app. "&nbsp;" becomes a plain space, as it
+/// did before; the same character by its number keeps the line together.
 let htmlEntities: [(entity: String, text: String)] = [
-    ("&nbsp;", " "), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&"),
+    ("&nbsp;", " "), ("&quot;", "\""), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"),
+    ("&lsquo;", "\u{2018}"), ("&rsquo;", "\u{2019}"), ("&sbquo;", "\u{201A}"),
+    ("&ldquo;", "\u{201C}"), ("&rdquo;", "\u{201D}"), ("&bdquo;", "\u{201E}"),
+    ("&laquo;", "\u{AB}"), ("&raquo;", "\u{BB}"), ("&lsaquo;", "\u{2039}"), ("&rsaquo;", "\u{203A}"),
+    ("&ndash;", "\u{2013}"), ("&mdash;", "\u{2014}"), ("&hellip;", "\u{2026}"), ("&bull;", "\u{2022}"), ("&middot;", "\u{B7}"),
+    ("&shy;", "\u{AD}"), ("&ensp;", "\u{2002}"), ("&emsp;", "\u{2003}"), ("&thinsp;", "\u{2009}"),
+    ("&copy;", "\u{A9}"), ("&reg;", "\u{AE}"), ("&trade;", "\u{2122}"), ("&deg;", "\u{B0}"), ("&times;", "\u{D7}"),
+    ("&euro;", "\u{20AC}"), ("&pound;", "\u{A3}"), ("&sect;", "\u{A7}"), ("&frac12;", "\u{BD}"),
+    ("&iexcl;", "\u{A1}"), ("&iquest;", "\u{BF}"),
+    ("&auml;", "ä"), ("&ouml;", "ö"), ("&uuml;", "ü"), ("&Auml;", "Ä"), ("&Ouml;", "Ö"), ("&Uuml;", "Ü"), ("&szlig;", "ß"),
+    ("&agrave;", "à"), ("&aacute;", "á"), ("&acirc;", "â"), ("&atilde;", "ã"), ("&aring;", "å"), ("&aelig;", "æ"),
+    ("&ccedil;", "ç"), ("&egrave;", "è"), ("&eacute;", "é"), ("&ecirc;", "ê"), ("&euml;", "ë"),
+    ("&igrave;", "ì"), ("&iacute;", "í"), ("&icirc;", "î"), ("&iuml;", "ï"), ("&ntilde;", "ñ"),
+    ("&ograve;", "ò"), ("&oacute;", "ó"), ("&ocirc;", "ô"), ("&otilde;", "õ"), ("&oslash;", "ø"),
+    ("&ugrave;", "ù"), ("&uacute;", "ú"), ("&ucirc;", "û"), ("&Agrave;", "À"), ("&Eacute;", "É"), ("&Egrave;", "È"),
+    ("&Ccedil;", "Ç"), ("&Aring;", "Å"), ("&Oslash;", "Ø"),
+    ("&amp;", "&"),
 ]
+
+private let htmlEntityTexts = Dictionary(htmlEntities.map { ($0.entity, $0.text) }) { first, _ in first }
 
 /// "2 days ago", or "today 09:05" for an episode published ahead of time.
 /// From `addedAt` (pubDate), through the one rule `EpisodeDateLine`.

@@ -45,6 +45,8 @@ struct PodcastSourceView: View {
     @State private var feedUser = ""
     @State private var feedPassword = ""
     @State private var urlError: String?
+    /// "Add Feed" waits for its feed.
+    @State private var adding = false
     /// The feed whose login waits for the question before it is stored.
     @State private var feedLoginQuestion: String?
 
@@ -69,7 +71,7 @@ struct PodcastSourceView: View {
     var body: some View {
         List {
             Section {
-                AppSwitch(isOn: $absPodcastsEnabled) {
+                AppSwitch(isOn: $absPodcastsEnabled.travelling(as: AppStorageKeys.absPodcastsEnabled)) {
                     Label("Use Audiobookshelf for podcasts", systemImage: "books.vertical")
                 }
             } footer: {
@@ -277,7 +279,9 @@ struct PodcastSourceView: View {
             Button("Subscribe") {
                 subscribingFeeds.insert(result.feedURL)
                 Task {
-                    _ = await performSubscribe(feedURL: result.feedURL)
+                    let ok = await performSubscribe(feedURL: result.feedURL)
+                    // A row has no field to say it beside.
+                    if !ok, subscribeError == nil { subscribeError = String(localized: "The feed could not be loaded.") }
                     subscribingFeeds.remove(result.feedURL)
                 }
             }
@@ -308,16 +312,18 @@ struct PodcastSourceView: View {
         }
     }
 
-    /// Whether "Add Feed" takes a tap.
+    /// Whether "Add Feed" takes a tap: an address, and no add under way. A
+    /// second add would read the login the first one just wrote as the one
+    /// that stood before, and put it back when both fail.
     nonisolated static func takesAdd(typed: String, adding: Bool) -> Bool {
-        !typed.isEmpty
+        !typed.isEmpty && !adding
     }
 
     /// Adds the typed feed, its login stored first (private and premium
     /// feeds). Asked again after the question gave the consent.
     private func addFeed() {
         let url = SourcePageWrite.typed(feedURL)
-        guard !url.isEmpty else { return }
+        guard Self.takesAdd(typed: url, adding: adding) else { return }
         urlError = nil
         // Store credentials BEFORE fetching (private/premium feeds).
         // Empty fields + a known provider host → adopt that login;
@@ -354,7 +360,9 @@ struct PodcastSourceView: View {
         } else {
             undo = FeedLoginOnAdd.undo(before: nil, beforeRead: before != .unknown, wrote: wrote)
         }
+        adding = true
         Task {
+            defer { adding = false }
             let ok = await performSubscribe(feedURL: url)
             if !ok {
                 // A failed add takes its login back: the one that
@@ -386,6 +394,8 @@ struct PodcastSourceView: View {
         case .subscribed, .heldOnServer:
             // Held on Audiobookshelf counts as subscribed: the show is there.
             // Subscribed while the server was unread: the next read settles it.
+            PodcastSubscribeBadge.settle(tap, feedURL: feedURL)
+            Task { await PodcastSubscribeBadge.tellGpodder(onServer: onServer) }
             return true
         case .failed(let sentence):
             // The server's own sentence; a feed that did not load here is
@@ -503,7 +513,7 @@ struct PodcastSourceView: View {
             // afterwards address and token had to be entered again. Now it
             // behaves like all its neighbours: switching off leaves the
             // credentials in place.
-            AppSwitch(isOn: $pinchflatEnabled) {
+            AppSwitch(isOn: $pinchflatEnabled.travelling(as: AppStorageKeys.pinchflatEnabled)) {
                 Label("Use Pinchflat", systemImage: "play.rectangle.on.rectangle")
             }
             .accessibilityIdentifier("pinchflat-toggle")
@@ -720,8 +730,9 @@ struct PodcastSourceView: View {
                 .cleartextFeedLoginQuestion(address: $feedLoginQuestion) { allowed in
                     if allowed { addFeed() } else { urlError = Self.loginNotSavedSentence }
                 }
-                .disabled(SourcePageWrite.typed(feedURL).isEmpty)
+                .disabled(!Self.takesAdd(typed: SourcePageWrite.typed(feedURL), adding: adding))
                 .accessibilityIdentifier("podcast-add-feed")
+                if adding { WorkingLine("Loading…") }
                 if let urlError {
                     Text(urlError).font(.caption).foregroundStyle(.red)
                 }
@@ -876,6 +887,7 @@ struct PodcastSourceView: View {
             }
             .disabled(isSyncing)
             AppSwitch(isOn: privateFeedsBinding) { Text("Also transfer private feeds") }
+            .onAppear { privateFeedsOn = AppStorageKeys.absPrivateFeeds(server: Self.absServer) }
             if isSyncing {
                 WorkingLine("Syncing…")
             }
@@ -890,7 +902,6 @@ struct PodcastSourceView: View {
                 Text("Private and premium feeds carry your personal key in their address. Transferring them puts the key on the server, where every user of this library can see it. Feeds with a login stay on this device.")
             }
         }
-        .onAppear { privateFeedsOn = AppStorageKeys.absPrivateFeeds(server: Self.absServer) }
     }
 
     /// The server the mirror writes to; its switch is its own.
@@ -1043,7 +1054,12 @@ struct PremiumFeedEditor: View {
     /// the consent of the origin stays when this feed's login goes. `held`
     /// answers per feed key; nil, not read now, counts as held.
     nonisolated static func originStaysInUse(_ feedURL: String, feeds: [String], held: (String) -> Bool?) -> Bool {
-        false
+        guard let origin = CleartextConsent.origin(of: feedURL) else { return false }
+        let own = PodcastIdentity.feedKey(feedURL)
+        return feeds.contains {
+            CleartextConsent.origin(of: $0) == origin && PodcastIdentity.feedKey($0) != own
+                && held(PodcastIdentity.feedKey($0)) != false
+        }
     }
 
     /// Stores the login. A sign-in the keychain did not take is said here,
@@ -1106,8 +1122,13 @@ struct PremiumFeedEditor: View {
                 if PodcastFeedAuth.signInHeld(feedKey: feedKey) != false {
                     Button("Remove Login", role: .destructive) {
                         PodcastFeedAuth.set(feedKey: feedKey, user: "", password: "")
-                        // The consent the question gave this feed's origin goes with its login.
-                        CleartextConsent.forgetOrigin(show.feedURL)
+                        // The consent the question gave this feed's origin
+                        // goes with the last login that needs it.
+                        let subs = PodcastSubscriptions.shared
+                        if !Self.originStaysInUse(show.feedURL, feeds: subs.shows.map(\.feedURL) + subs.feedsNotFollowed.values.map(\.feedURL),
+                                                  held: { PodcastFeedAuth.signInHeld(feedKey: $0) }) {
+                            CleartextConsent.forgetOrigin(show.feedURL)
+                        }
                         dismiss()
                     }
                 }

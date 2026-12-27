@@ -56,7 +56,8 @@ nonisolated enum PodcastsEmptyState: Equatable {
     /// sign-in is a new question, and the end of the old one says nothing.
     static func of(hasShows: Bool, hasDownloads: Bool, serverRead: Bool, asked: String?, now: String) -> PodcastsEmptyState {
         if hasShows || hasDownloads { return .nothing }
-        return .empty
+        if serverRead { return .empty }
+        return asked == now ? .unread : .reading
     }
 }
 
@@ -95,8 +96,6 @@ struct PodcastsView: View {
     private var absPodcast: ABSPodcastProvider { ABSPodcastProvider.shared }
     /// See HomeView. Hiding an episode must redraw this row.
     @State private var hiddenRevision = 0
-    /// More tile text lines at accessibility sizes.
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Shows of all podcast sources, each once. The rule lives in
     /// `PodcastShowSources`; a changed list reaches the body through the
@@ -113,6 +112,11 @@ struct PodcastsView: View {
     private var recentShows: [RecentShowInfo] {
         RecentShowInfo.loose(allRecentShows, lists: playlistStore.playlists.map(\.itemIds))
     }
+    /// The numbers of the folders, over every show they may hold.
+    @State private var folderCounts = PodcastFolderCounts()
+    /// The tab's own question to Audiobookshelf came to its end.
+    @State private var askedServer: String?
+    @State private var askingServer: Task<Void, Never>?
     /// The mirrored group's shows (their OWN row; split in compute).
     @State private var mirroredShows: [RecentShowInfo] = []
     @State private var downloaded: [LibraryItem] = []
@@ -138,6 +142,8 @@ struct PodcastsView: View {
     /// The refused feed a new link is being entered for, and the text.
     @State private var newLinkTarget: String?
     @State private var newLinkText = ""
+    /// Why the new link was not followed; the alert says it.
+    @State private var newLinkFailure: String?
     @State private var isRefreshing = false
     /// Sections render only once the first complete snapshot exists. They
     /// used to pop in one by one across several recompute passes.
@@ -180,7 +186,22 @@ struct PodcastsView: View {
                     // core. The former full-screen empty state blanketed the
                     // recommendation and radio-play rows that need no account.
                     // The add path stays, as a section instead of a wall.
-                    if !PodcastShowSources.hasAny() && downloaded.isEmpty {
+                    // A server's shows are not stored: until it answered
+                    // nobody knows that there are none.
+                    switch PodcastsEmptyState.of(hasShows: PodcastShowSources.hasAny(), hasDownloads: !downloaded.isEmpty,
+                                                 serverRead: PodcastShowSources.absShowsRead(), asked: askedServer, now: serverQuestion) {
+                    case .nothing:
+                        EmptyView()
+                    case .reading:
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                    case .unread:
+                        VStack(spacing: 12) {
+                            LoadFailedView(form: .line) { Task { await askServerAgain() } }
+                            Button("Add Podcasts") { showAddPodcasts = true }
+                                .buttonStyle(.bordered)
+                        }
+                        .padding(.horizontal)
+                    case .empty:
                         VStack(alignment: .leading, spacing: 6) {
                             Text("No podcasts yet")
                                 .font(.title3).bold()
@@ -233,8 +254,6 @@ struct PodcastsView: View {
         }
         // Podcast routes are registered once on the NavigationStack root in
         // LibraryView (the Home tab pushes them too). Not here.
-        // No subscription → instead of blank, an empty state with a path to add/import.
-
         .sheet(isPresented: $showAddPodcasts) {
             NavigationStack { PodcastSourceView() }
                 .softTopScrollEdge()
@@ -254,13 +273,19 @@ struct PodcastsView: View {
                 .autocorrectionDisabled()
             Button("Follow") {
                 if let key = newLinkTarget {
-                    subs.replaceAdoption(feedKey: key, newURL: SourcePageWrite.typed(newLinkText))
+                    followNewLink(SourcePageWrite.typed(newLinkText), insteadOf: key)
                 }
                 newLinkTarget = nil
             }
             Button("Cancel", role: .cancel) { newLinkTarget = nil }
         } message: {
             Text("Paste the new link from your subscription. The old one stays out of your devices.")
+        }
+        .alert("The new link could not be followed", isPresented: Binding(
+            get: { newLinkFailure != nil }, set: { if !$0 { newLinkFailure = nil } })) {
+            Button("OK", role: .cancel) { newLinkFailure = nil }
+        } message: {
+            Text(verbatim: newLinkFailure ?? "")
         }
         .sheet(item: $signInTarget) { show in
             NavigationStack { PremiumFeedEditor(show: show) }
@@ -308,15 +333,17 @@ struct PodcastsView: View {
             if isRefreshing { RefreshActivityPill() }
         }
         .task {
-            // Let the tab-switch animation settle before kicking network
-            // work. The refresh burst used to stutter the transition.
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
-            await absPodcast.refreshIfStale()                // ABS catalog (throttled)
+            guard await tabSettled() else { return }
+            await askServer()                                // ABS catalog (throttled)
             await GPodderSync.shared.autoReconcileIfNeeded()       // reconcile gpodder subscriptions
             // The mirror of local subscriptions onto Audiobookshelf runs only
             // on the button of the source page (`PodcastSubscriptionSync`).
             await recommendations.refreshIfNeeded()               // recommendations (external)
+        }
+        // The server's source switched on, or somebody signed in: ask it.
+        .task(id: serverQuestion) {
+            guard await tabSettled() else { return }
+            await askServer()
         }
         // Layout-shift: mirror the store into the gated snapshot, keyed on
         // the store's CONTENT version. The count missed same-size wholesale
@@ -332,7 +359,7 @@ struct PodcastsView: View {
             guard TabRecomputeGate.shouldCompute(isActive: isActive, content: content, lastComputed: lastComputed,
                                                  now: Date(), staleAfter: nil) else { return }
             let startedAt = Date()
-            let sections = await computeSections()
+            guard let sections = await computeSections() else { return }
             // The measurement logs what the row SHOWS (the capped preview),
             // not the whole set the section computed.
             Self.logRecentShows(Array(sections.recentShows.prefix(Self.recentShowsPreviewCap)), surface: "recent")
@@ -346,6 +373,7 @@ struct PodcastsView: View {
                 withAnimation(initialFill ? .easeOut(duration: 0.25) : nil) {
                     nextUp = sections.nextUp
                     allRecentShows = sections.recentShows
+                    folderCounts = PodcastFolderCounts(sections)
                     mirroredShows = sections.mirroredShows
                     downloaded = sections.downloaded
                     latestItems = latest
@@ -365,7 +393,8 @@ struct PodcastsView: View {
                 await CoverColorLoader.prewarm(url: router.coverURL(item.id))
             }
             // Load new episodes of active shows locally in the background.
-            await PodcastAutoDownload.run(shows: allShows)
+            let shows = allShows
+            await PodcastAutoDownload.apart { await PodcastAutoDownload.run(shows: shows) }
             // The notification switch travels; the permission does not. A
             // device that adopted the switch asks for itself, once, where
             // the setting belongs.
@@ -375,22 +404,72 @@ struct PodcastsView: View {
 
     /// Collect the main-actor state as one snapshot (single UserDefaults
     /// pass), then run the O(shows×episodes) computation off-main.
-    private func computeSections() async -> PodcastSectionsResult {
+    private func computeSections() async -> PodcastSectionsResult? {
         let shows = allShows
         let snapshot = PodcastSections.snapshot(shows: shows)
         // The tab's show grid is a PREVIEW of the subscriptions page: in
         // the sort chosen there, unfiltered (the filter is the page's tool,
         // and a filtered preview could stand empty with no control at hand).
-        return await PodcastSections.computeDetached(
+        return await PodcastSections.forTask(
             shows: shows, snapshot: snapshot, sort: subscriptionSort, filter: .alle
         )
+    }
+
+    /// Lets the switch of tabs come to rest before network work, which would
+    /// make it stutter. False when the task ended meanwhile.
+    private func tabSettled() async -> Bool {
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        return !Task.isCancelled
     }
 
     /// Why a new link was not followed, nil when it was. An unread server is
     /// said by the notice every surface shares (`serverUnreadNotice`), a
     /// changed account by the notice of the subscriptions.
     static func newLinkFailure(_ tap: SubscribeTap?) -> String? {
-        nil
+        switch tap {
+        case .failed(PodcastSubscriptions.accountChangedSentence): nil
+        case .failed(let sentence), .alreadyHeld(let sentence): sentence
+        case .setOut, .subscribed, .heldOnServer, nil: nil
+        }
+    }
+
+    /// Follows the new link of a feed that is not followed yet, and says why
+    /// when that did not work; the feed waits again then.
+    private func followNewLink(_ link: String, insteadOf key: String) {
+        guard let run = subs.replaceAdoption(feedKey: key, newURL: link) else { return }
+        Task {
+            let tap = await run.value
+            if tap == .setOut { subs.serverUnreadNotice = true }
+            newLinkFailure = Self.newLinkFailure(tap)
+        }
+    }
+
+    /// What the tab asks the server under: whether it is a source, and
+    /// whether its shows were read.
+    private var serverQuestion: String {
+        "\(AppStorageKeys.absPodcastsActive)-\(PodcastShowSources.absShowsRead())"
+    }
+
+    /// Asks the server for its shows, one question after the other: two
+    /// callers at once would load everything twice. A question goes on when
+    /// its page is left.
+    private func askServer() async {
+        let before = askingServer
+        let own = Task {
+            await before?.value
+            let question = serverQuestion
+            await absPodcast.refreshIfStale()
+            askedServer = question
+        }
+        askingServer = own
+        await own.value
+    }
+
+    private func askServerAgain() async {
+        let question = serverQuestion
+        askedServer = nil
+        await absPodcast.refresh()
+        askedServer = question
     }
 
     // MARK: - Up Next (large cards, one per show)
@@ -558,13 +637,8 @@ RowHeading(title: "Recommended",
     /// put in one or a folder.
     @ViewBuilder
     private var foldersSection: some View {
-        if !allRecentShows.isEmpty || !SharedRows.playlists(at: .podcasts).isEmpty {
-            PodcastFolderRow(newCounts: Dictionary(allRecentShows.map { ($0.feedKey, $0.newCount) },
-                                                   uniquingKeysWith: { first, _ in first }),
-                             newest: Dictionary(allRecentShows.map { ($0.feedKey, $0.lastUpdated) },
-                                                uniquingKeysWith: { first, _ in first }),
-                             unplayed: Dictionary(allRecentShows.map { ($0.feedKey, $0.unplayedCount) },
-                                                  uniquingKeysWith: { first, _ in first }),
+        if !folderCounts.new.isEmpty || !SharedRows.playlists(at: .podcasts).isEmpty {
+            PodcastFolderRow(newCounts: folderCounts.new, newest: folderCounts.newest, unplayed: folderCounts.unplayed,
                              subscriptions: subs.shows,
                              playerCoordinator: playerCoordinator)
         }
@@ -936,11 +1010,9 @@ private struct PodcastRecomputeTask: ViewModifier {
 struct PremiumShowsPage: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     @ObservedObject private var subs = PodcastSubscriptions.shared
-
-    private var shows: [PodcastShow] {
-        (PodcastShowSources.ownedShows())
-            .filter { subs.isPremium(feedURL: $0.feedURL) }
-    }
+    /// The shows of the row, by its rule: of a source that is on, not
+    /// archived, each once.
+    @State private var shows: [PodcastShow] = []
 
     private let columns = [GridItem(.adaptive(minimum: 160, maximum: 240), spacing: 14)]
 
@@ -960,6 +1032,9 @@ struct PremiumShowsPage: View {
         .navigationTitle(Text("Premium"))
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
+        .taskOnPodcastChange(subs.lockIndex.contentKey) {
+            shows = PremiumShows.pick(PodcastShowSources.active(), index: subs.lockIndex)
+        }
     }
 }
 
@@ -970,6 +1045,8 @@ struct PodcastContinuePage: View {
     @Environment(\.itemRouter) private var router
     @ObservedObject var playerCoordinator: PlayerCoordinator
     @State private var items: [LibraryItem] = []
+    /// A title hidden here leaves the page at once, like the tab's row.
+    @State private var hiddenRevision = 0
 
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)]
 
@@ -994,10 +1071,13 @@ struct PodcastContinuePage: View {
         }
         .navigationTitle(Text("Continue"))
         .navigationBarTitleDisplayMode(.inline)
-        .taskOnPodcastChange {
+        .onReceive(NotificationCenter.default.publisher(for: .continueHiddenChanged)) { _ in
+            hiddenRevision += 1
+        }
+        .taskOnPodcastChange("\(hiddenRevision)") {
             let shows = PodcastAutoContinue.allShows()
             let snapshot = PodcastSections.snapshot(shows: shows)
-            let sections = await PodcastSections.computeDetached(shows: shows, snapshot: snapshot)
+            guard let sections = await PodcastSections.forTask(shows: shows, snapshot: snapshot) else { return }
             items = SharedRows.notHidden(sections.nextUp)
         }
     }
@@ -1057,7 +1137,7 @@ struct LatestEpisodesPage: View {
         .onReceive(NotificationCenter.default.publisher(for: .coListenedChanged)) { _ in
             hiddenRevision += 1
         }
-        .task(id: hiddenRevision) {
+        .taskOnPodcastChange("\(hiddenRevision)") {
             let shows = PodcastAutoContinue.allShows() + CoListenedShows.shows()
             let ids = PodcastSections.newestPerShow(shows: shows, limit: 200)
             items = ids.compactMap { router.item($0) }
@@ -1247,6 +1327,7 @@ struct PodcastSubscriptionsPage: View {
     /// The folders: a show in one leaves the loose grid, at once.
     @ObservedObject private var playlistStore = MaerPlaylists.shared
     @State private var allInfos: [RecentShowInfo] = []
+    @State private var computed = false
     private var infos: [RecentShowInfo] {
         RecentShowInfo.loose(allInfos, lists: playlistStore.playlists.map(\.itemIds))
     }
@@ -1256,7 +1337,7 @@ struct PodcastSubscriptionsPage: View {
     /// Whether the page says that the filter matches no show: `matched`
     /// counts what it let through, also a show that stands in a folder.
     nonisolated static func saysNoMatch(computed: Bool, matched: Int, filter: PodcastFilterOption) -> Bool {
-        matched == 0
+        computed && matched == 0 && filter != .alle
     }
 
     /// Sort AND filter named when they deviate. No heading carries the sort
@@ -1289,7 +1370,7 @@ struct PodcastSubscriptionsPage: View {
                     }
                 }
                 .padding(.horizontal)
-                if infos.isEmpty {
+                if Self.saysNoMatch(computed: computed, matched: allInfos.count, filter: podcastFilter) {
                     Text("No show matches this filter")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -1318,10 +1399,11 @@ struct PodcastSubscriptionsPage: View {
         .taskOnPodcastChange("\(podcastSort.rawValue)-\(podcastFilter.rawValue)-\(pinchflatFolded)-\(premiumFolded)") {
             let shows = allShows
             let snapshot = PodcastSections.snapshot(shows: shows)
-            let sections = await PodcastSections.computeDetached(
+            guard let sections = await PodcastSections.forTask(
                 shows: shows, snapshot: snapshot, sort: podcastSort, filter: podcastFilter
-            )
+            ) else { return }
             allInfos = sections.recentShows
+            computed = true
             PodcastsView.logRecentShows(infos, surface: "all")
         }
     }
@@ -1375,7 +1457,7 @@ struct PinchflatGroupPage: View {
         .taskOnPodcastChange {
             let shows = subs.shows.filter { $0.origin != nil }
             let snapshot = PodcastSections.snapshot(shows: shows)
-            let sections = await PodcastSections.computeDetached(shows: shows, snapshot: snapshot)
+            guard let sections = await PodcastSections.forTask(shows: shows, snapshot: snapshot) else { return }
             infos = sections.mirroredShows
         }
     }

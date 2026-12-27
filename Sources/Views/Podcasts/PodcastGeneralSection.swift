@@ -26,23 +26,77 @@ private struct ChoicesAsRowsWhenLarge: ViewModifier {
     }
 }
 
+/// What the general settings of podcasts show and ask. The settings page keeps
+/// it, because the page asks the question: a picker that lays its choices out
+/// as rows would carry it once per choice.
+struct PodcastGeneralChoices {
+    private(set) var generals: [PodcastGeneralField: String] = [:]
+    private(set) var shows: [PodcastShow] = []
+    var question: PodcastGeneralSettings.Question?
+
+    /// In order with All for all shows: the section says it can load whole archives.
+    var warnsOfArchive: Bool { PodcastGeneralSettings.warnsOfArchive(generals) }
+
+    /// The stored general value, so a cancelled question leaves the picker
+    /// where it was. A new value asks first when there is something to say.
+    subscript(field: PodcastGeneralField) -> String {
+        get { generals[field] ?? field.general }
+        set {
+            if let asked = PodcastGeneralSettings.question(field: field, new: newValue, shows: shows) {
+                question = asked
+            } else {
+                PodcastGeneralSettings.apply(field: field, new: newValue, answer: .keepOwn, shows: shows)
+                reload()
+            }
+        }
+    }
+
+    mutating func answer(_ asked: PodcastGeneralSettings.Question, _ answer: PodcastGeneralRule.Answer) {
+        PodcastGeneralSettings.apply(field: asked.field, new: asked.new, answer: answer, shows: shows)
+        question = nil
+        reload()
+    }
+
+    mutating func reload() {
+        shows = PodcastGeneralSettings.shows()
+        generals = Dictionary(uniqueKeysWithValues: PodcastGeneralField.allCases.map { ($0, $0.general) })
+    }
+}
+
+extension View {
+    /// The question before a general podcast setting changes, for the page as
+    /// a whole: there it stands once at every text size and never scrolls away.
+    func asksForAllShows(_ choices: Binding<PodcastGeneralChoices>) -> some View {
+        alert("Change for all shows?",
+              isPresented: Binding(get: { choices.wrappedValue.question != nil },
+                                   set: { if !$0 { choices.wrappedValue.question = nil } }),
+              presenting: choices.wrappedValue.question) { asked in
+            if asked.own.isEmpty {
+                Button("Change", role: .destructive) { choices.wrappedValue.answer(asked, .keepOwn) }
+            } else {
+                Button("Overwrite All", role: .destructive) { choices.wrappedValue.answer(asked, .overwriteAll) }
+                Button("Only Shows Without Their Own") { choices.wrappedValue.answer(asked, .keepOwn) }
+            }
+            Button("Cancel", role: .cancel) { choices.wrappedValue.question = nil }
+        } message: { asked in
+            Text(verbatim: asked.message)
+        }
+    }
+}
+
 /// "For all shows" on the Podcasts pill: the three values
 /// every show follows unless it has its own, and below them the shows that
 /// do, each opening its own sheet. A change that would meet a show's own
-/// value, or cost followers episodes, asks first.
+/// value, or cost followers episodes, asks first (`asksForAllShows`).
 struct PodcastGeneralSection: View {
-    @State private var generals: [PodcastGeneralField: String] = [:]
-    @State private var shows: [PodcastShow] = []
-    @State private var question: PodcastGeneralSettings.Question?
+    @Binding var choices: PodcastGeneralChoices
     @State private var opened: PodcastShow?
 
-    /// In order with All for all shows: the section says it can load whole archives.
-    private var warnsOfArchive: Bool { PodcastGeneralSettings.warnsOfArchive(generals) }
-
     private var ownShows: [(show: PodcastShow, differences: [String])] {
-        shows.compactMap { show in
+        choices.shows.compactMap { show in
             let differences = PodcastGeneralSettings.differences(of: show)
-            return differences.isEmpty ? nil : (show, differences)
+            // The show whose sheet is open keeps its row, which carries it.
+            return differences.isEmpty && opened?.id != show.id ? nil : (show, differences)
         }
     }
 
@@ -58,10 +112,10 @@ struct PodcastGeneralSection: View {
                     .choicesAsRowsWhenLarge()
                 }
             } header: {
-                Text("For All Shows")
+                Text("For All Shows").onAppear { choices.reload() }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    if warnsOfArchive {
+                    if choices.warnsOfArchive {
                         Text(PodcastGeneralSettings.archiveWarning)
                     }
                     Text("A new show follows these. A show with its own setting keeps it unless you overwrite all.")
@@ -78,54 +132,18 @@ struct PodcastGeneralSection: View {
                                     .font(.footnote).foregroundStyle(.secondary)
                             }
                         }
+                        .sheet(item: $opened.only(entry.show), onDismiss: { choices.reload() }) { show in
+                            PodcastShowSettingsEntry(show: show).followsAppearanceChoice()
+                        }
                     }
                 } header: {
                     Text("Shows With Their Own Settings (\(own.count))")
                 }
             }
         }
-        .onAppear(perform: reload)
-        .sheet(item: $opened, onDismiss: reload) { show in
-            PodcastShowSettingsEntry(show: show).followsAppearanceChoice()
-        }
-        .alert("Change for all shows?",
-               isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } }),
-               presenting: question) { asked in
-            if asked.own.isEmpty {
-                Button("Change", role: .destructive) { answer(asked, .keepOwn) }
-            } else {
-                Button("Overwrite All", role: .destructive) { answer(asked, .overwriteAll) }
-                Button("Only Shows Without Their Own") { answer(asked, .keepOwn) }
-            }
-            Button("Cancel", role: .cancel) { question = nil }
-        } message: { asked in
-            Text(verbatim: asked.message)
-        }
     }
 
-    /// The picker shows the stored general value, so a cancelled question
-    /// leaves it where it was.
     private func binding(_ field: PodcastGeneralField) -> Binding<String> {
-        Binding(
-            get: { generals[field] ?? field.general },
-            set: { new in
-                if let asked = PodcastGeneralSettings.question(field: field, new: new, shows: shows) {
-                    question = asked
-                } else {
-                    PodcastGeneralSettings.apply(field: field, new: new, answer: .keepOwn, shows: shows)
-                    reload()
-                }
-            })
-    }
-
-    private func answer(_ asked: PodcastGeneralSettings.Question, _ answer: PodcastGeneralRule.Answer) {
-        PodcastGeneralSettings.apply(field: asked.field, new: asked.new, answer: answer, shows: shows)
-        question = nil
-        reload()
-    }
-
-    private func reload() {
-        shows = PodcastGeneralSettings.shows()
-        generals = Dictionary(uniqueKeysWithValues: PodcastGeneralField.allCases.map { ($0, $0.general) })
+        Binding(get: { choices[field] }, set: { choices[field] = $0 })
     }
 }

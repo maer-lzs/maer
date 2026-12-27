@@ -82,7 +82,9 @@ enum ForeignImportReading {
         case .success(let picked): urls = picked
         case .failure(let error):
             Logger.rss.error("IMPORT picker failed source=\(source.rawValue, privacy: .public): \(FailureReason.of(error), privacy: .public)")
-            return (nil, nil)
+            // A picker the person closed is no failure.
+            if error.isCancellation || (error as? CocoaError)?.code == .userCancelled { return (nil, nil) }
+            return (nil, ErrorSentence.with(String(localized: "Could not read this file."), code: ErrorSentence.code(of: error)))
         }
         guard let url = urls.first else { return (nil, nil) }
         // File is outside the sandbox → request access explicitly.
