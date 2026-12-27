@@ -1084,8 +1084,10 @@ final class DownloadManager {
     }
 
     /// 0xFFEx/Fx sync word: layer bits 00 → ADTS (AAC), else MPEG audio.
+    /// FF FE is the mark of a text of two bytes a letter and counts as one. As a frame it
+    /// would be Layer I with a checksum, which is refused with it.
     nonisolated static func classifyFrameSync(_ b: [UInt8]) -> String? {
-        guard b.count >= 2, b[0] == 0xFF, (b[1] & 0xE0) == 0xE0 else { return nil }
+        guard b.count >= 2, b[0] == 0xFF, (b[1] & 0xE0) == 0xE0, b[1] != 0xFE else { return nil }
         return (b[1] & 0x06) == 0 ? "aac" : "mp3"
     }
 
