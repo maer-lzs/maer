@@ -462,6 +462,7 @@ extension SourceFences {
             "\"The service refused a write on": "MaerSyncClient.swift",
             "\"The service holds something that cannot be read": "MaerSyncCarriers.swift",
             "\"Mär Sync holds data that cannot be read": "MaerSyncCarriers.swift",
+            "\"Another device still has data there": "MaerSyncCarriers.swift",
             "\"Nothing was lost. This device syncs again": "MaerSyncClient.swift",
             "\"Nothing was lost: the device keeps": "MaerSyncClient.swift",
         ]
