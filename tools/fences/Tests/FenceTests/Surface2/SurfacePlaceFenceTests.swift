@@ -56,6 +56,7 @@ extension SourceFences {
             // The source forms.
             Passage(text: "SourceConnectionTest.run(", places: forms, otherwise: "a form tests its connection by itself"),
             Passage(text: "SourceStatusFooter(", places: forms, otherwise: "a form ends on a footer of its own"),
+            Passage(text: ".tellsSourceStatus(isWorking: isTesting", places: forms, otherwise: "a form leaves its outcome unspoken and out of sight"),
             Passage(text: "KnownServers.remember(",
                     places: ["Sources/Networking/MaerSyncSignIn.swift": 1, "Sources/Networking/UserChoiceCloudSync.swift": 2,
                              "Sources/ViewModels/AuthViewModel.swift": 1, "Sources/ViewModels/SourceConnectionTest.swift": 2,
