@@ -118,9 +118,11 @@ nonisolated extension CleartextConsent {
     }
 
     /// Forgets the consent the question gave an address's origin: a feed's
-    /// login removed. A server's own consent stays; its sign-out forgets it.
+    /// login removed. A server's own consent stays, also when its address is
+    /// the origin itself; its sign-out forgets it.
     static func forgetOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {
-        guard let origin = origin(of: address) else { return }
+        guard let origin = origin(of: address),
+              !KnownServers.configuredAddresses().contains(where: { key(of: $0.url) == origin }) else { return }
         forget(origin, defaults: defaults)
     }
 

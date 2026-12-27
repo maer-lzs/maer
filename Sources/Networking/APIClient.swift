@@ -815,12 +815,18 @@ final class APIClient {
         request.timeoutInterval = 15
         // Nothing goes to a public plain address without the consent.
         guard CleartextConsent.mayReach(baseURL.absoluteString) else { return .unreachable }
-        // bearable, because the outcome itself is the state: unreachable is an answer of this probe.
-        guard let (_, http) = try? await HTTP.data(for: request, lane: .stream, redirects: .sameHost(as: baseURL)),
-              let http else { return .unreachable }
+        let http: HTTPURLResponse?
+        do {
+            (_, http) = try await HTTP.data(for: request, lane: .stream, redirects: .sameHost(as: baseURL))
+        } catch {
+            Logger.library.notice("AUTH probe without an answer reason=\(FailureReason.of(error), privacy: .public)")
+            return .unreachable
+        }
+        guard let http else { return .unreachable }
         if (200...299).contains(http.statusCode) { return .authorized }
         if http.statusCode == 401 { return .rejected }
         // 502/503/504 are the proxy still coming up. Not an answer about us.
+        Logger.library.notice("AUTH probe says nothing about the sign-in status=\(http.statusCode)")
         return .unreachable
     }
 

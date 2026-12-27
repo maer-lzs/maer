@@ -35,6 +35,15 @@ same password again, Mär emptied the field without a word, and you had to type
 it twice. Now what you type counts. A password that only stood in the field
 still goes to no other server, and the page says why the field is empty.
 
+**A busy Pocket Casts is named as such.** When Pocket Casts was overloaded or
+down during an import, Mär said that it had changed its interface. Now it says
+that Pocket Casts is not reachable, and you can try again later.
+
+**Removing the login of a feed leaves your server alone.** When you had allowed
+your Pinchflat server or another source without encryption and removed the
+login of one feed from the same address, that server lost your permission too.
+Now it keeps it.
+
 **"Searching…" goes when nothing is searched any more.** When you emptied the
 search field of the podcast sources while a search was running, or cut it to
 one character, the line stayed for good. Now it stands only while the app

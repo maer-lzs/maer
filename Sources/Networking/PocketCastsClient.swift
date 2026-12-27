@@ -20,6 +20,15 @@ enum PocketCastsError: Error, LocalizedError {
         return .changed(door)
     }
 
+    /// What a status that is no success says of a door: 429 and 5xx come from
+    /// a service that is busy or down, every other one from a door that is
+    /// no longer the measured one.
+    static func refused(_ status: Int, at door: String) -> PocketCastsError {
+        guard status == 429 || (500...599).contains(status) else { return changedAt("\(door) \(status)") }
+        Logger.library.error("POCKETCASTS does not answer now at \(door, privacy: .public) status=\(status)")
+        return .unreachable
+    }
+
     var errorDescription: String? {
         switch self {
         case .loginRejected: String(localized: "Pocket Casts rejected the sign-in. Signed in with Apple or Google? Set a password on pocketcasts.com under “Forgot password” first.")
@@ -235,7 +244,7 @@ nonisolated enum PocketCastsClient {
             throw PocketCastsError.changedAt("login redirect")
         }
         if status == 401 || status == 403 { throw PocketCastsError.loginRejected }
-        guard (200...299).contains(status) else { throw PocketCastsError.changedAt("login \(status)") }
+        guard (200...299).contains(status) else { throw PocketCastsError.refused(status, at: "login") }
         guard let token = PocketCastsAPI.token(from: data) else { throw PocketCastsError.changedAt("login") }
         return token
     }
@@ -243,7 +252,7 @@ nonisolated enum PocketCastsClient {
     private static func post(_ url: String, json: [String: Any], token: String?, door: String,
                              wire: (URLRequest) async throws -> (Data, Int)) async throws -> Data {
         let (data, status) = try await wire(request(url, json: json, token: token))
-        guard (200...299).contains(status) else { throw PocketCastsError.changedAt("\(door) \(status)") }
+        guard (200...299).contains(status) else { throw PocketCastsError.refused(status, at: door) }
         return data
     }
 
@@ -253,7 +262,7 @@ nonisolated enum PocketCastsClient {
         var request = URLRequest(url: target)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, status) = try await wire(request)
-        guard (200...299).contains(status) else { throw PocketCastsError.changedAt("\(door) \(status)") }
+        guard (200...299).contains(status) else { throw PocketCastsError.refused(status, at: door) }
         return data
     }
 
