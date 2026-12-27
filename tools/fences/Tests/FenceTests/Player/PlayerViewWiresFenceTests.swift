@@ -65,6 +65,10 @@ extension SourceFences {
             Wire(ask: "scrubberSpan.landing(position: scrubValue, held: scrubGrip, now: scrubberGrip)", places: ["PlayerView.swift": 1]),
             // VoiceOver hears the lines of the bars, also of the folded one.
             Wire(ask: "coverWithProgressRing .accessibilityHidden(true)", places: ["MiniPlayerBar.swift": 1]),
+            // The time left of the sleep timer is named, a second time beside
+            // the title's own; only the moon tells them apart for the eye.
+            Wire(ask: ".accessibilityLabel(Text(verbatim: \"\\(String(localized: \"Sleep\")), \\(DurationText.remaining(seconds: sleep))\"))",
+                 places: ["MiniPlayerBar.swift": 1]),
             Wire(ask: ".accessibilityLabel(Text(verbatim: Self.spoken(title: title, fill: fill).label))", places: ["IdleMiniBar.swift": 1]),
             Wire(ask: ".accessibilityValue(Self.spoken(title: title, fill: fill).value", places: ["IdleMiniBar.swift": 1]),
             Wire(ask: "BookmarkSheetState.empty(answered: answered, kept: kept)", places: ["BookmarksSheet.swift": 1]),

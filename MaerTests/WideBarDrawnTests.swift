@@ -61,12 +61,14 @@ struct WideBarDrawnTests {
         columns.flatMap { x in rows.map { drawn[x, $0].spread } }.max() ?? 0
     }
 
-    private static func drawn(_ model: PlayerViewModel, style: UIUserInterfaceStyle = .light) async throws -> DrawnSurface.Pixels {
+    private static func drawn(_ model: PlayerViewModel, style: UIUserInterfaceStyle = .light,
+                              text: DynamicTypeSize = .large) async throws -> DrawnSurface.Pixels {
         let view = VStack(spacing: 0) {
             Spacer(minLength: 0)
             bar(model)
         }
         .tint(Color(red: 1, green: 0, blue: 0))
+        .environment(\.dynamicTypeSize, text)
         .ignoresSafeArea()
         return try await DrawnSurface.inWindow(view, size: size, style: style) { window in
             // The bar learns its width with its first layout, and only then
@@ -124,6 +126,32 @@ struct WideBarDrawnTests {
         #expect(Self.spread(without, Self.lines) < 40, "the precondition: the lines carry no tint without a timer")
         let running = try await Self.drawn(Self.model(sleep: 600, chapter: chapter))
         #expect(Self.spread(running, Self.lines) > 120, "nothing in the bar says that the timer runs")
+    }
+
+    @Test("at the largest text the number of the speed stands whole: two speeds of one length look different")
+    func theSpeedStandsWholeAtTheLargestText() async throws {
+        let slower = try await Self.drawn(Self.model(rate: 1.25), text: .accessibility5)
+        let faster = try await Self.drawn(Self.model(rate: 1.75), text: .accessibility5)
+        let apart = Self.speed.reduce(0) { sum, x in
+            // The bar is higher at this size, so its whole height is read.
+            sum + (0..<slower.height).filter { abs(slower[x, $0].brightest - faster[x, $0].brightest) > 100 }.count
+        }
+        #expect(apart > 10, "1.25× and 1.75× are cut to the same picture")
+    }
+
+    @Test("the time left of the timer takes no second line on a small iPhone at the largest text", arguments: [true, false])
+    func theTimeLeftKeepsOneLine(chapter: Bool) {
+        func height(sleep: TimeInterval?) -> CGFloat {
+            let bar = Self.bar(Self.model(sleep: sleep, chapter: chapter))
+                .environment(\.dynamicTypeSize, .accessibility5)
+                .environment(\.horizontalSizeClass, .compact)
+                .environment(\.verticalSizeClass, .regular)
+            return DrawnSurface.size(bar, width: 351).height
+        }
+        let without = height(sleep: nil)
+        #expect(without > 0, "the precondition: the bar is drawn")
+        // The moon may stand a little higher than the line, a second line is 40 and more.
+        #expect(height(sleep: 600) < without + 20, "the bar grows with the timer")
     }
 }
 #endif
