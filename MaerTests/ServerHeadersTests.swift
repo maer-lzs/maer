@@ -36,6 +36,22 @@ struct ServerHeaderRuleTests {
         #expect(header("https://h.example:443/abs/api") == "X-Abs", "the default port written out is the same server")
     }
 
+    @Test("Origin: a path that climbs out of the server's own, written plainly or encoded, is another server's; one that stays inside is its own",
+          arguments: ["https://h.example/abs/../other", "https://h.example/abs/%2e%2e/other", "https://h.example/abs/%2E%2E/other",
+                      "https://h.example/abs/x/../../other", "https://h.example/abs/..%2Fother", "https://h.example/abs//../other"])
+    func aClimbingPathIsAnothers(url: String) throws {
+        #expect(header(url) == "X-Root")
+        let sent = ServerHeaderRule.applied(URLRequest(url: try #require(URL(string: url))), entries: Self.entries)
+        #expect(sent.value(forHTTPHeaderField: "X-Abs") == nil, "the other server is sent the headers of this one")
+    }
+
+    @Test("Origin: dots that stay under the server's path, and names that begin with dots, are its own; a climb into the path from outside is not",
+          arguments: [("https://h.example/abs/x/../y", "X-Abs"), ("https://h.example/abs/./y", "X-Abs"), ("https://h.example/abs/x%2f..%2Fy", "X-Abs"),
+                      ("https://h.example/abs/..x/y", "X-Abs"), ("https://h.example/other/../abs/y", "X-Root")])
+    func dotsInsideStay(url: String, name: String) {
+        #expect(header(url) == name)
+    }
+
     @Test("Names: what the app sets itself and what is no HTTP token is refused")
     func namesTheAppSetsAreRefused() {
         for name in ["Authorization", "user-agent", "Content-Type", "Content-Length", "Cookie", "Host", "", "Bad Name", "X-ä"] {
