@@ -132,5 +132,29 @@ struct PodcastMarkOnServerTests {
         #expect(podcastMarkOnServer([Self.item], true, router: Self.router(provider), server: provider) == nil)
         #expect(Self.queued.isEmpty && server.server.requests.isEmpty)
     }
+
+    /// The provider itself, not only the way to it: without a noted account
+    /// and without an access there is nobody a mark could wait for. An access
+    /// that cannot be read now is no sign-out, its mark waits.
+    @Test("without an account and an access no mark waits, a place in the queue stays; an access that cannot be read lets it wait",
+          .timeLimit(.minutes(1)), arguments: [1, 2], [false, true])
+    func nobodyIsOwedAMark(count: Int, unread: Bool) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        server.change { $0.failing = [.write]; $0.refusal = 403 }
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
+        let client = APIClient(baseURL: server.server.url())
+        client.accessUnknown = unread
+        let provider = ABSPodcastProvider.witness(client: client)
+        let queue = SyncQueue(storage: RewindStartTests.Waiting(), defaults: AppStorageKeys.store)
+        provider.standQueue = { queue }
+        await queue.enqueue(itemId: Self.episode, currentTime: 200, duration: 600, isFinished: false)
+        let ids = [Self.episode, PodcastServerStandIn.episode(2, of: "one")].prefix(count)
+        let items = ids.map { LibraryItem(id: $0, media: nil, addedAt: nil) }
+        if count == 1 { await provider.setPlayed(items[0], true) } else { await provider.setPlayed(items, true) }
+        #expect(Self.queued == (unread ? Dictionary(uniqueKeysWithValues: ids.map { ($0, true) }) : [:]), "a mark of nobody waits for the next sign-in")
+        #expect((queue.pendingUpdate(itemId: Self.episode) == nil) == unread, "a mark of nobody took a waiting place")
+        #expect(unread || !server.server.requests.contains { $0.method == "PATCH" }, "it was sent to a server nobody is signed in to")
+    }
 }
 #endif
