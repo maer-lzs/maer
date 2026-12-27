@@ -20,9 +20,12 @@ struct WideBarDrawnTests {
     /// The bar is 60 high; its rounded ends and edges are left out.
     static let rows = 110..<150
     /// The buttons from the right edge: 12 of padding, play 44, a gap of 16,
-    /// then the tools with 44 each, the speed the widest of them.
+    /// then the tools with 44 each, the speed the widest of them, with ground
+    /// of its own before the sign of Up Next.
     static let play = 844..<888
-    static let speed = 688..<740
+    static let speed = 680..<732
+    /// From the ground before the speed to the end of Up Next.
+    static let speedAndQueue = 670..<784
     static let skips = 560..<640
     static let everyButton = 560..<900
     /// The two lines of text, right of the ring around the cover.
@@ -52,7 +55,7 @@ struct WideBarDrawnTests {
     }
 
     /// The darkest and the brightest value drawn in some columns.
-    private static func ink(_ drawn: DrawnSurface.Pixels, _ columns: Range<Int>) -> (dark: Int, bright: Int) {
+    private static func ink(_ drawn: DrawnSurface.Pixels, _ columns: Range<Int>, _ rows: Range<Int> = Self.rows) -> (dark: Int, bright: Int) {
         let values = columns.flatMap { x in rows.map { drawn[x, $0].brightest } }
         return (values.min() ?? 0, values.max() ?? 0)
     }
@@ -72,11 +75,13 @@ struct WideBarDrawnTests {
         .ignoresSafeArea()
         return try await DrawnSurface.inWindow(view, size: size, style: style) { window in
             // The bar learns its width with its first layout, and only then
-            // it is the wide one with the skips.
+            // it is the wide one with the skips. At an accessibility size it is
+            // higher, and the number of the speed stands above the usual rows.
             await eventually("the wide bar is drawn") {
+                let rows = text.isAccessibilitySize ? 0..<Int(size.height) : Self.rows
                 let now = try? DrawnSurface.pixels(window)
                 return [skips, speed, play].allSatisfy { columns in
-                    now.map { ink($0, columns) }.map { $0.bright - $0.dark > 100 } ?? false
+                    now.map { ink($0, columns, rows) }.map { $0.bright - $0.dark > 100 } ?? false
                 }
             }
             return try DrawnSurface.pixels(window)
@@ -118,6 +123,22 @@ struct WideBarDrawnTests {
     func theSpeedIsANumber() async throws {
         let one = try await Self.speedWidth(1), quarter = try await Self.speedWidth(1.25)
         #expect(one > 0 && quarter > one + 8, "1× is \(one) wide, 1.25× is \(quarter)")
+    }
+
+    @Test("ground stands between the number of every speed and the sign for Up Next, which does not move with the speed")
+    func theNumberKeepsItsDistance() async throws {
+        var signs: Set<Int> = []
+        for rate in SpeedMenu.rates {
+            let picture = try await Self.drawn(Self.model(rate: Float(rate)))
+            let ground = picture[Self.speedAndQueue.lowerBound, Self.rows.lowerBound].brightest
+            let inked = Self.speedAndQueue.filter { x in Self.rows.contains { ground - picture[x, $0].brightest > 80 } }
+            // The widest ground between two columns with ink is the one
+            // before the sign; the digits stand closer.
+            let widest = try #require(zip(inked, inked.dropFirst()).max { $0.1 - $0.0 < $1.1 - $1.0 })
+            #expect(widest.1 - widest.0 - 1 >= 13, "\(rate): only \(widest.1 - widest.0 - 1) before the sign")
+            signs.insert(widest.1)
+        }
+        #expect(signs.count == 1, "the sign moves with the speed: \(signs.sorted())")
     }
 
     @Test("while the timer runs the time left stands by the title, also in an episode without chapters", arguments: [true, false])

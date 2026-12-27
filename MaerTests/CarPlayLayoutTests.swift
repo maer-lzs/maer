@@ -233,7 +233,7 @@ struct CarPlayLayoutTests {
         #expect(car.contains("case .catalogTrack(let id): if let title = await catalogTitle(id)"),
                 "a catalogue title goes into the row without its name")
         #expect(!car.contains("session.playableItem(forId: id)"), "the car shows a title it cannot name")
-        #expect(car.contains("let label = SpeedMenu.label(rate) + \"×\""), "the speed button does not carry the app's label")
+        #expect(car.contains("let label = SpeedText.text(rate)"), "the speed button does not carry the app's label")
         #expect(!car.contains("CPNowPlayingPlaybackRateButton {"), "the system's rate button shows no speed of the app")
     }
 

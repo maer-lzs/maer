@@ -164,6 +164,9 @@ extension SourceFences {
                  offender: "LibraryViewModel.baseSeriesName(name)", within: "Sources/ViewModels/SearchDeck.swift"),
             Form(name: "the book page naming its entry past the detail", pattern: #"entry\.item\.(title|author)\b"#,
                  offender: "Text(entry.item.title)", within: "Sources/Views/BookDetailScreen.swift"),
+            // `SpeedText` knows the decimal mark of the language.
+            Form(name: "a speed", pattern: "×\"",
+                 offender: "Text(\"\\(rate)×\")", places: ["Sources/Models/SpeedText.swift": 1]),
         ]
 
         @Test("a form with one place is written nowhere else", arguments: forms)
