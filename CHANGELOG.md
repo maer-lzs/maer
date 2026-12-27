@@ -502,6 +502,10 @@ Switched on again, the page loads by itself.
 Musopen whose source you switched off used to count as gone. Now it says that
 the source is off.
 
+**What is yours keeps playing.** Switch a source off, and a title you already
+began or put into a playlist still plays. For Jamendo and Musopen that ended
+with the next start of the app.
+
 **The popular readings of LibriVox are complete.** When you chose several
 languages, the full list left titles out. Now it shows them all, and when one
 language cannot be loaded, the list says so and Retry asks again.

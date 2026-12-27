@@ -1155,12 +1155,13 @@ final class FreeCatalogProvider: AudioProvider {
         }
         if itemId.hasPrefix(FreeCatalog.jamendoPrefix) {
             // A track no row showed this session, named by a shared link:
-            // asked once, live, while the source is on.
-            if jamendoTracks[itemId] == nil, jamendoAllowed(),
+            // asked once, live, while the source is on or the title is the person's own.
+            let mayAsk = jamendoAllowed() || isOwn(itemId)
+            if jamendoTracks[itemId] == nil, mayAsk,
                let fetched = try await fetchJamendoTrack(String(itemId.dropFirst(FreeCatalog.jamendoPrefix.count))) {
                 _ = remember(track: fetched)
             }
-            if jamendoTracks[itemId] == nil, !jamendoAllowed() { throw FreeCatalog.SourceSwitchedOff() }
+            if jamendoTracks[itemId] == nil, !mayAsk { throw FreeCatalog.SourceSwitchedOff() }
             guard let track = jamendoTracks[itemId], let audio = track.audio, !audio.isEmpty else {
                 throw URLError(.resourceUnavailable)
             }
@@ -1241,14 +1242,15 @@ final class FreeCatalogProvider: AudioProvider {
 
     /// A Musopen recording plays as one track from its MP3. One no row
     /// showed this run (kept, linked) is asked once by its page id, while
-    /// the source is on; a file that is gone or no longer passes the
-    /// licence rule does not open.
+    /// the source is on or the recording is the person's own; a file that is
+    /// gone or no longer passes the licence rule does not open.
     private func musopenDetail(itemId: String, pageId: Int) async throws -> LibraryItemDetail {
-        if musopenRecordings[itemId] == nil, musopenAllowed(),
+        let mayAsk = musopenAllowed() || isOwn(itemId)
+        if musopenRecordings[itemId] == nil, mayAsk,
            let fetched = try await fetchMusopenRecording(pageId), fetched.itemId == itemId {
             remember(recording: fetched)
         }
-        if musopenRecordings[itemId] == nil, !musopenAllowed() { throw FreeCatalog.SourceSwitchedOff() }
+        if musopenRecordings[itemId] == nil, !mayAsk { throw FreeCatalog.SourceSwitchedOff() }
         guard let recording = musopenRecordings[itemId] else { throw URLError(.resourceUnavailable) }
         let detail = LibraryItemDetail(
             id: itemId,
