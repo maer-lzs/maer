@@ -107,6 +107,17 @@ struct AudioSniffingTests {
         #expect(try sniff([UInt8]("{\"error\":\"not found\"}".utf8)) == nil)
     }
 
+    /// The mark at the start of a text of two bytes a letter, FF FE, has the bits of a
+    /// frame header.
+    @Test("a page of text in UTF-16 is no audio, in either order of its bytes", arguments: [String.Encoding.utf16LittleEndian, .utf16BigEndian])
+    func rejectsTextInUTF16(_ encoding: String.Encoding) throws {
+        let mark: [UInt8] = encoding == .utf16LittleEndian ? [0xFF, 0xFE] : [0xFE, 0xFF]
+        for text in ["<html><body>error", "{\"error\":\"not found\"}", "Not found"] {
+            let encoded = try #require(text.data(using: encoding))
+            #expect(try sniff(mark + [UInt8](encoded)) == nil, "it counts as audio: \(text)")
+        }
+    }
+
     @Test func rejectsTooShortFile() throws {
         #expect(try sniff([0x49, 0x44]) == nil)
     }
@@ -120,7 +131,9 @@ struct AudioSniffingTests {
     @Test(arguments: [
         // (second byte, expected extension): all layer-bit combinations
         (UInt8(0xF1), "aac"), (UInt8(0xF9), "aac"),
-        (UInt8(0xFB), "mp3"), (UInt8(0xFA), "mp3"), (UInt8(0xF3), "mp3"), (UInt8(0xE2), "mp3")
+        (UInt8(0xFB), "mp3"), (UInt8(0xFA), "mp3"), (UInt8(0xF3), "mp3"), (UInt8(0xE2), "mp3"),
+        // The neighbours of FE, the mark of such a text.
+        (UInt8(0xFC), "mp3"), (UInt8(0xFD), "mp3"), (UInt8(0xFF), "mp3")
     ])
     func classifiesSyncWords(second: UInt8, expected: String) {
         #expect(DownloadManager.classifyFrameSync([0xFF, second]) == expected)
