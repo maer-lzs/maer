@@ -37,6 +37,64 @@ struct SubscribeTapTests {
         #expect(SubscribeTap.server(failure: "Feed: timeout") == .failed(sentence: "Feed: timeout"))
     }
 
+    nonisolated enum Ending: CaseIterable, Sendable {
+        case refused, handshake, certificate, offline, noHost, timedOut, cut, notFound, signIn
+
+        var code: URLError.Code? {
+            switch self {
+            case .refused: .cannotConnectToHost
+            case .handshake: .secureConnectionFailed
+            case .certificate: .serverCertificateUntrusted
+            case .offline: .notConnectedToInternet
+            case .noHost: .cannotFindHost
+            case .timedOut: .timedOut
+            case .cut: .networkConnectionLost
+            case .notFound, .signIn: nil
+            }
+        }
+    }
+
+    /// The whole way of an address someone typed: the request's own error,
+    /// the door of the local subscriptions, the answer of the tap.
+    @Test("an address typed with http whose server has no https says so, a wrong certificate is named, everything else keeps its sentence",
+          .ownStores, arguments: Ending.allCases, ["http://", "https://", ""])
+    func theReasonOfAFeedThatDidNotLoad(_ ending: Ending, typed: String) async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: AppStorageKeys.store, isTheApp: false)
+        subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
+        await subs.ensureLoaded()
+        subs._testFeedFetcher = { url in
+            await PodcastSubscriptions.fetchOutcome(feedURL: url) { _, _, _, _ in
+                if let code = ending.code { throw URLError(code) }
+                return (Data(), HTTPURLResponse(url: url, statusCode: ending == .signIn ? 401 : 404, httpVersion: nil, headerFields: nil))
+            }
+        }
+        let tap = await SubscribeTap.subscribe(typed + "feeds.example.org/show.xml", read: {}, goesToServer: { _ in false },
+                                               here: { await subs.subscribeUnlessOnServer(urlString: $0) }).tap
+        let noHTTPS = String(localized: "This feed cannot be reached over an encrypted connection (no https), so Mär does not load it.")
+        let certificate = String(localized: "Secure connection failed (certificate problem). Is HTTPS set up correctly on the server?")
+        let expected = switch ending {
+        case .refused, .handshake, .certificate: typed == "http://" ? noHTTPS : ending == .certificate ? certificate : ""
+        default: ""
+        }
+        let said = String(describing: tap)
+        #expect(!standing(tap))
+        #expect(said.contains(noHTTPS) == (expected == noHTTPS) && said.contains(certificate) == (expected == certificate), "\(said)")
+        if expected.isEmpty { #expect(tap == .failed(sentence: String(localized: "This podcast could not be loaded. Try again later."))) }
+    }
+
+    /// One of the person's own servers is asked over http as typed: its
+    /// refusal says nothing of https.
+    @Test("a refusal of an address asked over http does not blame https", .ownStores)
+    func aRefusalOverHTTPIsNoReason() async throws {
+        let feed = try #require(URL(string: "http://127.0.0.1/feed.xml"))
+        let outcome = await PodcastSubscriptions.fetchOutcome(feedURL: feed) { _, _, _, _ in throw URLError(.cannotConnectToHost) }
+        guard case .failed(.unreachable) = outcome else { Issue.record("\(outcome)"); return }
+    }
+
     /// The tap's end on the remembered episodes, per answer: the browsed
     /// half and the kept rows stay unless a subscription stands, and a
     /// failure is said.

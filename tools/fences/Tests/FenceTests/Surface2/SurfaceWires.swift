@@ -379,6 +379,8 @@ extension SourceFences.SurfacePlaceFenceTests {
                 otherwise: "a premium feed is said to stay on this device alone"),
         Passage(text: "Access is embedded in the feed URL (token). This feed is never synced to a gpodder server.", places: ["Sources/Views/PodcastSourceView.swift": 1],
                 otherwise: "a feed with a token is said to stay on this device alone"),
+        Passage(text: "urlError = notReachedSentence ?? String(localized: \"Could not load this feed. Check the URL or login.\")", places: ["Sources/Views/PodcastSourceView.swift": 1],
+                otherwise: "adding a feed blames the login where its server has no https"),
         Passage(text: "Feeds work without any account. iCloud or Mär Sync keeps your subscriptions the same on your devices.", places: ["Sources/Views/SourceMapCard.swift": 1],
                 otherwise: "the subscriptions are said to need a server"),
     ]
