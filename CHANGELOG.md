@@ -326,6 +326,10 @@ log of a server in between.
 for example because it converts it first, Mär waits up to a minute instead of
 saying that the title could not be loaded.
 
+**Your Jellyfin server converts a song only once.** When it has to convert a
+file for your device, it began to do so twice at every start, which could hold
+up the first sound. Now it begins once.
+
 **A playlist goes into Up Next as its songs.** Wherever you queue a playlist
 of your music server, its songs now stand there one by one.
 

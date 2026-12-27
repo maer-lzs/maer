@@ -261,7 +261,7 @@ extension SourceFences {
                 "Lyrics.swift": "a 404 of the open service is its no for one song, which the cache keeps; everything else but 200 is a failed outcome it refuses to remember",
                 "HostCourtesyRule.swift": "429 and 503 both tell the whole host to rest; for the rule 503 is a failing server, here it is a pause",
                 "HostCourtesy.swift": "any answer below 400 ends a host's rest; a range of the courtesy, not a meaning of a refusal",
-                "ServerHeaders.swift": "any answer below 500 says a host is there while a stream's first byte is awaited, a 200 as well as a 401; the meaning has no word for it",
+                "ServerHeaders.swift": "any answer below 500 says a host is there while a stream's first byte is awaited, a 200 as well as a 401; and of the answers to HEAD only a 401 stands like that of GET, a 403 may be a proxy that takes GET alone; the meaning has no word for either",
                 "PodcastFeedLiveness.swift": "the status a directory saw last, not an answer to us: 0 never reached and 400 up stuck are gone, which only orders a row",
                 "MaerSyncFrame.swift": "a frame's status is checked to be a status at all (100 to 599) before the answer reads it",
                 "MaerSyncSignIn.swift": "the sign-in probe of the service: 200 reached, 403 blocked on this network, the service's own sentences",

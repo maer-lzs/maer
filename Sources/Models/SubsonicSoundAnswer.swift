@@ -21,11 +21,16 @@ nonisolated enum SubsonicSoundAnswer {
         return !messages.contains(kind) && !kind.hasSuffix("+json") && !kind.hasSuffix("+xml")
     }
 
-    /// The address of a song at one of the two music servers
-    /// (`JellyfinClient.streamURL` builds the second form).
+    /// The address of a song at one of the two music servers.
     private static func isASong(_ url: URL) -> Bool {
+        SignInReach.isSubsonic(url) || isAtJellyfin(url)
+    }
+
+    /// The address of a song at a Jellyfin server, as
+    /// `JellyfinClient.streamURL` builds it for a stream and a download.
+    static func isAtJellyfin(_ url: URL) -> Bool {
         let path = url.pathComponents.suffix(3)
-        return SignInReach.isSubsonic(url) || (path.count == 3 && path.first == "Audio" && path.last == "universal")
+        return path.count == 3 && path.first == "Audio" && path.last == "universal"
     }
 
     private static let messages: Set = ["html", "json", "xml", "javascript", "x-javascript", "ecmascript"]

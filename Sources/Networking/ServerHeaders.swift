@@ -354,8 +354,8 @@ nonisolated enum ServerHeaders {
     /// The request to the end of a server's redirects, for the two ways
     /// that follow a redirect without asking (a stream asset and the
     /// background session of the downloads, measured). The address is
-    /// asked once over the HTTP door with `Range: bytes=0-0`, reading the
-    /// head of the answer and no body, where a
+    /// asked over the HTTP door (`endAddress(of:)`), reading the head of
+    /// the answer and no body, where a
     /// redirect passes the rule: an end at the server keeps the request with
     /// its headers; an end anywhere else gets a bare request, without the
     /// server's headers and without the source's sign-in (the request that
@@ -407,7 +407,8 @@ nonisolated enum ServerHeaders {
 
     /// The address at the end of a request's redirects, or nil when it
     /// cannot be asked. Asked once over the HTTP door with
-    /// `Range: bytes=0-0`; only the head of the answer is read, because a
+    /// `Range: bytes=0-0`, a song of Jellyfin with HEAD first (`askedEnd`);
+    /// only the head of the answer is read, because a
     /// server that ignores the range sends the whole file, or a transcoded
     /// stream without end. The door drops `Authorization` at a redirect, so
     /// the question itself carries a sign-in to no other host.
@@ -472,29 +473,54 @@ nonisolated enum ServerHeaders {
         return false
     }
 
-    /// The one question for the end; nil when it failed.
+    /// The question for the end; nil when it failed. Jellyfin is asked with
+    /// HEAD: a GET, also one for a single byte, begins a conversion of a file
+    /// the server converts (measured with 10.7.7 and 12.4.0). HEAD counts
+    /// where it finds the end, and where the sign-in is refused, as GET would
+    /// be. After every other answer, and after none, the range is asked as
+    /// everywhere else, in the time that is left: something in front of the
+    /// server may take GET alone, and that says nothing about a redirect.
     private static func askedEnd(of request: URLRequest, at url: URL) async -> URL? {
+        guard SubsonicSoundAnswer.isAtJellyfin(url) else {
+            return await answeredEnd(of: request, at: url, method: "GET", within: slowEndLimit).end
+        }
+        let began = ContinuousClock.now
+        let head = await answeredEnd(of: request, at: url, method: "HEAD", within: slowEndLimit)
+        if let status = head.status, status == 401 || (status < 400 && head.end != nil) { return head.end }
+        let left = slowEndLimit - began.duration(to: .now) / .seconds(1)
+        guard !Task.isCancelled, left >= 1 else { return nil }
+        Logger.library.notice("SERVERHEADERS end asked again with a range host=\(url.host ?? "-", privacy: .public) headStatus=\(head.status ?? 0)")
+        return await answeredEnd(of: request, at: url, method: "GET", within: left).end
+    }
+
+    /// One question for the end: where the answer came from, nil when none
+    /// came or it is no end, and its status. A GET asks for one byte. The
+    /// length is not read: Jellyfin 10.7.7 names none to a HEAD.
+    private static func answeredEnd(of request: URLRequest, at url: URL, method: String,
+                                    within limit: TimeInterval) async -> (end: URL?, status: Int?) {
         var probe = request
-        probe.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        probe.timeoutInterval = slowEndLimit
+        probe.httpMethod = method
+        if method == "GET" { probe.setValue("bytes=0-0", forHTTPHeaderField: "Range") }
+        probe.timeoutInterval = limit
         do {
             let (bytes, response) = try await HTTP.bytes(for: probe)
             bytes.task.cancel()
+            let status = (response as? HTTPURLResponse)?.statusCode
             // An answer that still names a `Location` is a redirect the door
             // did not follow: it would hand the sign-in in the address to
             // another host (`SignInReach.next`).
             if (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location") != nil {
                 Logger.library.notice("SERVERHEADERS end not followed host=\(url.host ?? "-", privacy: .public)")
-                return nil
+                return (nil, status)
             }
             guard SubsonicSoundAnswer.counts(type: response.mimeType, asked: url) else {
                 Logger.library.notice("SERVERHEADERS end is no sound host=\(response.url?.host ?? "-", privacy: .public)")
-                return nil
+                return (nil, status)
             }
-            return response.url ?? url
+            return (response.url ?? url, status)
         } catch {
             Logger.library.notice("SERVERHEADERS end unknown host=\(url.host ?? "-", privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
-            return nil
+            return (nil, nil)
         }
     }
 
