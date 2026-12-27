@@ -295,7 +295,9 @@ nonisolated enum RadioBrowserClient {
             for (index, code) in countryCodes.enumerated() {
                 group.addTask {
                     do {
-                        return (index, .hit(try await ask(code, limit)))
+                        // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
+                        let stations = try await ask(code, limit)
+                        return (index, .hit(stations))
                     } catch {
                         if error.isCancellation { return (index, .cancelled) }
                         Logger.library.notice("RADIO genre country \(code, privacy: .public) failed: \(FailureReason.of(error), privacy: .public)")

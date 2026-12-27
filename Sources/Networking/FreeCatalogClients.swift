@@ -856,7 +856,9 @@ nonisolated enum CatalogShelfSource {
                     // may empty for language reasons what the stock path
                     // shows.
                     do {
-                        return (topic, .success(try await askTopic(topic, page)))
+                        // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
+                        let answer = try await askTopic(topic, page)
+                        return (topic, .success(answer))
                     } catch {
                         return (topic, .failure(error))
                     }
@@ -996,9 +998,11 @@ nonisolated enum ArchiveOrgClient {
                 for (index, code) in codes.enumerated() {
                     group.addTask {
                         do {
-                            return (index, .success(try await popularLibriVox(
+                            // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
+                            let docs = try await popularLibriVox(
                                 rows: rowsPerLanguage,
-                                languageCodes: code.isEmpty ? [] : [code], page: page, fetch: fetch)))
+                                languageCodes: code.isEmpty ? [] : [code], page: page, fetch: fetch)
+                            return (index, .success(docs))
                         } catch { return (index, .failure(error)) }
                     }
                 }

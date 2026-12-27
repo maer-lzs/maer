@@ -566,7 +566,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             let results = await withTaskGroup(of: (ListedShow, Result<LibraryItemDetail, Error>).self) { group in
                 for show in batch {
                     group.addTask {
-                        do { return (show, .success(try await detail(show.id))) } catch { return (show, .failure(error)) }
+                        do {
+                            // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
+                            let loaded = try await detail(show.id)
+                            return (show, .success(loaded))
+                        } catch { return (show, .failure(error)) }
                     }
                 }
                 var out: [(ListedShow, Result<LibraryItemDetail, Error>)] = []
