@@ -32,7 +32,8 @@ extension GPodderClient {
     /// Asks the server's open page whether it is a Nextcloud, without the
     /// sign-in; nil when no answer came. A yes is remembered for the address,
     /// a no is not: a login page in front of the server answers so too.
-    /// `remembers: false` asks for an address that is only typed yet.
+    /// `remembers: false` asks for an address that is only typed yet, and
+    /// says where that server redirects to.
     func recognisesNextcloud(remembers: Bool = true) async throws -> Bool? {
         guard !isGpodderNet, let url = Self.address(base: config.baseURL, path: NextcloudServer.statusPath) else { return false }
         var asked = URLRequest(url: url)
@@ -40,11 +41,12 @@ extension GPodderClient {
         do {
             let (body, answer) = try await exchange(asked)
             guard let answer else { return nil }
-            guard answer.statusCode == 200, answer.url?.host()?.lowercased() == url.host()?.lowercased(), NextcloudServer.isStatus(body) else {
+            guard answer.statusCode == 200, NextcloudServer.isStatus(body) else {
                 return answer.statusCode < 500 ? false : nil
             }
         } catch {
             if error.isCancellation { throw error }
+            if !remembers, case GPodderError.redirected = error { throw error }
             Logger.gpodder.notice("GPODDER not known whether the server is a Nextcloud: \(FailureReason.of(error), privacy: .public)")
             return nil
         }

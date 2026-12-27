@@ -79,6 +79,7 @@ you entered `example.org`, and your server sends every request on to
 tells you where your server redirects to, in the settings and on the page of
 your music or books, with the folder where it has one. If that is your server,
 enter this address and sign in.
+For podcasts over gpodder or Nextcloud, Mär says this when it syncs.
 Until then your sign-in, your downloads and the places that wait to be sent
 stay. The same name at another port, and the way from http to https, go on as
 before. A sign-in page in front of your server, such as Authelia or Cloudflare

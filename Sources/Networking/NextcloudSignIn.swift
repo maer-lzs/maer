@@ -247,11 +247,10 @@ extension GPodderClient {
         return asked
     }
 
-    /// Asked once, and followed only on the server's own host: the word and
-    /// the password go to no other.
+    /// Asked once: an access is handed out and given back only once.
     private func askedOnce(_ request: URLRequest) async throws -> (Data, Int) {
         do {
-            let (body, answer) = try await exchange(request, staysHome: true)
+            let (body, answer) = try await exchange(request)
             guard let answer else { throw GPodderError.network }
             return (body, answer.statusCode)
         } catch {

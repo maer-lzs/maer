@@ -12,7 +12,7 @@ import OSLog
 /// Basic (at the API login also sets a session cookie, sent along by the
 /// shared cookie store). Pure transport. The reconcile logic lives in
 /// `GPodderSync`.
-enum GPodderError: Error, LocalizedError, ReportedStatus {
+enum GPodderError: Error, LocalizedError, ReportedStatus, SaysForeignRedirect {
     case badURL, network, status(Int), badPayload
     /// A 401 or 403 that survived the login retry: the credentials, or a
     /// block on this network. The number rides along.
@@ -35,6 +35,8 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
     case signInElsewhere
     /// Nobody allowed the sign-in in the browser in time.
     case signInRanOut
+    /// Another host was named for the request, and the way ends there.
+    case redirected(ForeignRedirect)
     var errorDescription: String? {
         switch self {
         case .colonInUserName: return String(localized: "A gpodder user name cannot contain a colon.")
@@ -47,6 +49,7 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
         case .accountDisabled: return String(localized: "This account is locked on the server. Ask whoever runs the server.")
         case .noBrowserSignIn: return String(localized: "This server does not work with the browser. Enter your username and password above.")
         case .signInElsewhere: return String(localized: "Your Nextcloud sent Mär to another address, so Mär stopped. In Nextcloud, under Security, create an app password. Enter it above with your username.")
+        case .redirected(let redirect): return redirect.sentence
         case .signInRanOut: return String(localized: "Signing in took too long. Please start again.")
         case .tooManyAttempts: return String(localized: "The server is not taking sign-ins right now. Try again in a few minutes.")
         case .signIn: return String(localized: "The gpodder server rejected the login.")
@@ -69,6 +72,11 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
 
     /// The same number: both carry an HTTP status.
     var reportedStatus: Int? { reportedCode }
+
+    var foreignRedirect: ForeignRedirect? {
+        if case .redirected(let redirect) = self { return redirect }
+        return nil
+    }
 }
 
 /// An episode action from the server response (`GET episodes`).
@@ -306,10 +314,10 @@ final class GPodderClient {
         return req
     }
 
-    /// One question over the wire, whatever the server speaks. `staysHome`
-    /// follows a redirect only on the server's own host, for what carries an
-    /// access past the header of the sign-in.
-    func exchange(_ req: URLRequest, staysHome: Bool = false) async throws -> (Data, HTTPURLResponse?) {
+    /// One question over the wire, whatever the server speaks. It follows a
+    /// redirect only where the sign-in may go: what another host answers says
+    /// nothing about the sign-in or the server, and is not even asked for.
+    func exchange(_ req: URLRequest) async throws -> (Data, HTTPURLResponse?) {
         // Nothing goes to a public plain address without the consent: the
         // password rides in every request (Basic).
         guard CleartextConsent.mayReach(config.baseURL.absoluteString) else {
@@ -319,8 +327,21 @@ final class GPodderClient {
         // No door-side retry: this client runs its own loop, which knows
         // that a 401 may mean "log in first" and retries after the login.
         let own = config.baseURL
-        let redirects = staysHome ? RedirectGuard { SignInReach.mayCarry(own: own, target: $0) } : nil
-        return try await HTTP.data(for: req, lane: .cookies, retry: false, redirects: redirects)
+        let redirects = RedirectGuard { SignInReach.mayCarry(own: own, target: $0) }
+        let answer: (Data, HTTPURLResponse?)
+        do {
+            answer = try await HTTP.data(for: req, lane: .cookies, retry: false, redirects: redirects)
+        } catch {
+            if !error.isCancellation { RedirectFindings.shared.note(nil, server: own) }
+            throw error
+        }
+        let foreign = redirects.foreignRedirect(of: own)
+        RedirectFindings.shared.note(foreign, server: own)
+        if redirects.refused {
+            Logger.gpodder.error("GPODDER redirect refused, another host or no longer encrypted: the sign-in stays with \(own.host ?? "-", privacy: .public)")
+        }
+        if let foreign { throw GPodderError.redirected(foreign) }
+        return answer
     }
 
     /// `repeatable: false` for a write the server stores each time it
