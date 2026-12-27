@@ -162,6 +162,39 @@ struct CatalogStandsTests {
         #expect(FreeCatalog.isGone(gone), "a title the source no longer has is not gone")
     }
 
+    /// The first start of a run after a restart: no row showed the title, so
+    /// its source has to name the sound. Continue, a playlist and the queue
+    /// all open through this one question.
+    @Test("a title begun or in a playlist opens after a restart with its source switched off; any other is not asked for",
+          .ownStores, arguments: ["jam:5", "mso:7"], ["begun", "listed", "neither"])
+    func anOwnTitleGoesOn(id: String, way: String) async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let provider = Self.provider(folder)
+        var asked = 0
+        provider.jamendoAllowed = { false }
+        provider.musopenAllowed = { false }
+        provider.fetchJamendoTrack = { asked += 1; return JamendoTrack(id: $0, name: "N", artist_name: "A", image: nil,
+                                                                      audio: "https://example.org/a.mp3", shareurl: nil, duration: 200) }
+        provider.fetchMusopenRecording = { page in
+            asked += 1
+            return MusopenCatalog.Recording(pageId: page, title: "T", artistHTML: nil, duration: 200, licence: .publicDomain,
+                                            audioURL: URL(string: "https://example.org/a.mp3")!, pageURL: nil)
+        }
+        let playlists = MaerPlaylists(database: folder.database())
+        provider.isOwn = { FreeCatalogProvider.isOwn($0, playlists: playlists) }
+        switch way {
+        case "begun": ListeningStore.record(id, position: 40, duration: 200, atMs: 1_000)
+        case "listed": _ = playlists.create(name: "Mine", itemIds: ["pod:1", id])
+        default: _ = playlists.create(name: "Mine", itemIds: ["pod:1", id + "0"])
+        }
+        let isOwn = way != "neither"
+        let failure = await Self.failure(provider, id)
+        #expect((failure == nil) == isOwn, "\(String(describing: failure))")
+        #expect((failure is FreeCatalog.SourceSwitchedOff) == !isOwn)
+        #expect(asked == (isOwn ? 1 : 0))
+    }
+
     @Test("a bar the index states after the row was shown closes the download, and its lift opens it")
     func aLateBarCounts() throws {
         let folder = try OwnFolder()

@@ -45,6 +45,15 @@ final class FreeCatalogProvider: AudioProvider {
     var fetchMusopenRecording: (Int) async throws -> MusopenCatalog.Recording? = { try await MusopenClient.recording(pageId: $0) }
     /// Whether Commons may be asked for the recordings: the switch of the source.
     var musopenAllowed: () -> Bool = { ExternalSources.isAllowed(ExternalSources.musopen) }
+    /// Whether the person laid this title down themselves: begun, or put into
+    /// a playlist. Such a title plays with its source switched off, also
+    /// after a restart, when only its address is known and the source has to
+    /// name its sound once more. A download plays from its kept detail.
+    var isOwn: (String) -> Bool = { FreeCatalogProvider.isOwn($0, playlists: MaerPlaylists.shared) }
+
+    static func isOwn(_ id: String, playlists: MaerPlaylists) -> Bool {
+        ListeningStore.hasStand(id) || playlists.carriesId { $0 == id }
+    }
 
     /// The provider over a given home of its documents; one for the app,
     /// others for witnesses. `reader` is the index that says which source
