@@ -1741,6 +1741,10 @@ final class PlayerCoordinator: ObservableObject {
     func restoreLastSession(from entries: [LibraryEntry]) async {
         guard nothingOpens else { return }
         guard let lastId = AppStorageKeys.lastPlayedItemIdValue else { return }
+        guard choices().settles() else {
+            Logger.player.notice("STANDBY restore held: the choices are still those of another sync account")
+            return
+        }
         // The mini player offers NOTHING that is
         // finished by its own knowledge. The continue rule, applied to the
         // standby. Judged by the NUMBERS (the one derived finished rule),
@@ -1928,6 +1932,11 @@ final class PlayerCoordinator: ObservableObject {
     /// the merge anyway). Never auto-plays. The finished-clear stays silent
     /// mechanics (each device derives it; the adoption guard is the twin).
     func refreshStandbyFromTruth() async {
+        // A pointer still owed to another sync account names their title.
+        guard choices().settles() else {
+            Logger.player.notice("STANDBY kept: the choices are still those of another sync account")
+            return
+        }
         let stored = AppStorageKeys.lastPlayedItemIdValue
         let held = activeItem?.id
         // Unknown stamps are not a missing stamp: the standby stays as it is.
@@ -2191,6 +2200,22 @@ final class PlayerCoordinator: ObservableObject {
         guard let id = activeItem?.id ?? viewModel?.item?.id, owns(id) else { return }
         if replaced { viewModel?.accountReplaced = true }
         endSession(caller: caller)
+    }
+
+    /// Another account of Mär Sync takes the stock of the device, now: the
+    /// title in the bar or on its way there belongs to the person before.
+    /// Their last word is recorded under them first (`holdForAccountSwitch`);
+    /// what of it does not get out waits there and holds nothing up. Then the
+    /// player ends, whatever the title, since the next play would begin at
+    /// its place and write it into the next account; a title asked for and
+    /// not found yet is asked for no more, and the widget lets it go. The
+    /// next account's own last title follows with its choices
+    /// (`refreshStandbyFromTruth`).
+    func endForAnotherAccount() {
+        viewModel?.holdForAccountSwitch()
+        endPlayback(ownedBy: { _ in true }, caller: "another sync account")
+        noteAsk()
+        Task { await ContinueRowsWriter.forgetServer({ _ in true }, allRows: true) }
     }
 
     /// The end of a session with its mini bar: the player stops, and the

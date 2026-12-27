@@ -81,7 +81,7 @@ extension PlayerCoordinator {
         var named: LibraryItem?
         if let namedItemId { named = await resolve(namedItemId, entries, false) }
         var last: LibraryItem?
-        if namedItemId == nil, viewModel == nil, let lastPlayedId { last = await resolve(lastPlayedId, entries, false) }
+        if namedItemId == nil, viewModel == nil, let lastPlayedId, choices().settles() { last = await resolve(lastPlayedId, entries, false) }
         let target = ResumeTarget.pick(namedItemId: namedItemId, namedItemKnown: named != nil,
                                        hasActivePlayer: viewModel != nil,
                                        lastPlayedId: lastPlayedId, lastPlayedKnown: last != nil,

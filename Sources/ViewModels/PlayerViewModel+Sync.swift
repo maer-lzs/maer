@@ -350,7 +350,7 @@ extension PlayerViewModel {
                 // via the feed-guid bridge.
                 if plan.gpodder {
                     GPodderSync.shared.notePlayback(itemId: item.id,
-                                                    position: written.position, duration: length)
+                                                    position: written.position, duration: length, epoch: standEpoch)
                 }
                 // The pot: a deliberate sync (pause, stop, seek) sends at
                 // once, the timer tick only within the cadence.

@@ -65,9 +65,9 @@ enum AccessFollowers {
     }
 
     /// The app's register; the account it follows is the session's. A
-    /// change of account holds what plays before the stock passes on.
+    /// change of account ends the player before the stock passes on.
     private static let register = AccessRegister(identity: { identity }, onSwitch: {
-        AppSession.shared.playerCoordinator.viewModel?.holdForAccountSwitch()
+        AppSession.shared.playerCoordinator.endForAnotherAccount()
     })
 
     /// Enrolls a shared runner as it is built and hands it back.
@@ -123,7 +123,9 @@ final class AccessRegister {
     private let defaults: UserDefaults
     /// Runs once per change of account, before any family hands its stock
     /// to the new account: what still plays under the account before is
-    /// held there (`PlayerViewModel.holdForAccountSwitch`).
+    /// recorded there, and the title goes with its person
+    /// (`PlayerCoordinator.endForAnotherAccount`). Not for the same account
+    /// again, nor for the first one of the device.
     private let onSwitch: () -> Void
 
     init(identity: @escaping () -> String?, defaults: UserDefaults = .standard, shelf: IdentityShelf? = nil,

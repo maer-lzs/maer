@@ -20,7 +20,7 @@ struct AccountChangeEndsThePlayerTests {
     /// (`AccessFollowers`, held by the fence `OnePlaceFenceTests`: the
     /// register is one shared object no case may switch).
     private static func whatTheAppDoes(at coordinator: PlayerCoordinator) {
-        coordinator.viewModel?.holdForAccountSwitch()
+        coordinator.endForAnotherAccount()
     }
 
     /// Hands its runner's stock over and leaves the carrier as it is.

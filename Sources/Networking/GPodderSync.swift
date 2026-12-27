@@ -1086,12 +1086,16 @@ final class GPodderSync {
     /// server. Best effort, does not block playback. `abspod:` episodes are
     /// mapped to their `rss:` counterpart via the feed `guid` bridge (only
     /// possible when the same feed is also subscribed as RSS/gpodder).
-    func notePlayback(itemId: String, position: Double, duration: Double) {
+    /// `epoch`: the count of account changes the playback began under, as for
+    /// the pot (`PodcastCloudSync.sendState`): heard under the account before,
+    /// it says nothing to the gpodder of the next one.
+    func notePlayback(itemId: String, position: Double, duration: Double, epoch: Int? = nil) {
         guard AppStorageKeys.gpodderEnabledValue, config != nil else { return }
         // The same rest as the round: a playback under another account than
         // the one gpodder ran for pushes nothing to its server. Quiet, the
         // player asks on every tick.
         guard Self.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true) else { return }
+        if let epoch, epoch != ListeningStore.ownerEpoch() { return }
         // A tick is no reason to try a refused sign-in again.
         if let config, GPodderClient.isRefused(config) { return }
         let rssId: String?
