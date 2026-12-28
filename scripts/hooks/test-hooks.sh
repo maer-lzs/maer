@@ -548,6 +548,40 @@ staged_with ""; [ $RC = 0 ] || wrong="$wrong no-comment(rc=$RC)"
 git reset -q --hard HEAD
 verdict "pre-commit: nothing staged, a moved, a gone and an uncommented file go through"
 
+# pre-push beside a lauf.sh that only answers: main and a tag ask for the
+# note of the documents after that of the full run, with the reason in the
+# refusal, dev never asks for it, and other words are no answer. What the note
+# has to say is judged by lauf.sh, in test-lauf.sh.
+wrong=""; asked="$WORK/push"; mkdir -p "$asked/hooks"; cp "$HOOKS"/* "$asked/hooks/"
+cat > "$asked/lauf.sh" <<'EOF'
+echo "$*" >> "$ASKED_LOG"
+case "$*" in
+    vor-dem-skript*) echo "antwort $*: nein, neuer"; exit 1;;
+    *" dokumente") [ "$DOCUMENTS" = ja ] && { echo "antwort $*: ja"; exit 0; }
+        [ "$DOCUMENTS" = nein ] && { echo "antwort $*: nein, docs/base.md fehlt"; exit 1; }
+        exit 0;;
+    *) echo "antwort $*: ja";;
+esac
+EOF
+export ASKED_LOG="$WORK/asked.log"
+head_sha="$(git rev-parse HEAD)"; git tag v1.0
+push_with() { # <answer> <remote ref> <words|pass>
+    : > "$ASKED_LOG"
+    SAID="$(echo "$head_sha $head_sha $2 0000000000000000000000000000000000000000" \
+        | DOCUMENTS="$1" LAUF_PUSH=1 LAUF_RELEASE=v1.0 MAER_ROLE_FENCE="$NAMES" MAER_DECISION_FENCE="$SHAPES" bash "$asked/hooks/pre-push" origin x 2>&1)"; RC=$?
+    if [ "$3" = pass ]; then [ $RC = 0 ]; else [ $RC -ne 0 ] && echo "$SAID" | grep -q -- "$3"; fi || wrong="$wrong [$1 $2: rc=$RC $SAID]"
+}
+for ref in refs/heads/main refs/tags/v1.0; do
+    push_with ja $ref pass
+    grep -qx "vermerk $head_sha dokumente" "$ASKED_LOG" || wrong="$wrong [$ref did not ask]"
+    push_with nein $ref "verlangt den Vermerk der Dokumente.*docs/base.md fehlt"
+    push_with stumm $ref "konnte nicht fragen"
+done
+push_with nein refs/heads/dev pass
+grep -q dokumente "$ASKED_LOG" && wrong="$wrong [dev asked]"
+git tag -d v1.0 >/dev/null
+verdict "pre-push: main and a tag ask for the note of the documents, dev does not"
+
 # The time a commit takes with both hooks: under two seconds.
 printf 'speed\n' > docs/h.md && git add docs/h.md && mark_texts
 start=$(python3 -c 'import time; print(time.time())')

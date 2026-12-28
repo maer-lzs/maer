@@ -466,6 +466,7 @@ printf 'base\n' > tools/probe/data.txt
 printf 'struct ProbeDataTests {\n    @Test func one() {}\n    let data = "tools/probe/data.txt"\n}\n' > MaerTests/ProbeDataTests.swift
 printf 'base\n' > docs/a.md
 printf 'readme\n' > README.md
+printf '# the documents of this repository\nnutzer README.md\ntechnik docs/a.md\nhaus docs/documents.txt\n' > docs/documents.txt
 printf '// project\n' > Maer.xcodeproj/project.pbxproj
 mkdir -p scripts/lauf
 printf '# fences, one test file per line\nFenceTests\n' > scripts/lauf/zaeune.txt
@@ -482,6 +483,13 @@ BASE="$(git rev-parse HEAD)"
 plan() { bash scripts/lauf.sh auswahl --basis "$BASE" --nur-zeigen 2>&1; }
 change() { printf '%s\n' "$2" >> "$1"; git add -A; git commit -q --no-verify -m "$3"; }
 reset_base() { git reset -q --hard "$BASE"; }
+# The note of the documents as lauf.sh dokumente vermerk writes it, at a
+# commit whose code was read up to itself or to the one named.
+doc_text() { # <commit> [read up to]
+    echo "dokumente gelesen=$(git rev-parse "${2:-$1}") seit=anfang baum=$(git rev-parse "$1^{tree}") datum=2026-12-22T10:00:00"
+    git ls-tree -r "$1" -- README.md docs/a.md docs/documents.txt | awk '{ print "stimmt", $3, $4 }'
+}
+doc_note() { git notes --ref=dokumente add -f -m "$(doc_text "$@")" "$1" 2>/dev/null; }
 has() { echo "$1" | grep -qxF -- "$2"; }
 
 # 1. A source file selects every test file naming one of its types, and the fences.
@@ -1082,6 +1090,7 @@ change Sources/Models/PlaybackSkip.swift "// release" "A change that goes out"
 fixture 0 bash scripts/lauf.sh abschluss
 fixture_out="$(bash scripts/lauf.sh push dev 2>&1)"; fixture_rc=$?
 REL="$(git rev-parse HEAD)"; REL8="${REL:0:8}"
+doc_note "$REL"
 fixture_dev="$(remote_ref refs/heads/dev)"
 
 # 102. The fixture of the release pushes its noted commit through lauf.sh
@@ -2641,7 +2650,7 @@ change Sources/Models/PlaybackSkip.swift "// a marked final run" "A change with 
 marked_c="$(git rev-parse HEAD)"
 git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-22T10:00:00 pruefstaende=marke" HEAD
 change Sources/Models/PlaybackSkip.swift "// a clean final run" "A change with a clean final run"
-clean_c="$(git rev-parse HEAD)"
+clean_c="$(git rev-parse HEAD)"; doc_note "$clean_c"
 git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-22T10:00:00 pruefstaende=lauf" HEAD
 hook_push() { # <hooks dir> <ref> <sha> [release]
     printf '%s %s %s %s\n' "$3" "$3" "$2" "$( [ "$2" = refs/heads/dev ] && echo "$DEV_NOW" || echo 0000000000000000000000000000000000000000)" \
@@ -3825,6 +3834,120 @@ else fail "242 a case that ends itself is said with its reason" "rc=$rc_way$wron
 clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
 unset LAUF_SIMS_27 LAUF_SIMS_18
 git checkout -q dev; git branch -q -D split; reset_base
+
+# The note of the documents: main and a tag go out only when every document
+# of the list is checked in the version the commit has and no code came after
+# what was read. The release here is the usual one: the code, its reading, a
+# corrected document, the version stamp, each a commit of its own.
+fresh_branch dokumente; clear_stub
+mkdir -p Maer.xcodeproj
+printf '\t\tMARKETING_VERSION = 9.0;\n\t\tCURRENT_PROJECT_VERSION = 90;\n\t\tNAME = "Maer";\n' > Maer.xcodeproj/project.pbxproj
+git add -A; git commit -q --no-verify -m "A project with a stamp"
+change Sources/Models/PlaybackSkip.swift "// the last code" "The last code before the release"
+doc_read="$(git rev-parse HEAD)"
+change docs/a.md "a corrected line" "A corrected document"; doc_corrected="$(git rev-parse HEAD)"
+sed -i '' 's/9\.0;/9.70;/; s/= 90;/= 970;/' Maer.xcodeproj/project.pbxproj
+change README.md "9.70 (Build 970)" "Version stamp 9.70 Build 970"
+doc_stamp="$(git rev-parse HEAD)"; green_note abschluss
+doc_hook() { with_git "" hook_line "$1" "$1" refs/tags/v9.70 v9.70; }
+doc_says() { # <what> <words>: refused, and with these words
+    { [ $RC -ne 0 ] && echo "$SAID" | grep -qE -- "$2"; } || wrong="$wrong [$1: rc=$RC $(echo "$SAID" | tail -1 | cut -c1-160)]"
+}
+
+# 243. Without the note a tag and main are refused and the note is named; dev
+# goes through with the note of the full run alone.
+wrong=""; git tag -f v9.70 "$doc_stamp" >/dev/null 2>&1
+doc_hook "$doc_stamp"; doc_says tag "verlangt den Vermerk der Dokumente.*kein Vermerk der Dokumente"
+with_git "" hook_line "$doc_stamp" "$doc_stamp" refs/heads/main v9.70; doc_says main "^pre-push: main verlangt den Vermerk der Dokumente"
+with_git "" hook_line "$doc_stamp" "$doc_stamp" refs/heads/dev; went dev
+rules_verdict "243 main and a tag ask for the note of the documents, dev does not"
+
+# 244. A usual release passes: the code read before the corrected document
+# and the stamp, the sheet of the whole list, its note at the stamp. The
+# sheet refuses an open verdict, a missing file, a version that is not the
+# commit's, a reading nobody named, and an open tree.
+wrong=""; sheet="$WORK/bogen"; early="$WORK/bogen-frueh"
+bash scripts/lauf.sh dokumente bogen "$doc_read" > "$early" 2>"$WORK/said" || wrong="$wrong [no sheet: $(cat "$WORK/said")]"
+[ "$(grep -cE '^offen [0-9a-f]{40} (nutzer|technik|haus) ' "$early")" = 3 ] && grep -qx "gelesen offen" "$early" || wrong="$wrong [sheet: $(grep -v '^#' "$early" | tr '\n' ',')]"
+sed -i '' "s/^offen/stimmt/; s/^gelesen .*/gelesen $doc_read/" "$early"
+sheet_note() { with_git "" bash scripts/lauf.sh dokumente vermerk "$sheet"; }
+cp "$early" "$sheet"; sheet_note; doc_says stale "nach der Pruefung geaendert: README.md, docs/a.md"
+bash scripts/lauf.sh dokumente bogen --nach "$early" > "$sheet" 2>"$WORK/said" || wrong="$wrong [no second sheet: $(cat "$WORK/said")]"
+[ "$(grep -c '^offen ' "$sheet")" = 2 ] && grep -qE '^stimmt .* docs/documents.txt$' "$sheet" && grep -qx "gelesen $doc_read" "$sheet" || wrong="$wrong [taken over: $(grep -v '^#' "$sheet" | tr '\n' ',')]"
+sheet_note; doc_says open "ohne Urteil: README.md, docs/a.md"
+sed -i '' 's/^offen/berichtigt/' "$sheet"; cp "$sheet" "$WORK/bogen-ganz"
+grep -v ' docs/a.md$' "$WORK/bogen-ganz" > "$sheet"; sheet_note; doc_says gap "nicht geprueft: docs/a.md"
+sed 's/^gelesen .*/gelesen offen/' "$WORK/bogen-ganz" > "$sheet"; sheet_note; doc_says unread "nicht, bis zu welchem Commit"
+sed 's/^berichtigt/passt/' "$WORK/bogen-ganz" > "$sheet"; sheet_note; doc_says word "nicht lesbar"
+cp "$WORK/bogen-ganz" "$sheet"; echo open > open.txt; sheet_note; doc_says dirty "nicht sauber"; rm -f open.txt
+git notes --ref=dokumente show "$doc_stamp" >/dev/null 2>&1 && wrong="$wrong [a refused sheet left a note]"
+sheet_note; went sheet
+[ "$(git notes --ref=dokumente show "$doc_stamp" 2>/dev/null | cut -d' ' -f1 | sort | uniq -c | awk '{ printf "%s=%s ", $2, $1 }')" = "berichtigt=2 dokumente=1 stimmt=1 " ] || wrong="$wrong [note: $(git notes --ref=dokumente show "$doc_stamp" 2>&1 | tr '\n' ',')]"
+git tag -d v9.70 >/dev/null 2>&1
+git -c core.hooksPath=/dev/null push -q -f origin "$doc_stamp:refs/heads/dev" 2>/dev/null; git fetch -q origin
+main_was="$(remote_ref refs/heads/main)"
+git notes --ref=dokumente show "$doc_stamp" > "$WORK/doc-note" 2>/dev/null; git notes --ref=dokumente remove "$doc_stamp" >/dev/null 2>&1
+with_git "" bash scripts/lauf.sh release v9.70 970 --sha "$doc_stamp" --main; doc_says release "release verlangt den Vermerk der Dokumente"
+[ -z "$(remote_ref refs/tags/v9.70)" ] && [ "$(remote_ref refs/heads/main)" = "$main_was" ] || wrong="$wrong [released without the note]"
+git tag -d v9.70 >/dev/null 2>&1; git notes --ref=dokumente add -f -F "$WORK/doc-note" "$doc_stamp" 2>/dev/null
+with_git "" bash scripts/lauf.sh dokumente senden; went send
+[ -n "$(git ls-remote origin refs/notes/dokumente)" ] || wrong="$wrong [the note is not on the server]"
+with_git "" bash scripts/lauf.sh release v9.70 970 --sha "$doc_stamp" --main; went released
+[ "$(remote_ref refs/heads/main)" = "$doc_stamp" ] && [ -n "$(remote_ref refs/tags/v9.70)" ] || wrong="$wrong [not on the server]"
+git -c core.hooksPath=/dev/null push -q -f origin ":refs/tags/v9.70" "$main_was:refs/heads/main" 2>/dev/null; restore_dev; git fetch -q origin; git tag -d v9.70 >/dev/null 2>&1
+rules_verdict "244 a usual release passes with the note of a whole sheet"
+
+# 245. The judge: a note of another commit, a document changed after its
+# check, a document missing from the note, code after what was read (a
+# source, a test, the project beyond the stamp, a file the list does not
+# name), a reading that lies not behind the commit, a note nobody can read, a
+# commit without a list, an entry without a file, and a git that ends with an
+# error, which is no answer.
+wrong=""
+doc_judged() { # <what> <words> <commit>
+    git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse "$3^{tree}")" "$3" 2>/dev/null
+    doc_hook "$3"; doc_says "$1" "$2"
+}
+doc_after() { # <what> <words> <file> <line>: one more commit after the stamp
+    git checkout -q -B dokumente-danach "$doc_stamp"; mkdir -p "$(dirname "$3")"; change "$3" "$4" "A commit after the check: $1"
+    doc_note HEAD "$doc_read"; doc_judged "$1" "$2" "$(git rev-parse HEAD)"
+}
+doc_note "$doc_stamp" "$doc_read"; doc_hook "$doc_stamp"; went whole
+doc_after source "kam Code dazu: Sources/Models/Lonely.swift" Sources/Models/Lonely.swift "// later"
+doc_after test "kam Code dazu: MaerTests/PlaybackSkipTests.swift" MaerTests/PlaybackSkipTests.swift "// later"
+doc_after project "kam Code dazu: Maer.xcodeproj/project.pbxproj" Maer.xcodeproj/project.pbxproj "OTHER = 1;"
+doc_after unlisted "kam Code dazu: docs/new.md" docs/new.md "a page"
+doc_after gone "Dateien, die es nicht gibt: docs/none.md" docs/documents.txt "haus docs/none.md"
+git checkout -q -B dokumente-danach "$doc_stamp"; change docs/a.md "later" "A document after the check"
+git notes --ref=dokumente add -f -m "$(doc_text "$doc_stamp" "$doc_read")" HEAD 2>/dev/null
+doc_judged changed "nach der Pruefung geaendert: docs/a.md" "$(git rev-parse HEAD)"
+git checkout -q -B dokumente-danach "$doc_stamp"; change Sources/Models/Lonely.swift "// later" "Code after the check"
+doc_judged elsewhere "kein Vermerk der Dokumente am Commit" "$(git rev-parse HEAD)"
+git notes --ref=dokumente add -f -m "$(doc_text "$doc_stamp" "$doc_read")" HEAD 2>/dev/null
+doc_judged copied "gehoert zu einem anderen Inhalt" "$(git rev-parse HEAD)"
+later="$(git rev-parse HEAD)"; doc_note "$doc_stamp" "$later"; doc_judged ahead "liegt nicht vor" "$doc_stamp"
+git notes --ref=dokumente add -f -m "$(doc_text "$doc_stamp" "$doc_read" | grep -v ' README.md$')" "$doc_stamp" 2>/dev/null
+doc_judged missing "nicht geprueft: README.md" "$doc_stamp"
+for text in "geprueft" "$(doc_text "$doc_stamp" | sed 1d)" "$(doc_text "$doc_stamp" | sed 's/^stimmt/offen/')" "$(doc_text "$doc_stamp" | sed '1s/gelesen=[0-9a-f]*/gelesen=/')"; do
+    git notes --ref=dokumente add -f -m "$text" "$doc_stamp" 2>/dev/null; doc_judged unreadable "ist nicht lesbar" "$doc_stamp"
+done
+git checkout -q -B dokumente-danach "$doc_stamp"; git rm -q docs/documents.txt; git commit -q --no-verify -m "No list"
+doc_note HEAD "$doc_read"; doc_judged no-list "hat kein Verzeichnis" "$(git rev-parse HEAD)"
+git checkout -q dokumente; doc_note "$doc_stamp" "$doc_read"
+for call in '^notes --ref=dokumente show' '^ls-tree -r' "^show $doc_stamp:docs/documents.txt" '^diff --no-renames' "^merge-base --is-ancestor $doc_read"; do
+    with_git "$call" hook_line "$doc_stamp" "$doc_stamp" refs/tags/v9.70 v9.70; stopped "$call" "konnte nicht fragen"
+done
+rules_verdict "245 the note of the documents holds only for what was checked and read"
+
+# 246. The next check begins at what the last one read: the sheet names it,
+# the code and the documents that changed since, and the note carries it.
+wrong=""; change Sources/Models/Lonely.swift "// next" "Code of the next version"; change docs/a.md "next" "A document of the next version"
+bash scripts/lauf.sh dokumente bogen > "$sheet" 2>"$WORK/said" || wrong="$wrong [no sheet: $(cat "$WORK/said")]"
+grep -q "^# Seit: $doc_read" "$sheet" && grep -qx "# Code seither: 1 Dateien. Dokumente geaendert: README.md docs/a.md" "$sheet" || wrong="$wrong [$(grep '^# [SC]' "$sheet" | tr '\n' ',')]"
+sed -i '' "s/^offen/stimmt/; s/^gelesen .*/gelesen HEAD/" "$sheet"; sheet_note; went next
+git notes --ref=dokumente show HEAD 2>/dev/null | head -1 | grep -q "^dokumente gelesen=$(git rev-parse HEAD) seit=$doc_read " || wrong="$wrong [$(git notes --ref=dokumente show HEAD 2>&1 | head -1)]"
+rules_verdict "246 the next check begins at what the last one read"
+git checkout -q dev; git branch -q -D dokumente dokumente-danach; reset_base
 
 # 103. A fixture that runs lauf.sh and throws its output away checks what
 # it got: it goes through the helper fixture, keeps its return in a
