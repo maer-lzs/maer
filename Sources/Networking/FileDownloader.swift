@@ -66,6 +66,9 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
     /// downloader's mutable state is serialized by `lock`.
     // unsafe because only the main thread assigns, reads and clears it.
     nonisolated(unsafe) var backgroundCompletionHandler: (() -> Void)?
+    /// The time a download asks for before its transfer begins; a witness
+    /// sets its own.
+    @MainActor lazy var backgroundWork: any BackgroundWork = SystemBackgroundWork.app
 
     private struct Handler {
         let onProgress: (Double) -> Void
