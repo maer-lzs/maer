@@ -406,13 +406,14 @@ struct ForeignRedirectTests {
     }
 
     /// Downloads `/rest/stream.view` twice: over a track that stands and to
-    /// a new place. `moved`: the answer comes from the other host.
-    private static func download(_ answer: LoopbackServer.Answer, moved: Bool) async throws -> (errors: [any Error], over: Data?, fresh: Data?) {
+    /// a new place. `moved`: the answer comes from the other host, which is
+    /// handed the query with the sign-in, or an address of its own.
+    private static func download(_ answer: LoopbackServer.Answer, moved: Bool, handsOn: Bool = true) async throws -> (errors: [any Error], over: Data?, fresh: Data?) {
         let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
         defer { server.stop() }
         let port = server.port
         server.reply { request in
-            moved && !atTheOther(request) ? .answer(.redirect(to: "http://localhost:\(port)\(request.target)")) : .answer(answer)
+            moved && !atTheOther(request) ? .answer(.redirect(to: "http://localhost:\(port)\(handsOn ? request.target : "/files/1")")) : .answer(answer)
         }
         let own = OwnDefaults(), folder = FileManager.default.temporaryDirectory.appendingPathComponent("no-track-\(UUID().uuidString)")
         let downloader = FileDownloader(identifier: "own-\(UUID().uuidString)", defaults: own.defaults)
@@ -436,7 +437,9 @@ struct ForeignRedirectTests {
     func aMessageIsNoTrack(moved: Bool, type: String) async throws {
         let message = Data(#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":10,"message":"no sign-in"}}}"#.utf8)
         let done = try await Self.download(LoopbackServer.Answer(headers: [("Content-Type", type)], body: message), moved: moved)
-        #expect(done.errors.count == 2 && done.errors.allSatisfy { $0 is NoSoundError }, "\(done.errors)")
+        // At the other host it is not asked for at all: the sign-in would go along.
+        #expect(done.errors.count == 2 && done.errors.allSatisfy { moved ? ($0 as? any SaysForeignRedirect)?.foreignRedirect != nil : $0 is NoSoundError },
+                "\(done.errors)")
         #expect(done.over == Data("the old track".utf8), "the message lies over the track")
         #expect(done.fresh == nil, "the message is kept as a track")
     }
@@ -447,7 +450,7 @@ struct ForeignRedirectTests {
         #expect(refused.errors.count == 2 && refused.over == Data("the old track".utf8) && refused.fresh == nil)
         let sound = Data([0xFF, 0xFB, 0x90, 0x00]) + Data(repeating: 0, count: 2048)
         for headers in [[("Content-Type", "application/octet-stream")], []] as [[(name: String, value: String)]] {
-            let done = try await Self.download(LoopbackServer.Answer(headers: headers, body: sound), moved: moved)
+            let done = try await Self.download(LoopbackServer.Answer(headers: headers, body: sound), moved: moved, handsOn: false)
             #expect(done.errors.isEmpty && done.over == sound && done.fresh == sound, "\(headers) \(done.errors)")
         }
     }
