@@ -391,5 +391,13 @@ extension SourceFences.SurfacePlaceFenceTests {
                 otherwise: "adding a feed blames the login where its server has no https"),
         Passage(text: "Feeds work without any account. iCloud or Mär Sync keeps your subscriptions the same on your devices.", places: ["Sources/Views/SourceMapCard.swift": 1],
                 otherwise: "the subscriptions are said to need a server"),
+        Passage(text: "New podcasts go to your Audiobookshelf server. When this is off, Mär loads them itself, and iCloud or Mär Sync keeps them the same on your devices. Auto-save lets the server download an episode it does not have after about 30 seconds of play, so your progress counts there too.", places: ["Sources/Views/PodcastAccountBehaviour.swift": 1],
+                otherwise: "a podcast that is not on the server is said to stay on this device alone"),
+        Passage(text: "Your playlists are full (\\(limit) entries). Remove something first.", places: ["Sources/Views/Music/AddToPlaylistSheet.swift": 1],
+                otherwise: "full playlists are said to share a space in iCloud"),
+        Passage(text: "An audiobook you start and the books in Keep Listening download in full on Wi-Fi.", places: [settings: 1],
+                otherwise: "the text names the row of started titles by another name than the row has"),
+        Passage(text: "String(localized: \"Keep Listening\")", places: ["Sources/CarPlay/CarPlaySceneDelegate.swift": 4], only: "Sources/CarPlay/CarPlaySceneDelegate.swift",
+                otherwise: "the row of started titles has another name in the car"),
     ]
 }
