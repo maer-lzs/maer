@@ -108,6 +108,13 @@ first one stood. Free audiobooks and your own files stay for everybody on the
 device too. What was put away with another account of Mär Sync or iCloud before
 this version does not say whose it is, and shows once more as before.
 
+**What you heard on the web page of Audiobookshelf counts.** You stopped a title
+on one device, heard on in the web page of your server and then pressed play on
+a second device with Mär. For ten minutes it went back to the place where the
+first device had stopped, and your server could get that older place. Now the
+later place counts. And when your server answers late, a title you went on with
+from another device no longer goes back to where you took it over.
+
 **Your places stay yours when somebody else signs in.** If your Audiobookshelf
 server said who you are only while the next person was signing in, they could
 begin at your places. Now those wait for you.

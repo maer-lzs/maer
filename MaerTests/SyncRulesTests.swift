@@ -50,7 +50,7 @@ struct SyncRulesTests {
 
     /// An entry at `server`, after a claim led the player to `claimed`.
     private static func repeats(_ server: Double, claimed: Double?) -> Bool {
-        SyncRules.isOwnServerEcho(serverTime: server, lastSyncedTime: 10)
+        SyncRules.isOwnServerEcho(serverTime: server, lastSyncedTime: 10, claimedPlace: claimed)
     }
 
     @Test("an entry within five seconds of the place a claim led to is no news, every other one is", arguments: [

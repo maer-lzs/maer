@@ -230,16 +230,20 @@ nonisolated enum SyncRules {
     /// Measured: after a dead spot the server held the write from
     /// thirty seconds before, `lastSyncedTime` had moved on with the queue,
     /// and the reconcile rewound the listener by that much.
+    /// `claimedPlace` is where the claim of another device led this start: the
+    /// other device writes that very place to the server too, a moment later.
     static func isOwnServerEcho(
         serverTime: Double,
         lastSyncedTime: Double,
         flushedTime: Double? = nil,
         queuedTime: Double? = nil,
+        claimedPlace: Double? = nil,
         tolerance: Double = 5
     ) -> Bool {
         if abs(serverTime - lastSyncedTime) <= tolerance { return true }
         if let flushedTime, abs(serverTime - flushedTime) <= tolerance { return true }
         if let queuedTime, serverTime <= queuedTime + tolerance { return true }
+        if let claimedPlace, abs(serverTime - claimedPlace) <= tolerance { return true }
         return false
     }
 

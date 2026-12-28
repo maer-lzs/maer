@@ -649,6 +649,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// nobody heard, and not on the way to another device's place or behind
     /// one that is held.
     private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil && !holdsAnothersPlace }
+    /// The place a claim led this start to; nil without one. An answer that
+    /// closes the start and names it again is no news (`isOwnServerEcho`).
+    private(set) var claimedPlace: Double?
     /// The jump of the person that has not landed yet, by its number.
     private(set) var personsJump: Int? {
         didSet { if personsJump == nil { wakesWhoWaitsForTheJump() } }
@@ -995,6 +998,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         openStandMs = nil
         unheardPlace = nil
         adoptionOnTheWay = nil
+        claimedPlace = nil
         // A jump of the title before holds no start of this one.
         personsJump = nil
         placeKnownAt = Date()
@@ -2381,6 +2385,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// a later stand in the store, then the claim of a device that plays.
     /// `jumped`: a place the person has just named stays.
     private func takesTheNewerPlace(unlessLanded jumped: Bool = false) async {
+        claimedPlace = nil
         let landings = personsLanding
         // Podcast/KVS half of the device switch: the freshest state of a
         // podcast episode lives in the iCloud blob, not behind
@@ -2405,23 +2410,31 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// than the local mark wins. A jump begun since `landings` is waited for
     /// by the start. Where the server of the title may hold a place of the
     /// person, the claim gives way to it (`takeoverPosition`); one whose
-    /// server says only now that it keeps none is asked again after that.
+    /// server says only now that it keeps none is asked again after that. One
+    /// older than the last word of that server gives way as well: the title
+    /// was heard on since where nobody sends a claim, at the server's own web
+    /// page. The claim carries the clock of the other device and the word of
+    /// the server that of the server.
     private func followsTheClaim(unlessLanded jumped: Bool, since landings: Int) async {
         if let item, !isStopped, !jumped, personsJump == nil, personsLanding == landings {
             let nowMs = Date().timeIntervalSince1970 * 1000
             let (claim, receivedMs) = foreignClaim()
             // A start over is newer than the stand in the store, and the
             // place another device left before it does not move it.
-            let heldMs = max(ListeningStore.mark(item.id)?.updatedAtMs ?? 0, eventSinceLoad ? (ownStandMs ?? 0) : 0)
+            let heldMs = max(ListeningStore.mark(item.id)?.updatedAtMs ?? 0, eventSinceLoad ? (ownStandMs ?? 0) : 0, lastKnownServerUpdate)
             if let claimed = PlaybackClaimRules.takeoverPosition(
                     claim: claim, itemId: item.id,
                     ownDeviceId: SyncHistoryStore.deviceId, nowMs: nowMs,
                     receivedMs: receivedMs, ownPerson: claimant, serverPlace: serverPlace),
                (claim?.t ?? 0) >= heldMs,
-               !endsTheStartOver(claimed, markedDuration: claim?.duration),
-               abs(claimed - currentTime) > 2 {
-                Logger.player.notice("CLAIM start-at item=\(item.id, privacy: .private(mask: .hash)) position=\(WholeNumber.logged(claimed))")
-                await seek(to: claimed, userInitiated: false)
+               !endsTheStartOver(claimed, markedDuration: claim?.duration) {
+                if abs(claimed - currentTime) > 2 {
+                    Logger.player.notice("CLAIM start-at item=\(item.id, privacy: .private(mask: .hash)) position=\(WholeNumber.logged(claimed))")
+                    await seek(to: claimed, userInitiated: false)
+                }
+                // Only where the player stands there: a place that was not
+                // reached is news when the server names it.
+                if self.item?.id == item.id, abs(claimed - currentTime) <= 2 { claimedPlace = claimed }
             }
         }
     }

@@ -1187,8 +1187,11 @@ extension PlayerViewModel {
             let goesOverTheFinish = queuedNow?.overFinished == true && serverUpdate > 0
                 && fresh.userMediaProgress?.isFinished == true && (queuedNow?.queuedAt ?? 0) > serverUpdate
             if fresh.userMediaProgress?.isFinished == false { knewFinished = false }
+            // The place the claim led to is no news either, and takes back
+            // nothing heard since. A finished mark is a word of its own.
+            let led = closesAStart && fresh.userMediaProgress?.isFinished != true ? claimedPlace : nil
             let ownEcho = SyncRules.isOwnServerEcho(serverTime: serverTime, lastSyncedTime: lastSyncedTime,
-                                                    flushedTime: flushedTime, queuedTime: queuedTime)
+                                                    flushedTime: flushedTime, queuedTime: queuedTime, claimedPlace: led)
             let differs = abs(serverTime - currentTime) > 5
             let adopt: Bool
             switch start {
