@@ -2326,6 +2326,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // start over and a place that was missed keep their own word.
             if asksBeside { theTapNamesThePlace() }
         }
+        let (landings, wasUnknown) = (personsLanding, serverPlace == .unknown)
         await takesTheNewerPlace(unlessLanded: jumped)
         // Wait for the reconcile at most 1.5s. On a slow network (no immediate
         // offline error) the play button must not hang until the URLSession
@@ -2344,6 +2345,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             await self.reconcileWithServer()
         }
         if !asksBeside { await WaitLimit.wait(for: reconcile, atMost: Self.reconcileWaitLimit) }
+        if wasUnknown, serverPlace == .refused { await followsTheClaim(unlessLanded: jumped, since: landings) }
         // A jump of the person began meanwhile.
         if personsJump != nil {
             guard let after = await outlastsTheJump(before, by: caller) else { return }
@@ -2390,11 +2392,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 await seek(to: target, userInitiated: false)
             }
         }
-        // The takeover start for every source: the other device's claim
-        // carries where it stood, refreshed every few seconds, and that is
-        // fresher than any pot. Newer than the local mark wins. A jump begun
-        // since is waited for below.
-        if let item, !jumped, personsJump == nil, personsLanding == landings {
+        await followsTheClaim(unlessLanded: jumped, since: landings)
+    }
+
+    /// The takeover start: the other device's claim carries where it stood,
+    /// refreshed every few seconds, and that is fresher than any pot. Newer
+    /// than the local mark wins. A jump begun since `landings` is waited for
+    /// by the start. Where the server of the title may hold a place of the
+    /// person, the claim gives way to it (`takeoverPosition`); one whose
+    /// server says only now that it keeps none is asked again after that.
+    private func followsTheClaim(unlessLanded jumped: Bool, since landings: Int) async {
+        if let item, !isStopped, !jumped, personsJump == nil, personsLanding == landings {
             let nowMs = Date().timeIntervalSince1970 * 1000
             let (claim, receivedMs) = foreignClaim()
             // A start over is newer than the stand in the store, and the
@@ -2403,7 +2411,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             if let claimed = PlaybackClaimRules.takeoverPosition(
                     claim: claim, itemId: item.id,
                     ownDeviceId: SyncHistoryStore.deviceId, nowMs: nowMs,
-                    receivedMs: receivedMs, ownPerson: claimant),
+                    receivedMs: receivedMs, ownPerson: claimant, serverPlace: serverPlace),
                (claim?.t ?? 0) >= heldMs,
                !endsTheStartOver(claimed, markedDuration: claim?.duration),
                abs(claimed - currentTime) > 2 {
@@ -2938,7 +2946,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// Whether the server keeps the place of the loaded title, so that it is
     /// asked before this device writes (`ServerPlace`).
-    var asksTheServerFirst: Bool { item.map { provider.serverPlace(itemId: $0.id).isAsked } ?? false }
+    var asksTheServerFirst: Bool { serverPlace.isAsked }
+    private var serverPlace: ServerPlace { item.map { provider.serverPlace(itemId: $0.id) } ?? .notKept }
 
     /// Whether a jump can be made: a title whose load built no queue is
     /// loaded again first. No press asks the server here about a start that
@@ -3024,10 +3033,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func asksForTheNewestPlace() async {
         placeKnownAt = Date()
         if asksTheServerFirst { startSourceResolved = false }
+        let (landings, wasUnknown) = (personsLanding, serverPlace == .unknown)
         let ask = Task {
             await takesTheNewerPlace()
             guard !isStopped else { return }
             await reconcileWithServer()
+            if wasUnknown, serverPlace == .refused { await followsTheClaim(unlessLanded: false, since: landings) }
         }
         await WaitLimit.wait(for: ask, atMost: Self.reconcileWaitLimit)
     }

@@ -35,6 +35,11 @@ nonisolated struct BookmarkAnswer {
     private(set) var hasNone = false
     private var refusedSince: ContinuousClock.Instant?
 
+    /// Whether nobody has a place there as far as this server says now: it
+    /// has none, or it refused once and never gave this user any, so a fault
+    /// of the moment is the less likely reading.
+    func isRefused(gaveThem: Bool) -> Bool { hasNone || (refusedSince != nil && !gaveThem) }
+
     mutating func read() { self = BookmarkAnswer(wereRead: true) }
 
     /// `gaveThem`: this server gave this user bookmarks once, in this run or

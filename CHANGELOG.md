@@ -101,10 +101,12 @@ others stand together as "Podcasts on your server, not named yet". The time in
 total stays as it is, for Mär Sync counts it for the account and not for a
 person. Music, audiobooks from a music server, radio and podcasts you follow by
 their feed still belong to the account: started on one device, they pause the
-other, and for ten minutes the same title begins on the other device at that
-place. Free audiobooks and your own files stay for everybody on the device too.
-What was put away with another account of Mär Sync or iCloud before this version
-does not say whose it is, and shows once more as before.
+other. An audiobook on Jellyfin, and an album or a playlist on a server like
+Navidrome that keeps your place in it, begin at your own place there; every
+other of these titles begins on the other device, for ten minutes, where the
+first one stood. Free audiobooks and your own files stay for everybody on the
+device too. What was put away with another account of Mär Sync or iCloud before
+this version does not say whose it is, and shows once more as before.
 
 **Your places stay yours when somebody else signs in.** If your Audiobookshelf
 server said who you are only while the next person was signing in, they could

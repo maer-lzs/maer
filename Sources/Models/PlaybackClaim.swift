@@ -131,14 +131,16 @@ nonisolated enum PlaybackClaimRules {
     /// clock, which may run behind or ahead. Without it, from `t` as before.
     /// A claim that names a person hands its place to that person alone
     /// (`ownPerson`), also while nobody can say who listens here. One that
-    /// names nobody may be another person's: for a book it hands over none,
-    /// since the server of Audiobookshelf is asked at every start and holds
-    /// the newest place of the person.
+    /// names nobody may be another person's: where the server of the title
+    /// may hold a place of the person signed in (`serverPlace`), it hands
+    /// over none, since that server is asked at every start. An episode of
+    /// Audiobookshelf goes on taking it: there only an older build names
+    /// nobody.
     static func takeoverPosition(claim: PlaybackClaim?, itemId: String,
                                  ownDeviceId: String, nowMs: Double, receivedMs: Double? = nil,
-                                 ownPerson: Double? = nil) -> Double? {
+                                 ownPerson: Double? = nil, serverPlace: ServerPlace = .notKept) -> Double? {
         guard let claim, claim.deviceId != ownDeviceId, claim.itemId == itemId,
-              claim.person.map({ $0 == ownPerson }) ?? (ItemNamespace.of(itemId) != nil),
+              claim.person.map({ $0 == ownPerson }) ?? (!serverPlace.mayHoldOne || ItemNamespace.isABSPodcast(itemId)),
               let position = claim.position,
               nowMs - (receivedMs ?? claim.t) < positionValidSeconds * 1000 else { return nil }
         return position

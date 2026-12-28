@@ -90,12 +90,15 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     var keepsMarksOnDevice: Bool { false }
     /// The place of an album or a playlist is a bookmark, and not every
     /// server has them: unknown until they were read once. One that says it
-    /// has none answers every question with that, so nothing waits for good.
+    /// has none answers every question with that, so nothing waits for good
+    /// (`refused`).
     /// Switched off, nothing is asked and nothing is owed.
     func serverPlace(itemId: String) -> ServerPlace {
         guard Self.continueScope(itemId: itemId) else { return .notKept }
         if accessUnknown { return .unknown }
-        return client == nil ? .notKept : state.bookmarks.wereRead ? .kept : .unknown
+        guard let client else { return .notKept }
+        if state.bookmarks.wereRead { return .kept }
+        return state.bookmarks.isRefused(gaveThem: BookmarkAnswer.gave(Self.account(of: client))) ? .refused : .unknown
     }
     var capabilities: ProviderCapabilities { [.passwordLogin, .remoteSearch, .downloadable] }
     var streamAuthHeaders: [String: String] { [:] }
