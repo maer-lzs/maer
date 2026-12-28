@@ -389,6 +389,10 @@ extension SourceFences.SurfacePlaceFenceTests {
     /// What a surface says of the way data takes: each sentence was once
     /// written for a state of the app that is gone.
     private static let trueSentences: [Passage] = [
+        Passage(text: "This podcast's server redirects to an address without encryption. Your sign-in details could be read there, so Mär loads no new episodes. The ones you have stay.", places: ["Sources/Views/Podcasts/ShowAccessRefusedBanner.swift": 1],
+                otherwise: "a podcast that stands still does not say what its server does and why Mär loads nothing"),
+        Passage(text: "case .withoutEncryption: return String(localized: \"your sign-in details would be sent without encryption\")", places: ["Sources/Models/FeedAdoptionPending.swift": 1],
+                otherwise: "a feed not followed does not say what would happen to the sign-in"),
         Passage(text: "Your Audiobookshelf username and password. Mär renews the sign-in by itself.", places: ["Sources/Views/SetupView.swift": 1],
                 otherwise: "the sign-in warns of an end the renewal prevents"),
         Passage(text: "Mixes everything (server music, open catalogs and local files) and travels between your devices over iCloud or Mär Sync. Other apps on your server do not see it.", places: ["Sources/Views/Music/AddToPlaylistSheet.swift": 1],

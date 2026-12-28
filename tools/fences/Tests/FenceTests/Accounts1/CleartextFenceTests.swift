@@ -152,7 +152,10 @@ extension SourceFences {
             }
         }
 
-        @Test("the question and the hint stand in German as decided")
+        /// "Could not be followed: " stands before the second one in the list
+        /// of the feeds not followed, the title of the podcast in the summary
+        /// of an import.
+        @Test("the question, the hint and the words about a feed led on without encryption stand in German as decided")
         func theSentences() throws {
             let german = [
                 "This connection is not encrypted. Your password and what you play can be read on the way.":
@@ -161,6 +164,9 @@ extension SourceFences {
                 "This server is reached over http, so your password is sent unencrypted.":
                     "Dieser Server wird über http erreicht, dein Passwort wird also unverschlüsselt gesendet.",
                 "Sign In Anyway": "Trotzdem anmelden",
+                "This podcast's server redirects to an address without encryption. Your sign-in details could be read there, so Mär loads no new episodes. The ones you have stay.":
+                    "Der Server dieses Podcasts leitet auf eine Adresse ohne Verschlüsselung um. Deine Zugangsdaten könnten dort mitgelesen werden, darum lädt Mär keine neuen Folgen. Die vorhandenen bleiben.",
+                "your sign-in details would be sent without encryption": "deine Zugangsdaten würden unverschlüsselt gesendet",
             ]
             let catalog = try Tree.shared.file("Sources/Localizable.xcstrings")
             try Fence.eachFile([catalog], offenders: [
