@@ -204,7 +204,11 @@ struct CustomHeadersDraft {
     /// sign-in ends the attempt (`ServerHeaders.finishAttempt`). A server
     /// with headers of its own keeps them: they are the rows from here on,
     /// also where others were entered.
-    mutating func trying(at address: String, _ button: () -> Void) {
+    ///
+    /// The button always runs in a task. A tap arrives outside of one, and
+    /// on iOS 18 the app ends when an object of the main actor is freed
+    /// while a task-local value is bound there.
+    mutating func trying(at address: String, _ button: @escaping @MainActor () -> Void) {
         // Set up by the press before: what was laid for it is its own.
         if let lastTry, lastTry.worked {
             savedFor = lastTry.base
@@ -215,8 +219,10 @@ struct CustomHeadersDraft {
             show(own, of: base)
         }
         // may be nil: the section was not shown, or the keychain does not read
-        lastTry = attempt(typed: address)
-        ServerHeaders.$attempt.withValue(lastTry, operation: button)
+        let attempt = attempt(typed: address)
+        lastTry = attempt
+        let run: @MainActor () -> Void = { ServerHeaders.$attempt.withValue(attempt, operation: button) }
+        if withUnsafeCurrentTask(body: { $0 != nil }) { run() } else { Task { run() } }
     }
 
     /// The complete rows for the address in the field; nil
