@@ -15,10 +15,29 @@
 #                                         built once, split over three
 #                                         simulators each; green
 #                                         writes the same note as abschluss
+#   nachlauf [commit]                     after a correction of a full run, red
+#                                         or green (the nearest behind the head,
+#                                         or the one named): its red cases and what
+#                                         the change since its tree touches, on
+#                                         27 and 18.6, split as verteilt splits
+#                                         them; a path nobody assigned demands
+#                                         the full run; green is a note
+#                                         of its own, for dev and a branch only
+#   grundlage <protocol> [log ...]        the note nachlauf starts from, of a
+#                                         verteilt that ended on both runtimes
+#                                         and whose script wrote none: red, or
+#                                         green and stopped only afterwards
+#   nacht                                 verteilt once at origin/dev in a
+#                                         worktree of its own, or one line why
+#                                         not; sends its note, nothing else
 #   texte                                 the fences that read a document, at
 #                                         the staged tree and without a
 #                                         simulator; green marks the tree for
 #                                         the commit hook
+#   zwischen                              runs what the commits of the package
+#                                         still need for the push
+#   rotbeweis [commit]                    the proof that a commit of tests is
+#                                         red, with only the suites it changes
 #   push <zweig|dev|nachzug|doku>         checks the note and pushes
 #   wiederhole <Suite[/Fall]> [Anzahl]   one case many times in one run,
 #                                         then three cold runs; counts reds
@@ -49,6 +68,11 @@
 # note under refs/notes/lauf can be written by hand with git notes add. Both
 # can be faked; the hook keeps the habit, not a will. The notes are pushed,
 # so whoever reviews reads them.
+# A ground of nachlauf that lies far back stays one, as long as the selection
+# finds everything in between; what it misses, the full run of the night finds.
+# A green commit in between needs no note under a head with that of a full run
+# or of its correction, so one may not even build by itself: what is checked is
+# what lands on dev.
 set -u
 ROOT="$(git rev-parse --show-toplevel)" || exit 2
 # The run script beside this one, also when it measures another worktree.
@@ -84,6 +108,7 @@ DEMANGLE="${LAUF_DEMANGLE:-xcrun swift-demangle --simplified}"
 STRINGS="${LAUF_STRINGS:-strings}"
 NOTES=refs/notes/lauf
 AUSWAHL="python3 -I $ROOT/scripts/lauf/auswahl.py"
+ROTE="python3 -I $ROOT_OF_SCRIPT/lauf/rote.py"
 
 say() { echo "lauf: $*"; }
 stop() { echo "lauf: $*" >&2; exit "${2:-1}"; }
@@ -99,9 +124,10 @@ short() { git rev-parse --short "$1" 2>/dev/null || echo "$1"; }
 # commits are measured, not fewer: the run goes on and says so.
 fetch_or_say() { git fetch -q origin 2>/dev/null || say "origin nicht erreicht, gemessen gegen den letzten bekannten Stand"; }
 
+free_gb() { python3 -c "import shutil,sys; print(shutil.disk_usage(sys.argv[1]).free // 2**30)" "$ROOT"; }
 space() {
     local free
-    free="$(python3 -c "import shutil,sys; print(shutil.disk_usage(sys.argv[1]).free // 2**30)" "$ROOT")"
+    free="$(free_gb)"
     [ "$free" -ge "$MIN_GB" ] || stop "zu wenig Platz: frei $free GiB, verlangt $MIN_GB GiB" 3
 }
 
@@ -239,10 +265,24 @@ reset_app() {
     done
 }
 
+# The log store of a simulator grows with every run. That of a run's own
+# simulator is emptied before the run; one that is booted writes into it and
+# is left alone.
+empty_logs() {
+    local logs="$SIM_DEVICES/$1/data/var/db/diagnostics" state
+    [ -d "$logs" ] || return 0
+    state="$(sim_json | python3 -c "
+import json, sys
+print(*[d['state'] for devices in json.load(sys.stdin)['devices'].values() for d in devices if d['udid'] == sys.argv[1]])" "$1")"
+    if [ "$state" = Shutdown ]; then find "$logs" -mindepth 1 -delete || say "die Protokolle von $1 liessen sich nicht leeren"
+    else say "die Protokolle von $1 bleiben: ${state:-unbekannt}"; fi
+}
+
 # Sound and microphone of a shut down simulator go to the silent device, so
 # no run plays through the Mac. An erase clears this; it is written after.
 silence() {
     local udid="$1" dir file
+    empty_logs "$udid"
     $SIMCTL shutdown "$udid" >/dev/null 2>&1
     dir="$SIM_DEVICES/$udid/data/var/run"
     file="$dir/com.apple.coresimulator.audio.plist"
@@ -325,7 +365,7 @@ cleanup() {
     STORE=""; CHILD=""; LOWER=""; BOOTED_SIM=""; LOCK=""; ZWISCHEN_WT=""
 }
 trap 'cleanup' EXIT
-trap 'cleanup; exit 143' TERM INT
+trap 'block_cut; cleanup; exit 143' TERM INT
 
 # What a log of a test run says: how many cases ran (Swift Testing and XCTest,
 # each by the line its runner writes), the names of the red cases, and in
@@ -523,8 +563,8 @@ run_tests() {
         # The red cases by their markers, not every line with the word
         # error; the log stays in the store as the evidence of the red run.
         grep -E '✘ (Test|Suite) |Test Case .* failed|: error: |Fatal error|unexpected exit|crashed' "$STORE/lauf.log" | head -40
-        local kept="$ABLAGE_ROOT/rot-$(date +%Y%m%d-%H%M%S)-${udid:0:8}.log"
-        cp "$STORE/lauf.log" "$kept" && say "Beleg des roten Laufs: $kept"
+        KEPT="$ABLAGE_ROOT/rot-$(date +%Y%m%d-%H%M%S)-${udid:0:8}.log"
+        cp "$STORE/lauf.log" "$KEPT" && say "Beleg des roten Laufs: $KEPT"
     fi
     # The red cases by name, and how often a case failed (once per
     # repetition in a run that repeats).
@@ -564,6 +604,8 @@ lasting_tree() {
 
 RED_NAMES=""
 RED_COUNT=0
+# The kept log of the last red run of run_tests.
+KEPT=""
 
 # A secret set into a string in the app: the deprecated overload of Secret
 # warns with this message. Only a place under Sources/ counts; a test sets a
@@ -610,9 +652,10 @@ head_touches() {
 # stage whose tests the commit changes: a red fence says nothing of a witness
 # of the app that never ran. Under zwischen a red run notes nothing, it stops
 # the package.
+notes_red() { [ "$kind" = rotbeweis ] || { [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ]; }; }
 note_red() { # <APP_TESTS|PACKAGE_TESTS>
     local cases
-    [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ] && still_measured && head_touches "$1" || return 0
+    notes_red && still_measured && head_touches "$1" || return 0
     if [ -z "$BUILT" ]; then
         say "Bau gescheitert: kein Rot"
     elif [ "${RAN:-0}" -eq 0 ]; then
@@ -649,10 +692,12 @@ test_hooks_in() {
 
 # Builds the release program of the head and reads its symbols. On a branch
 # the stamp fence of the project ends the build after the link (HEAD is not
-# on origin/dev); that one line is expected, any other error is not.
+# on origin/dev); that one line is expected, any other error is not. It runs
+# before any simulator starts and from an empty folder: a file that is not
+# compiled again prints no warning, which hid one for weeks.
 release_symbols() {
     local dd="$BAU_ROOT/release" log began program hooks
-    mkdir -p "$dd"; log="$(mktemp "$ABLAGE_ROOT/release.XXXXXX")"; began="$(date +%s)"
+    rm -rf -- "$dd"; mkdir -p "$dd"; log="$(mktemp "$ABLAGE_ROOT/release.XXXXXX")"; began="$(date +%s)"
     nice -n 10 $XB build -scheme Maer -configuration Release -destination 'generic/platform=iOS' \
         CODE_SIGNING_ALLOWED=NO -derivedDataPath "$dd" > "$log" 2>&1
     if grep 'error:' "$log" | grep -qv 'HEAD is not on origin/dev'; then
@@ -784,15 +829,153 @@ note_measured() { # <kind> <runtimes>
     still_measured || stop "der Baum hat sich waehrend des Laufs geaendert: kein Vermerk" 1
     write_note "$1" "$2"
 }
-# Writes a note line at the head, with its tree and the time: <fields before
-# the tree> [fields after the time]. A note without its tree, or one git did
-# not write, is none: the run stops and says so.
-note_head() {
+# Writes a note line at a commit, with its tree and the time: <commit>
+# <fields before the tree> [fields after the time]. A note without its tree,
+# or one git did not write, is none: the run stops and says so.
+note_at() {
     local tree line
-    tree="$(git rev-parse 'HEAD^{tree}')" || stop "git rev-parse scheiterte: kein Vermerk ohne den Baum des Commits" 2
-    line="lauf $1 baum=$tree datum=$(date +%Y-%m-%dT%H:%M:%S)${2:+ $2}"
-    git notes --ref=lauf append -m "$line" HEAD || stop "git notes scheiterte: kein Vermerk" 2
+    tree="$(git rev-parse "$1^{tree}")" || stop "git rev-parse scheiterte: kein Vermerk ohne den Baum des Commits" 2
+    line="lauf $2 baum=$tree datum=$(date +%Y-%m-%dT%H:%M:%S)${3:+ $3}"
+    git notes --ref=lauf append -m "$line" "$1" || stop "git notes scheiterte: kein Vermerk" 2
     say "Vermerk: $line"
+}
+note_head() { note_at HEAD "$@"; }
+
+# A red full run that ended on both runtimes stays of use: its note
+# (art=grundlage, ergebnis=rot) names every red case as xcodebuild takes it.
+# It is no green and no red of R8. A run that was cut short, or a red case
+# without a name of its own, leaves none, and it says why. One whose cases
+# were all green and that stopped only afterwards is a ground without a red
+# case (ergebnis=offen, rote=keine). <what rote.py read>
+note_full_red() {
+    local how=rot
+    case "$1" in *" rote=keine") how=offen;; esac
+    note_head "art=grundlage laufzeiten=27,18.6 ergebnis=$how" "$1"
+}
+# The same for verteilt, from its lines, what it kept and the logs of its red
+# parts.
+note_split_red() { # <protocol> <log>...
+    local protocol="$1" said; shift
+    said="$($ROTE voll "$protocol" "$BAU_ROOT/gemessen.json" "$MEASURED_TREE" "$@" 2>&1)" \
+        || { say "der volle Lauf ist keine Grundlage: $said"; return 1; }
+    note_full_red "$said"
+}
+# And for abschluss, which stops at a red on 27: only a red on 18.6 ended on
+# both, when as many cases ran there as on 27.
+note_second_red() { # <cases on 27>
+    local said
+    [ -n "$BUILT" ] && [ "$RAN" = "$1" ] || { say "der rote volle Lauf ist keine Grundlage: auf 18.6 liefen $RAN von $1 Faellen"; return 1; }
+    said="$($ROTE rot 18.6 "$KEPT" 2>&1)" && [ -n "$said" ] \
+        || { say "der rote volle Lauf ist keine Grundlage: ${said:-kein roter Fall beim Namen}"; return 1; }
+    note_full_red "gelaufen=27:$1,18.6:$RAN rot=$(echo "$said" | tr ',' '\n' | grep -c .) rote=$said"
+}
+
+# A full run that was red, or whose suite did not come to its end, and that
+# left no ground blocks (art=sperre): nachlauf does not reach past it for an
+# older one, whose selection need not hold what was red here. Only once a case
+# began: a halt before the first one (space, build, a loud Mac) blocks
+# nothing. The next whole run at this commit or a later one lifts it.
+block_ground() { # <log>...
+    grep -qE '(◇|✔|✘|➜) Test ("|[A-Za-z_`]+[^ ]*\()' "$@" 2>/dev/null || return 0
+    still_measured || return 0
+    note_head "art=sperre laufzeiten=27,18.6 ergebnis=rot"
+}
+# Set while the suite of a full run goes: one that is ended there blocks too.
+SUITE_RUNS=""
+block_cut() {
+    [ -n "$SUITE_RUNS" ] && [ -n "$STORE" ] || return 0
+    SUITE_RUNS=""
+    block_ground "$STORE"/27-*.log "$STORE"/18.6-*.log "$STORE/lauf.log"
+}
+
+# The full run a correction is measured against: the commit given, or the
+# nearest behind the head that has such a note at its tree, or the green note
+# of a final run (abschluss), judged as a push judges it. Prints it and every
+# red case its lines name, those of a nachlauf in between included; a green
+# one names none, and a full run that blocks says gesperrt when no whole one
+# followed at its commit. Returns 1 without one, 2 when git did not say.
+full_red() { # [commit]
+    local list noted notes tree lines last c rc
+    if [ -n "${1:-}" ]; then
+        list="$(git rev-parse --verify -q "$1^{commit}")" || return 1
+    else
+        noted="$(git notes --ref=lauf list)" || return 2
+        [ -n "$noted" ] || return 1
+        list="$(git rev-list HEAD)" || return 2
+        list="$(echo "$list" | grep -Fxf <(echo "$noted" | cut -d' ' -f2))"
+    fi
+    for c in $list; do
+        notes="$(git notes --ref=lauf show "$c" 2>/dev/null)"; rc=$?
+        [ $rc -le 1 ] || return 2
+        tree="$(git rev-parse "$c^{tree}")" || return 2
+        last="$(echo "$notes" | grep -E '^lauf art=(grundlage|abschluss|sperre) ' | grep " baum=$tree " | grep -v ' nachlauf=' | tail -1)"
+        case "$last" in "lauf art=sperre "*) echo "$c gesperrt"; return 0;; esac
+        lines="$(echo "$notes" | grep '^lauf art=grundlage ' | grep " baum=$tree " | sed -n 's/.* rote=//p')"
+        if [ -z "$lines" ]; then
+            note_ok "$c" abschluss 27,18.6 >/dev/null; rc=$?
+            [ $rc -ne 2 ] || return 2
+            [ $rc = 0 ] || continue
+        fi
+        echo "$c $(echo "$lines" | tr ',' '\n' | grep -vx keine | sort -u | paste -sd ',' -)"
+        return 0
+    done
+    return 1
+}
+# What nachlauf runs: the red cases of the full run and the selection of
+# everything that changed since its tree. Leaves FULL_RUN, RED_CASES and
+# CHOSEN for the note, and `args`. Whatever cannot be told demands the full
+# run; what is not known is never "not hit".
+FULL_RUN=""
+RED_CASES=""
+CHOSEN=""
+after_red() { # [commit]
+    local found tree plan why red id rc
+    found="$(full_red "${1:-}")"; rc=$?
+    [ $rc -ne 2 ] || stop "die Vermerke liessen sich nicht lesen: nicht gemessen" 2
+    [ $rc = 0 ] || stop "kein voller Lauf als Grundlage, der auf 27 und 18.6 zu Ende lief: voller Lauf verlangt" 1
+    FULL_RUN="${found%% *}"
+    tree="$(git rev-parse "$FULL_RUN^{tree}")" || stop "git rev-parse scheiterte: kein Baum des vollen Laufs" 2
+    [ "$tree" != "$MEASURED_TREE" ] || stop "seit dem vollen Lauf an $(short "$FULL_RUN") ist nichts geaendert" 1
+    [ "${found#* }" != gesperrt ] || stop "gesperrt durch den vollen Lauf an $(short "$FULL_RUN"), der rot war oder nicht zu Ende lief: voller Lauf verlangt" 1
+    case ",${found#* }," in *,unlesbar,*) stop "ein roter Fall eines Nachlaufs hat keinen Namen: voller Lauf verlangt" 1;; esac
+    [ -z "${found#* }" ] || why="$($ROTE da "${found#* }" 2>&1)" || stop "voller Lauf verlangt: $why" 1
+    plan="$($AUSWAHL --seit "$tree")" || stop "die Auswahl seit $(short "$FULL_RUN") scheiterte: kein Lauf" 2
+    why="$(echo "$plan" | sed -n 's/^voller Lauf: //p' | head -5 | paste -sd ' ' -)"
+    [ -z "$why" ] || stop "voller Lauf verlangt, was sie treffen ist nicht bekannt: $why" 1
+    args_of_plan "$plan" "$ROOT"
+    CHOSEN="$(printf '%s\n' "${args[@]}" | sed 's|^-only-testing:MaerTests/||' | paste -sd ',' -)"
+    # A red case runs with its suite, the unit verteilt.py splits.
+    for red in $(echo "${found#* }" | tr ',' ' '); do
+        id="${red#*:}"
+        args+=("-only-testing:MaerTests/${id%%/*}")
+    done
+    RED_CASES="${found#* }"
+    say "seit dem vollen Lauf an $(short "$FULL_RUN"), rote Faelle: ${RED_CASES:-keine}"
+    echo "$plan" | grep -v '^datei ' | sed 's/^/lauf: /'
+}
+# What is red in a nachlauf joins the red cases of its full run, so the next
+# correction runs it again.
+note_new_red() {
+    local at runtime log said all=""
+    at="$(git rev-parse HEAD)" || stop "git rev-parse scheiterte: kein Vermerk ohne den Commit des Nachlaufs" 2
+    for runtime in 27 18.6; do
+        for log in "$STORE/$runtime"-*.log; do
+            [ -f "$log" ] || continue
+            said="$($ROTE rot "$runtime" "$log" 2>&1)" || { say "$said"; said=unlesbar; }
+            [ -z "$said" ] || all="${all:+$all,}$said"
+        done
+    done
+    [ -z "$all" ] || note_at "$FULL_RUN" "art=grundlage laufzeiten=27,18.6 ergebnis=rot" "nachlauf=$at rote=$all"
+}
+# The red cases of the full run have to have run: a name that finds nothing
+# would end green as well.
+red_cases_ran() {
+    local runtime said
+    [ -n "$RED_CASES" ] || return 0
+    for runtime in 27 18.6; do
+        cat "$STORE/$runtime"-*.log > "$STORE/alle.txt"
+        said="$($ROTE gelaufen "$runtime" "$STORE/alle.txt" "$RED_CASES" 2>&1)" || stop "$said: kein Vermerk" 1
+    done
 }
 
 # The testbeds of the scripts: test-hooks.sh for the commit hooks,
@@ -877,7 +1060,8 @@ only_benches() {
 # voll, abschluss, and zwischen through auswahl): the suite, and after its
 # first green run the testbeds of the scripts the change since the base
 # touches, once per run of this script. Returns the suite's return; the testbeds stop the run
-# themselves. Only wiederhole calls run_tests beside it: it notes nothing.
+# themselves. Only wiederhole, which notes nothing, and rotbeweis, which notes
+# only a red, call run_tests beside it.
 BENCHES_DONE=""
 measured() {
     local base="$1"; shift
@@ -895,7 +1079,7 @@ benches_after() {
     run_benches "$list"; rc=$?
     [ $rc = 0 ] && return 0
     [ $rc = 2 ] && stop "ein Pruefstand endete ohne seine Schlusszeile: kein Vermerk" 1
-    if [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ] && still_measured && only_benches; then
+    if notes_red && still_measured && only_benches; then
         note_head "art=rot gebaut=ja gelaufen=$BENCH_RAN rot=$BENCH_RED" "pruefstand=$BENCH_RED_OF faelle=$BENCH_RED_NAMES"
     fi
     stop "Pruefstand rot ($BENCH_RED_OF): kein gruener Vermerk" 1
@@ -909,6 +1093,7 @@ write_note() {
     [ -n "$BENCH_NOTE" ] && more="${more:+$more }pruefstaende=$BENCH_NOTE"
     [ -n "$FENCES_RAN" ] && more="${more:+$more }zaeune=$FENCES_RAN regeln=$RULES_RAN"
     [ -n "$LOAD_START" ] && more="${more:+$more }last_beginn=$LOAD_START last_ende=$(load_now)"
+    [ -n "$FULL_RUN" ] && more="${more:+$more }voll=$FULL_RUN rote=${RED_CASES:-keine} auswahl=$CHOSEN"
     note_head "art=$1 laufzeiten=$2 ergebnis=gruen" "$more"
 }
 
@@ -963,7 +1148,7 @@ red_note_ok() {
 # not measured, with the reason.
 carries_note() {
     local commit="$1" why parents rc
-    why="$(note_ok "$commit" "auswahl doku voll abschluss")"; rc=$?
+    why="$(note_ok "$commit" "auswahl doku voll abschluss korrektur")"; rc=$?
     [ $rc -ne 2 ] || { echo "$why"; return 2; }
     [ $rc -ne 0 ] || return 0
     parents="$(git rev-list --parents -n 1 "$commit")" || { unmeasured "rev-list --parents"; return 2; }
@@ -973,21 +1158,101 @@ carries_note() {
     return $rc
 }
 
-# Every commit of the package, the head and every merge among them, carries
-# a green note at its tree, or a red note that proves a red; a merge is
-# never a red. Prints the commits without one, oldest first.
+# Whether a commit says it is red: its message begins with "Red: ". One that
+# says so without a red is refused until the proof is there; one that is red
+# and does not say so is no proof for R8, which asks for the red before the
+# code. A wrong guess ends in a demand.
+says_red() {
+    local subject
+    subject="$(git log -1 --format=%s "$1")" || return 2
+    case "$subject" in "Red: "*) return 0;; esac
+    return 1
+}
+# Whether the head of a package carries the note of a full run, or of a
+# correction after one, at its tree: 0, 1, or 2 not measured.
+head_covers() { note_ok "$1" "abschluss korrektur" 27,18.6 >/dev/null; }
+
+# A commit of a package under a head that covers it (yes or empty): 0 it
+# needs nothing more (prints rot for a proven red), 1 it does (prints beweis
+# when its red is to be proven), 2 not measured, with the reason. A commit
+# that says it is red proves that, under any head. Every other one is covered
+# by the head; without one it carries its own note.
+in_package() { # <commit> <covered>
+    local rc
+    says_red "$1"; rc=$?
+    [ $rc -ne 2 ] || { unmeasured log; return 2; }
+    if [ $rc = 0 ]; then
+        red_note_ok "$1"; rc=$?
+        case $rc in 0) echo rot;; 1) echo beweis;; *) unmeasured "am Vermerk von $(short "$1")";; esac
+        return $rc
+    fi
+    [ -z "$2" ] || return 0
+    carries_note "$1"
+}
+
+# Every commit of the package has what it needs. Prints those without it,
+# oldest first.
 package_ok() {
-    local head="$1" c missing="" list how rc
+    local head="$1" c missing="" proofs="" covered="" list how rc
     git rev-parse -q --verify origin/dev >/dev/null || { echo "origin/dev fehlt hier: das Paket ist nicht gemessen"; return 2; }
     list="$(git rev-list --reverse "$head" --not origin/dev)" || { unmeasured rev-list; return 2; }
+    head_covers "$head"; rc=$?
+    [ $rc -ne 2 ] || { unmeasured "am Vermerk von $(short "$head")"; return 2; }
+    [ $rc -ne 0 ] || covered=1
     for c in $list; do
-        how="$(carries_note "$c")"; rc=$?
+        how="$(in_package "$c" "$covered")"; rc=$?
         [ $rc -ne 2 ] || { echo "$how"; return 2; }
-        [ $rc = 0 ] || missing="$missing $(short "$c")"
+        [ $rc = 0 ] && continue
+        if [ "$how" = beweis ]; then proofs="$proofs $(short "$c")"; else missing="$missing $(short "$c")"; fi
     done
-    [ -z "$missing" ] && return 0
-    echo "ohne Vermerk im Paket:$missing (lauf.sh zwischen faehrt sie nach)"
+    [ -z "$missing$proofs" ] && return 0
+    [ -z "$missing" ] || echo "ohne Vermerk im Paket:$missing (lauf.sh zwischen faehrt sie nach)"
+    [ -z "$proofs" ] || echo "ohne Beleg des Rots im Paket:$proofs (lauf.sh rotbeweis <commit>)"
     return 1
+}
+
+# A throwaway worktree at a commit, and a command in it, under the mark of
+# zwischen: its return is that of the command. In the background, so the trap
+# can end it before it removes the place; exec, so the end reaches the run
+# itself and not a shell around it.
+in_throwaway() { # <commit> <command...>
+    local c="$1" place rc; shift
+    place="$(mktemp -d "${TMPDIR:-/tmp}/lauf-zwischen.XXXXXX")" || stop "kein Ort fuer den Worktree" 2
+    # The trap knows the place from here on: an end in the middle, a
+    # failed add among them, removes it.
+    ZWISCHEN_WT="$place"
+    if ! git worktree add -q --detach "$place" "$c"; then
+        # A failed add can leave an empty place or a half worktree;
+        # nobody worked in it, so it goes whole.
+        git worktree remove --force "$place" >/dev/null 2>&1 || rm -rf -- "$place"
+        # git: only tidies its own list, the place is read below.
+        rm -rf -- "$place"; git worktree prune >/dev/null 2>&1
+        [ -e "$place" ] && say "der Wegwerf-Worktree blieb stehen: $place"
+        ZWISCHEN_WT=""
+        stop "kein Worktree an $(short "$c")" 2
+    fi
+    (cd "$place" && exec env LAUF_ZWISCHEN=1 "$@") &
+    CHILD=$!
+    wait "$CHILD"; rc=$?
+    CHILD=""
+    remove_throwaway "$place"
+    ZWISCHEN_WT=""
+    return $rc
+}
+
+# The red of the head from what a full run at its tree already said: a red
+# case among the suites given proves it, and nothing runs again.
+red_from_ground() { # <suite,suite,...>
+    local notes tree line hits red
+    notes="$(git notes --ref=lauf show HEAD 2>/dev/null)" || return 1
+    tree="$(git rev-parse 'HEAD^{tree}')" || return 1
+    line="$(echo "$notes" | grep '^lauf art=grundlage ' | grep " baum=$tree " | grep ' gelaufen=27:' | tail -1)"
+    hits=""
+    for red in $(echo "$line" | sed -n 's/.* rote=//p' | tr ',' ' '); do
+        case ",$1," in *",$(echo "${red#*:}" | cut -d/ -f1),"*) hits="${hits:+$hits;}${red#*:}";; esac
+    done
+    [ -n "$hits" ] || return 1
+    note_head "art=rot gebaut=ja gelaufen=$(echo "$line" | sed 's/.* gelaufen=27:\([0-9]*\),.*/\1/') rot=$(echo "$hits" | tr ';' '\n' | sort -u | grep -c .)" "faelle=$hits"
 }
 
 # Whether a commit is from before this script: it does not hold
@@ -1039,7 +1304,9 @@ answer() { # <0 for yes, 1 for no> <reason of a no> <question...>
 }
 
 kind="${1:-}"; shift || true
-case "$kind" in
+# nachlauf goes the way of verteilt, with a selection and a note of its own.
+way="$kind"; [ "$kind" != nachlauf ] || way=verteilt
+case "$way" in
 auswahl|voll)
     show=""; basis=""
     begin_measuring
@@ -1128,8 +1395,11 @@ abschluss)
     begin_measuring
     [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
     lasting_tree
+    ran_27=""
     space
     packages_or_stop
+    release_keys_witness
+    release_symbols
     wait_for_quiet
     for pair in "27:$SIM_27_NAME" "18.6:$SIM_18_NAME"; do
         runtime="${pair%%:*}"; name="${pair#*:}"
@@ -1158,16 +1428,73 @@ abschluss)
         say "voller Lauf auf $runtime ($name)"
         # The run boots the simulator itself, so it shuts it down again,
         # green or red: the next one would wait for it as foreign.
+        SUITE_RUNS=1
         # git: without a base both testbeds run.
         if ! measured "$(git merge-base origin/dev HEAD 2>/dev/null)" "$udid"; then
-            stop "rot auf $runtime: kein Vermerk" 1
+            SUITE_RUNS=""
+            still_measured || stop "der Baum hat sich waehrend des Laufs geaendert: kein Vermerk" 1
+            # A red that is no case (a secret in a string) blocks nothing.
+            if { [ -z "$ran_27" ] || ! note_second_red "$ran_27"; } \
+                && { grep -q '✘ Test ' "$KEPT" || ! grep -q 'Test run with' "$KEPT"; }; then block_ground "$KEPT"; fi
+            stop "rot auf $runtime: kein gruener Vermerk" 1
         fi
+        SUITE_RUNS=""
+        ran_27="$RAN"
         $SIMCTL shutdown "$udid" >/dev/null 2>&1
         BOOTED_SIM=""
     done
-    release_keys_witness
-    release_symbols
     note_measured abschluss 27,18.6
+    ;;
+grundlage)
+    # The note of a split run whose script wrote none: from the protocol it
+    # printed, what it kept as green and the logs of its red parts, at the
+    # commit it measured.
+    # The store of the last split run says which tree that was, so it has to
+    # be asked before the next one begins.
+    [ $# -ge 1 ] || stop "grundlage <protokoll> [Log der roten Teile ...]" 2
+    begin_measuring
+    [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
+    note_split_red "$@" || exit 1
+    ;;
+nacht)
+    # The full run of a night, started by a timer of the user's own session
+    # (the simulators need one). It gives way to everything: one line in
+    # nacht.log says why it did not run, or how it ended. It sends the notes
+    # and nothing else.
+    [ $# -eq 0 ] || stop "nacht nimmt keine Angaben: $*" 2
+    mkdir -p "$ABLAGE_ROOT"
+    night() { echo "$(date +%Y-%m-%dT%H:%M:%S) nacht: $*" | tee -a "$ABLAGE_ROOT/nacht.log"; }
+    skip() { night "entfaellt: $*"; exit 0; }
+    git fetch -q origin 2>/dev/null || skip "origin nicht erreicht"
+    at="$(git rev-parse -q --verify origin/dev)" || skip "origin/dev fehlt hier"
+    note_ok "$at" abschluss 27,18.6 >/dev/null; rc=$?
+    [ $rc != 0 ] || skip "der Baum von $(short "$at") hat schon einen gruenen vollen Lauf"
+    [ $rc != 2 ] || skip "der Vermerk von $(short "$at") ist nicht gemessen"
+    # pgrep leaves itself and this run out.
+    busy="$(pgrep -lx 'xcodebuild|swift-build|swift-test')"
+    [ -n "$busy" ] || busy="$(pgrep -lf '^([^ ]*/)?bash [^ ]*lauf\.sh ')"
+    [ -z "$busy" ] || skip "ein anderer Lauf oder Bau geht: $(echo "$busy" | head -1 | cut -c1-120)"
+    free="$(free_gb)"
+    [ "${free:-0}" -ge "$MIN_GB" ] || skip "frei sind $free GiB, verlangt $MIN_GB"
+    place="${LAUF_NACHT_BAUM:-${BAU_ROOT%/*}/nacht}"
+    if [ -e "$place" ]; then
+        open="$(git -C "$place" status --porcelain 2>/dev/null)" && [ -z "$open" ] \
+            && [ "$(git -C "$place" rev-parse --show-toplevel)" = "$(cd "$place" && pwd -P)" ] \
+            && git -C "$place" checkout -q --detach "$at" 2>/dev/null || skip "der Arbeitsbaum $place ist nicht sauber oder kein eigener"
+    else
+        git worktree add -q --detach "$place" "$at" 2>/dev/null || skip "kein Arbeitsbaum an $place"
+    fi
+    log="$ABLAGE_ROOT/nacht-$(date +%Y%m%d-%H%M%S).log"
+    night "beginnt an $(short "$at"), Protokoll $log"
+    (cd "$place" && exec bash scripts/lauf.sh verteilt) > "$log" 2>&1 &
+    CHILD=$!
+    wait "$CHILD"; rc=$?
+    CHILD=""
+    if note_ok "$at" abschluss 27,18.6 >/dev/null; then night "gruen an $(short "$at")"
+    elif found="$(full_red "$at")"; then night "ROT an $(short "$at"): ${found#* }"
+    else night "ohne Vermerk an $(short "$at"), Ende $rc: $(grep '^lauf: ' "$log" | tail -1)"; exit $rc; fi
+    LAUF_PUSH=1 git push -q origin "$NOTES:$NOTES" 2>/dev/null || night "die Notiz ging nicht zum Server"
+    exit $rc
     ;;
 verteilt)
     # The final run in minutes: one build, then one runtime after the other,
@@ -1177,8 +1504,20 @@ verteilt)
     begin_measuring
     [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
     lasting_tree
+    note_kind=abschluss; only=""; measured_file="$BAU_ROOT/gemessen.json"
+    if [ "$kind" = nachlauf ]; then
+        # The selection beside this script, also when it measures another
+        # tree. What it measures begins anew each time, in a file of its own:
+        # that of the full run stays the proof of its ground.
+        AUSWAHL="python3 -I $ROOT_OF_SCRIPT/lauf/auswahl.py"
+        after_red "$@"
+        note_kind=korrektur; measured_file="$BAU_ROOT/gemessen-nachlauf.json"
+        rm -f "$measured_file"
+    fi
     space
     packages_or_stop
+    release_keys_witness
+    release_symbols
     LOAD_START="$(load_now)"
     ids_27=""; ids_18=""
     for name in $SIMS_27; do udid="$(sim_id "$name")" || stop "kein Simulator $name" 2; ids_27="$ids_27 $udid"; done
@@ -1204,16 +1543,17 @@ verteilt)
     # system's own services do not answer.
     FENSTER_S="${LAUF_FENSTER_S:-30}" wait_for_quiet "nach dem Booten"
     still_measured || stop "der Baum hat sich waehrend des Baus geaendert: kein Vermerk" 1
-    python3 -I "$ROOT_OF_SCRIPT/lauf/verteilt.py" "$BAU_ROOT/verteilt/Build/Products" "$STORE" "$BAU_ROOT/dauern.json" \
-        "$BAU_ROOT/gemessen.json" "$MEASURED_TREE" \
+    if [ "$kind" = nachlauf ]; then only="$STORE/suiten.txt"; printf '%s\n' "${args[@]#-only-testing:}" > "$only"; else SUITE_RUNS=1; fi
+    LAUF_SUITEN="$only" python3 -I "$ROOT_OF_SCRIPT/lauf/verteilt.py" "$BAU_ROOT/verteilt/Build/Products" "$STORE" "$BAU_ROOT/dauern.json" \
+        "$measured_file" "$MEASURED_TREE" \
         "27=$(echo $ids_27 | tr ' ' ',')" "18.6=$(echo $ids_18 | tr ' ' ',')" > "$STORE/teile.txt" &
     CHILD=$!
-    wait "$CHILD"; rc=$?; CHILD=""
+    wait "$CHILD"; rc=$?; CHILD=""; SUITE_RUNS=""
     cat "$STORE/teile.txt"
     # Suites read the sources of the tree while they run, so what was kept as
     # green for this tree is worth nothing when it changed under them.
     if ! still_measured; then
-        rm -f "$BAU_ROOT/gemessen.json"
+        rm -f "$measured_file"
         stop "der Baum hat sich waehrend des Laufs geaendert: kein Vermerk" 1
     fi
     for log in "$STORE"/27-*.log "$STORE"/18.6-*.log; do
@@ -1221,8 +1561,15 @@ verteilt)
         grep -E '✘ (Test|Suite) |Fatal error|unexpected exit|crashed' "$log" | head -20
         [ $rc = 0 ] || cp "$log" "$ABLAGE_ROOT/rot-$(date +%Y%m%d-%H%M%S)-$(basename "$log")"
     done
-    [ $rc = 3 ] && stop "ein Teil ist nicht gemessen: kein Vermerk" 3
-    [ $rc = 0 ] || stop "rot: kein Vermerk" 1
+    if [ "$kind" = nachlauf ]; then
+        if [ $rc = 0 ]; then red_cases_ran; else note_new_red; fi
+    elif [ $rc = 3 ] || { [ $rc != 0 ] && ! note_split_red "$STORE/teile.txt" "$STORE"/27-*.log "$STORE"/18.6-*.log; }; then
+        block_ground "$STORE"/27-*.log "$STORE"/18.6-*.log
+    fi
+    [ $rc = 3 ] && stop "ein Teil ist nicht gemessen: kein gruener Vermerk" 3
+    if [ $rc != 0 ]; then
+        stop "rot: kein gruener Vermerk" 1
+    fi
     teile="$(grep -c 'Teil .*: gruen' "$STORE/teile.txt")"
     RED_BEFORE="$(sed -n 's/^verteilt: Laufzeit [0-9.]*: MaerTests\/\(.*\) war an diesem Baum schon rot$/\1/p' "$STORE/teile.txt" | sort -u | paste -sd ',' -)"
     faelle="$(sed -n 's/.*Laufzeit 27: \([0-9]*\) von.*/\1/p' "$STORE/teile.txt")"
@@ -1231,9 +1578,7 @@ verteilt)
     say "alle Teile gruen nach $SECONDS s"
     # git: without a base both testbeds run.
     benches_after "$(git merge-base origin/dev HEAD 2>/dev/null)"
-    release_keys_witness
-    release_symbols
-    note_measured abschluss 27,18.6
+    note_measured "$note_kind" 27,18.6
     say "$teile Teile, $faelle Faelle je Laufzeit, $SECONDS s"
     ;;
 push)
@@ -1251,12 +1596,12 @@ push)
     case "$target" in
         zweig)
             case "$branch" in dev|main) stop "push zweig nicht auf $branch";; esac
-            why="$(note_ok "$sha" "abschluss" "27,18.6")" || stop "push zweig verlangt den Vermerk eines vollen Laufs auf 27 und 18.6 am Kopf: $why"
+            why="$(note_ok "$sha" "abschluss korrektur" "27,18.6")" || stop "push zweig verlangt den Vermerk eines vollen Laufs auf 27 und 18.6 am Kopf: $why"
             why="$(r8_order "$branch" "$sha")" || stop "R8: $why"
             why="$(package_ok "$sha")" || stop "push zweig: $why"
             remote="refs/heads/$branch";;
         dev)
-            why="$(note_ok "$sha" "abschluss" "27,18.6")" || stop "push dev verlangt den Vermerk am Commit: $why"
+            why="$(note_ok "$sha" "abschluss korrektur" "27,18.6")" || stop "push dev verlangt den Vermerk am Commit: $why"
             git merge-base --is-ancestor origin/dev "$sha" || stop "push dev ist kein Vorspulen von origin/dev"
             why="$(r8_order "$branch" "$sha")" || stop "R8: $why"
             why="$(package_ok "$sha")" || stop "push dev: $why"
@@ -1272,52 +1617,73 @@ push)
     LAUF_PUSH=1 git push origin "$sha:$remote" "$NOTES:$NOTES" || stop "der Push wurde abgelehnt"
     ;;
 zwischen)
-    # Runs the selection of every commit of the package that carries no
-    # green note and no red one, each in a throwaway worktree on the base of
-    # its first parent (the fences it touched), and writes the note at that
-    # commit. Stops at the first red, named; a red here notes nothing. The
-    # push only checks; this measures.
+    # Runs what a commit of the package still needs, as the push asks it
+    # (in_package): the proof of a commit that says it is red, and under a
+    # head without the note of a full run the selection of every other one
+    # without a note, on the base of its first parent. Each in a throwaway
+    # worktree, its note at that commit. Stops at the first red selection and
+    # at a red without proof, named. The push only checks; this measures.
     [ $# -eq 0 ] || stop "zwischen nimmt keine Angaben: $*" 2
     clean_tree || stop "der Baum ist nicht sauber"
     fetch_or_say
     git rev-parse -q --verify origin/dev >/dev/null || stop "origin/dev fehlt hier"
     list="$(git rev-list --reverse HEAD --not origin/dev)" || stop "zwischen: $(unmeasured rev-list)" 2
+    head_covers HEAD; rc=$?
+    [ $rc -ne 2 ] || stop "zwischen: $(unmeasured "am Vermerk des Kopfs")" 2
+    covered=""; [ $rc -ne 0 ] || covered=1
     for c in $list; do
         name="$(short "$c")"
-        how="$(carries_note "$c")"; rc=$?
+        how="$(in_package "$c" "$covered")"; rc=$?
         [ $rc -ne 2 ] || stop "zwischen: $how" 2
         if [ $rc = 0 ]; then
             [ "$how" = rot ] && say "$name traegt sein Rot: bleibt"
             continue
         fi
-        place="$(mktemp -d "${TMPDIR:-/tmp}/lauf-zwischen.XXXXXX")" || stop "kein Ort fuer den Worktree" 2
-        # The trap knows the place from here on: an end in the middle, a
-        # failed add among them, removes it.
-        ZWISCHEN_WT="$place"
-        if ! git worktree add -q --detach "$place" "$c"; then
-            # A failed add can leave an empty place or a half worktree;
-            # nobody worked in it, so it goes whole.
-            git worktree remove --force "$place" >/dev/null 2>&1 || rm -rf -- "$place"
-            # git: only tidies its own list, the place is read below.
-            rm -rf -- "$place"; git worktree prune >/dev/null 2>&1
-            [ -e "$place" ] && say "der Wegwerf-Worktree blieb stehen: $place"
-            ZWISCHEN_WT=""
-            stop "kein Worktree an $name" 2
+        if [ "$how" = beweis ]; then
+            say "Beleg des Rots an $name"
+            in_throwaway "$c" bash "$ROOT_OF_SCRIPT/lauf.sh" rotbeweis || stop "zwischen: kein Beleg des Rots an $name" 1
+            continue
         fi
         say "Auswahl an $name"
-        # In the background, so the trap can end it before it removes the
-        # place; exec, so the end reaches the run itself and not a shell
-        # around it.
-        (cd "$place" && exec env LAUF_ZWISCHEN=1 bash scripts/lauf.sh auswahl --basis "$c^1") &
-        CHILD=$!
-        wait "$CHILD"; rc=$?
-        CHILD=""
-        remove_throwaway "$place"
-        ZWISCHEN_WT=""
-        [ $rc -eq 0 ] || stop "zwischen: rot an $name, kein Vermerk" 1
+        in_throwaway "$c" bash scripts/lauf.sh auswahl --basis "$c^1" || stop "zwischen: rot an $name, kein Vermerk" 1
     done
     say "jeder Commit des Pakets traegt seinen Vermerk"
     end_standing
+    ;;
+rotbeweis)
+    # The proof of a commit of tests that it is red: only the suites whose
+    # files it changes itself run, on one simulator of 27 (its fences and
+    # rules in their packages, its testbeds as they are), and its red cases are
+    # noted as the selection notes them. Nothing runs when a note proves the
+    # red already. Without a red in its own suites it ends with 1.
+    if [ $# -gt 0 ]; then
+        c="$(git rev-parse --verify -q "$1^{commit}")" || stop "kein Commit: $1" 2
+        in_throwaway "$c" bash "$ROOT_OF_SCRIPT/lauf.sh" rotbeweis; rc=$?
+        end_standing
+        exit $rc
+    fi
+    begin_measuring
+    [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
+    if red_note_ok HEAD; then say "das Rot ist schon belegt"; exit 0; fi
+    # The selection beside this script: the commit may hold an older one.
+    AUSWAHL="python3 -I $ROOT_OF_SCRIPT/lauf/auswahl.py"
+    own="$(git diff-tree --no-commit-id --name-only -r --root --diff-filter=d HEAD -- MaerTests)" || stop "git diff-tree scheiterte: die eigenen Suiten sind nicht gemessen" 2
+    plan="$(echo "$own" | sed -n 's|.*/\([^/]*\)\.swift$|datei \1|p')"
+    args=()
+    if [ -n "$plan" ]; then
+        args_of_plan "$plan" "$ROOT"
+        if red_from_ground "$(printf '%s\n' "${args[@]}" | sed 's|^-only-testing:MaerTests/||' | paste -sd ',' -)"; then exit 0; fi
+    fi
+    space
+    if [ ${#args[@]} -gt 0 ]; then
+        wait_for_foreign "$SIM_ARBEIT"
+        silence "$SIM_ARBEIT"
+        run_tests "$SIM_ARBEIT" "${args[@]}" || note_red "$APP_TESTS"
+    fi
+    if ! red_note_ok HEAD && head_touches "$PACKAGE_TESTS" && ! packages_first; then note_red "$PACKAGE_TESTS"; fi
+    # benches_after ends the run at a red, so it stands in a shell of its own.
+    if only_benches; then (benches_after "HEAD^"); fi
+    red_note_ok HEAD || stop "kein Rot in den eigenen Suiten: kein Beleg" 1
     ;;
 r8)
     # For the pre-push hook: the order of R8 on a branch.
@@ -1451,5 +1817,5 @@ release)
     say "$tag an $(short "$commit")${main:+, main ebenso}, nur nach origin"
     ;;
 *)
-    stop "lauf.sh auswahl | voll | abschluss | verteilt | texte | zwischen | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
+    stop "lauf.sh auswahl | voll | abschluss | verteilt | nachlauf [Commit] | grundlage <Protokoll> [Log ...] | nacht | texte | zwischen | rotbeweis [Commit] | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
 esac

@@ -11,7 +11,8 @@
 # dev, main, a tag or the notes. A tag and main only
 # through lauf.sh release (LAUF_RELEASE, the tag it pushes): the tag new, main
 # only to the commit of that tag. dev, main and a tag need the note of the
-# final run at the commit, unless the commit is from before the script. Every
+# final run at the commit, unless the commit is from before the script; dev
+# takes that of a corrected red full run (korrektur) as well. Every
 # commit new to the server keeps the rules of the commit message (rules.py).
 # A branch keeps the order of R8, rule 10 of the coding rules (lauf.sh r8): a red test commit before the
 # first change of Sources/, unless its name says form-, nachzug- or sprache-.
@@ -69,7 +70,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             || refuse "kein Loeschen: ${remote_ref#refs/heads/} haelt Commits, die dev nicht haelt"
         continue
     fi
-    noted=""
+    noted=""; kinds=abschluss
     case "$remote_ref" in
         refs/tags/*)
             [ -n "$release" ] && [ "$remote_ref" = "refs/tags/$release" ] || refuse "ein Tag nur ueber lauf.sh release: $remote_ref"
@@ -80,7 +81,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             tagged="$(git rev-parse -q --verify "refs/tags/$release^{commit}")" || tagged=""
             [ "$local_sha" = "$tagged" ] || refuse "main nur auf den Commit von $release"
             noted="$local_sha";;
-        refs/heads/dev) noted="$local_sha";;
+        refs/heads/dev) noted="$local_sha"; kinds="abschluss korrektur";;
         refs/heads/*)
             ask r8 "${remote_ref#refs/heads/}" "$local_sha" || refuse "R8: $why";;
     esac
@@ -92,7 +93,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     # The note is judged by lauf.sh alone (note_ok), the one judge of notes:
     # a note made under the mark of a testbed is taken nowhere.
     if [ -n "$noted" ] && ! ask vor-dem-skript "$noted"; then
-        ask vermerk "$noted" abschluss 27,18.6 \
+        ask vermerk "$noted" "$kinds" 27,18.6 \
             || refuse "${remote_ref#refs/heads/} verlangt den Vermerk des vollen Laufs auf 27 und 18.6 an $(short "$noted"): $why"
     fi
     # Only commits new to the server: main and a tag point at commits that

@@ -38,6 +38,11 @@ The one map from file to suite:
   - project, package, xcconfig, Info.plist and entitlements select the full
     run, since a type name finds nothing there and the effect reaches all.
 With `--faelle DIR` it prints how many cases stand written below a folder.
+With `--seit TREE` it measures from the tree of a red full run, for a
+correction after it: a path of no known group, and a helper whose users
+cannot be told, print `voller Lauf: <path>` and nothing else counts; the
+suites that read a document always run, and a test file that changed runs
+also when it is a measurement.
 Without --kopf the head is the working tree, uncommitted changes included.
 """
 import functools
@@ -192,6 +197,35 @@ def read_map(existing):
     return entries
 
 
+def is_known(path):
+    """Whether the selection after a red full run knows what a path can move:
+    a test file, a source, a string catalog, a document, a fence or a rule.
+    Everything else (the scripts, the project, a package, a setting, a
+    fixture, a folder added later) is not known, which is never "not hit"."""
+    if is_build_file(path):
+        return False
+    if path.startswith(PACKAGES):
+        return path.split("/")[2] == "Tests" and path.endswith(".swift")
+    if path.startswith((TESTS, "Sources/")):
+        return path.endswith(".swift") or (path.startswith("Sources/") and path.endswith(".xcstrings"))
+    return path.startswith(("docs/", "site/")) or bool(re.fullmatch(r"README[^/]*|[^/]+\.md", path))
+
+
+def users_untold(path):
+    """Whether the search by name can miss a user of a test file: what it
+    declares for others has no name to look for (a conformance, an init, a
+    subscript, an operator), or it is a helper nobody names."""
+    for block in re.split(r"^(?=\S)", content(None, path), flags=re.M):
+        if re.match(r"\s*$|//|/\*|[)}\]#\"]|(?:@\w+ )?import |(?:(?:@\w+|nonisolated)\s+)*(?:private|fileprivate) |@\w+(?:\(.*\))?\s*$", block):
+            continue
+        head = re.match(r"(?:@\w+\s+|nonisolated\s+)*extension [\w.]+\s*(:?)", block)
+        if head and (head.group(1) or re.search(r"^    (?!private |fileprivate )(?:\w+ )*(?:init\b|subscript\b|func [^\w`])", block, re.M)):
+            return True
+        if not head and not helper_names(block)[0]:
+            return True
+    return not is_suite(content(None, path)) and not users_of([path], None)
+
+
 def helpers_among(names):
     """The names whose file stands in the working tree and has no suite."""
     found = set()
@@ -201,40 +235,51 @@ def helpers_among(names):
     return found
 
 
-def users_of(paths, kopf):
+def users_of(paths, kopf, through_suites=False):
     """The test files with a suite that name a type of these helpers, through
-    other helpers too."""
-    found, asked, waiting = set(), set(), list(paths)
+    other helpers too; if asked, through the blocks without a case as well
+    that a suite holds beside its cases and that name one."""
+    found, asked, waiting = set(), set(), [(path, content(kopf, path)) for path in paths]
     while waiting:
-        path = waiting.pop()
-        if path in asked:
+        path, text = waiting.pop()
+        if (path, text) in asked:
             continue
-        asked.add(path)
-        words, members = helper_names(kopf, path)
+        asked.add((path, text))
+        words, members = helper_names(text)
         named = (files_naming(kopf, words) | files_naming(kopf, members, words=False)) - {os.path.basename(path)[:-6]}
         named = {name for name in named if uses(name, words, members)}
         more = helpers_among(named)
         found |= named - more
-        waiting += [p for p in tests_here()
-                    if p.endswith(".swift") and os.path.basename(p)[:-6] in more]
+        for p in tests_here():
+            if p.endswith(".swift") and os.path.basename(p)[:-6] in more:
+                waiting.append((p, content(kopf, p)))
+            elif through_suites and p.endswith(".swift") and os.path.basename(p)[:-6] in named:
+                beside = [block for block in re.split(r"^(?=\S)", content(kopf, p), flags=re.M)
+                          if not CASE.search(block) and names_one(block, words, members)]
+                waiting += [(p, "".join(beside))] if beside else []
     return found
 
 
+def names_one(text, words, members):
+    """Whether code names one of these; a mention in a comment is no use."""
+    code = "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("//"))
+    return not words.isdisjoint(re.findall(r"\w+", code)) or any(member in code for member in members)
+
+
 def uses(name, words, members):
-    """Whether the code of a test file in the working tree names one of these;
-    a mention in a comment is no use. A file read elsewhere counts."""
+    """Whether a test file in the working tree names one of these. A file read
+    elsewhere counts."""
     paths = [p for p in tests_here() if os.path.basename(p) == name + ".swift" and os.path.exists(p)]
-    code = "\n".join(line for p in paths for line in content(None, p).split("\n") if not line.lstrip().startswith("//"))
-    return not paths or not words.isdisjoint(re.findall(r"\w+", code)) or any(member in code for member in members)
+    return not paths or names_one("\n".join(content(None, p) for p in paths), words, members)
 
 
-def helper_names(rev, path):
+def helper_names(text):
     """What a test file names to use a helper: the words it declares at the
     top level, and the members it adds to a type declared elsewhere, as they
     are written: with the type of a suite, behind a dot for any other. The
     extended type alone says nothing, it may be one of the system."""
     names, members = set(), set()
-    for block in re.split(r"^(?=\S)", content(rev, path), flags=re.M):
+    for block in re.split(r"^(?=\S)", text, flags=re.M):
         head = re.match(r"(?:@\w+\s+|nonisolated\s+)*extension (\w+)", block)
         if head:
             of = head.group(1) if head.group(1).endswith("Tests") else ""
@@ -246,11 +291,11 @@ def helper_names(rev, path):
     return names, members
 
 
-def with_users(names, kopf):
+def with_users(names, kopf, through_suites=False):
     """The names, each helper among them replaced by the suites that use it. A
     suite that holds a helper beside its cases stays, with its users."""
     paths = [p for p in tests_here() if p.endswith(".swift") and os.path.basename(p)[:-6] in names]
-    return (names - helpers_among(names)) | users_of(paths, kopf)
+    return (names - helpers_among(names)) | users_of(paths, kopf, through_suites)
 
 
 def test_files(rev):
@@ -357,14 +402,24 @@ def main():
             print(f"datei {name}")
         return 0
 
-    basis = option("--basis")
+    since = option("--seit")
+    basis = since or option("--basis")
     if not basis:
         basis = git("merge-base", "origin/dev", kopf or "HEAD").strip()
     at_head = test_files(kopf)
     chosen, lines = set(fences) | whole_source_fences(), []
     whole, ui, all_documents = False, False, True
     changed = changes(basis, kopf, only)
-    if changed and all(p.startswith(PACKAGES) for c in changed for p in c[1:]):
+    if since:
+        untold = {p for c in changed for p in c[1:] if not is_known(p)}
+        untold |= {old for status, old, _ in changed if status == "D" and old.startswith(TESTS)}
+        untold |= {new for status, _, new in changed if status != "D" and new.startswith(TESTS) and is_known(new) and users_untold(new)}
+        if untold:
+            for path in sorted(untold):
+                print(f"voller Lauf: {path}")
+            return 0
+        chosen |= document_readers()
+    elif changed and all(p.startswith(PACKAGES) for c in changed for p in c[1:]):
         print("art: pakete")
         print("keine UI-Tests: kein Pfad der Liste beruehrt")
         return 0
@@ -391,7 +446,9 @@ def main():
             chosen |= with_users(files_naming(kopf, {os.path.basename(p) for p in paths}, words=False) & (existing | at_head), kopf)
         if new.startswith(TESTS) and new.endswith(".swift") and status != "D":
             name = os.path.basename(new)[:-6]
-            chosen |= with_users({name}, kopf) if kopf is None else {name}
+            chosen |= with_users({name}, kopf, bool(since)) if kopf is None else {name}
+            if since:
+                measurements = [n for n in measurements if n != name]
             continue
         if new.endswith(".swift") and not new.startswith(TESTS):
             names = names_of(basis, old) if status != "A" else set()

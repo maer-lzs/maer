@@ -19,7 +19,9 @@ The cases come from the built suite itself (-enumerate-tests), never from a
 list: a new suite is in a part without an entry. Every part has to run
 exactly the cases it was given; a part that ends without its closing line
 counts as not measured. Ends with 0 when every part is green, 1 on a red,
-3 when a part was not measured. Prints one line per part and the counts."""
+3 when a part was not measured. Prints one line per part and the counts.
+With LAUF_SUITEN, a file that names suites one per line (MaerTests/<Suite>),
+only their cases are split and counted."""
 import glob, json, os, re, shutil, signal, subprocess, sys, threading, time
 
 XB = os.environ.get("LAUF_XCODEBUILD", "xcodebuild").split()
@@ -130,6 +132,12 @@ def main():
     if not cases:
         print("verteilt: nicht gemessen, die Suite nennt keinen Fall"); return 3
     suites = suites_of(cases)
+    if os.environ.get("LAUF_SUITEN"):
+        wanted = set(open(os.environ["LAUF_SUITEN"]).read().split())
+        suites = {suite: own for suite, own in suites.items() if suite in wanted}
+        cases = [case for own in suites.values() for case in own]
+        if not cases:
+            print("verteilt: nicht gemessen, die Suite kennt keine der gewaehlten Suiten"); return 3
     try:
         known = json.load(open(kept))
     except (OSError, ValueError):
