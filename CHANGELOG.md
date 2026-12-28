@@ -2,11 +2,6 @@
 
 ## v3.20 (Build 80)
 
-**Signing in to a music server no longer ends the app on iOS 18.** When you
-tapped Sign In for a Navidrome or another Subsonic server, the app could close
-by itself. The way every sign-in takes is mended, so the other servers cannot
-meet the same mistake, and marking a whole podcast as played cannot either.
-
 **Your listening time counts only what you heard.** Every jump and every start
 added up to a second to the statistics; now none does. What was counted before
 stays as it is. When you turn off the sync between your devices, the statistics
@@ -865,6 +860,14 @@ stands there from the start.
 **A notification the system does not take holds up nothing for long.** Until now
 the refresh of your podcasts could wait for it without an end. Now it waits a
 few seconds at most.
+
+## v3.11.8 (Build 80)
+
+**Signing in to a music server no longer ends the app on iOS 18.** When you
+tapped Sign In for a Navidrome or another Subsonic server, the app could close
+by itself. The way every sign-in takes is mended, so the other servers cannot
+meet the same mistake, and marking a whole podcast as played cannot either.
+Everything you have set up stays as it is.
 
 ## v3.11.7 (Build 79)
 
