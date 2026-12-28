@@ -18,7 +18,7 @@ Entstanden als privater Ersatz für einen Client, der beim Gerätewechsel regelm
 
 ## Screenshots
 
-Version 3.20 (80) im Simulator, mit echten Titeln und Covern. Bücher und Musik kommen von Testservern (Audiobookshelf und Navidrome), Podcasts und Sender aus öffentlichen Quellen.
+Version 3.20 (81) im Simulator, mit echten Titeln und Covern. Bücher und Musik kommen von Testservern (Audiobookshelf und Navidrome), Podcasts und Sender aus öffentlichen Quellen.
 
 | Start | Hörbücher | Podcasts | Podcastseite | Album |
 |---|---|---|---|---|
