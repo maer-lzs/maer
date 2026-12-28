@@ -23,10 +23,17 @@
 #                                         them; a path nobody assigned demands
 #                                         the full run; green is a note
 #                                         of its own, for dev and a branch only
+#                                         A nachlauf that ended on both
+#                                         runtimes is a ground itself, red or
+#                                         green: the next one starts from its
+#                                         tree and its red cases
 #   grundlage <protocol> [log ...]        the note nachlauf starts from, of a
 #                                         verteilt that ended on both runtimes
 #                                         and whose script wrote none: red, or
 #                                         green and stopped only afterwards
+#   grundlage nachlauf <measured.json> <protocol> <log ...>
+#                                         the same for a red nachlauf, with the
+#                                         logs of all its parts
 #   nacht                                 verteilt once at origin/dev in a
 #                                         worktree of its own, or one line why
 #                                         not; sends its note, nothing else
@@ -888,43 +895,86 @@ block_cut() {
     block_ground "$STORE"/27-*.log "$STORE"/18.6-*.log "$STORE/lauf.log"
 }
 
-# The full run a correction is measured against: the commit given, or the
-# nearest behind the head that has such a note at its tree, or the green note
-# of a final run (abschluss), judged as a push judges it. Prints it and every
-# red case its lines name, those of a nachlauf in between included; a green
-# one names none, and a full run that blocks says gesperrt when no whole one
+# The run a correction is measured against, from the commit given or the
+# nearest behind the head: a full run with such a note at its tree or the
+# green note of a final run (abschluss), judged as a push judges it, or a
+# nachlauf that ended on both runtimes, red (art=grundlage) or green
+# (art=korrektur). One of a nachlauf names the run it started from (seit=)
+# and the full run at the beginning (voll=), and counts only when each run
+# behind it is exactly the one it names, down to that full run. A chain with
+# a gap falls back to the nearest full run, and its red cases go along.
+# Prints the commit, that of the full run and the red cases their lines name,
+# those of a nachlauf that left no ground of its own included; a green one
+# names none, and a full run that blocks says gesperrt when no whole one
 # followed at its commit. Returns 1 without one, 2 when git did not say.
 full_red() { # [commit]
-    local list noted notes tree lines last c rc
-    if [ -n "${1:-}" ]; then
-        list="$(git rev-parse --verify -q "$1^{commit}")" || return 1
-    else
-        noted="$(git notes --ref=lauf list)" || return 2
-        [ -n "$noted" ] || return 1
-        list="$(git rev-list HEAD)" || return 2
-        list="$(echo "$list" | grep -Fxf <(echo "$noted" | cut -d' ' -f2))"
-    fi
+    local list noted notes tree lines last link c rc
+    local top="" root="" want="" reds="" lost=""
+    list="$(git rev-parse --verify -q "${1:-HEAD}^{commit}")" || return 1
+    noted="$(git notes --ref=lauf list)" || return 2
+    [ -n "$noted" ] || return 1
+    c="$list"
+    list="$(git rev-list "$c")" || return 2
+    list="$(echo "$list" | grep -Fxf <(echo "$noted" | cut -d' ' -f2))"
+    # A commit that is named has to be a ground itself.
+    [ -z "${1:-}" ] || [ "${list%%$'\n'*}" = "$c" ] || return 1
     for c in $list; do
         notes="$(git notes --ref=lauf show "$c" 2>/dev/null)"; rc=$?
         [ $rc -le 1 ] || return 2
         tree="$(git rev-parse "$c^{tree}")" || return 2
-        last="$(echo "$notes" | grep -E '^lauf art=(grundlage|abschluss|sperre) ' | grep " baum=$tree " | grep -v ' nachlauf=' | tail -1)"
-        case "$last" in "lauf art=sperre "*) echo "$c gesperrt"; return 0;; esac
-        lines="$(echo "$notes" | grep '^lauf art=grundlage ' | grep " baum=$tree " | sed -n 's/.* rote=//p')"
-        if [ -z "$lines" ]; then
+        last="$(echo "$notes" | grep -E '^lauf art=(grundlage|abschluss|sperre) ' | grep " baum=$tree " | grep -vE ' (nachlauf|voll)=' | tail -1)"
+        case "$last" in "lauf art=sperre "*) echo "$c $c gesperrt"; return 0;; esac
+        lines="$(echo "$notes" | grep '^lauf art=grundlage ' | grep " baum=$tree ")"
+        link=""
+        if [ -z "$last" ]; then
+            link="$(echo "$notes" | grep -E '^lauf art=(grundlage|korrektur) ' | grep " baum=$tree " | grep -E ' seit=[0-9a-f]{40} voll=[0-9a-f]{40} ' | tail -1)"
+            case "$link" in "lauf art=korrektur "*)
+                note_ok "$c" korrektur 27,18.6 >/dev/null; rc=$?
+                [ $rc -ne 2 ] || return 2
+                [ $rc = 0 ] || link="";;
+            esac
+            # The last run at a tree says what is red there; the red cases of
+            # later ones that left no ground join it.
+            case "$link" in "lauf art=grundlage "*) last="$link";; esac
+            [ -z "$link" ] || lines="$last
+$(echo "$lines" | grep ' nachlauf=')"
+        fi
+        lines="$(echo "$lines" | sed -n 's/.* rote=//p')"
+        if [ -z "$link" ] && { [ -z "$last" ] || [ -z "$lines" ]; }; then
             note_ok "$c" abschluss 27,18.6 >/dev/null; rc=$?
             [ $rc -ne 2 ] || return 2
-            [ $rc = 0 ] || continue
+            if [ $rc != 0 ]; then [ -z "${1:-}" ] || [ -n "$top" ] || return 1; continue; fi
         fi
-        echo "$c $(echo "$lines" | tr ',' '\n' | grep -vx keine | sort -u | paste -sd ',' -)"
+        lines="$(echo "$lines" | tr ',' '\n' | grep -vx keine)"
+        if [ -n "$link" ]; then
+            # The tree measured now is no ground for itself: it runs again
+            # against the one before.
+            [ "$tree" != "${MEASURED_TREE:-}" ] || continue
+            if [ -z "$top" ] || [ "$c" != "$want" ] || [[ "$link" != *" voll=$root "* ]]; then
+                [ -z "$top" ] || lost="$lost
+$reds"
+                top="$c"; reds="$lines"
+                root="$(echo "$link" | sed 's/.* voll=\([0-9a-f]*\) .*/\1/')"
+            fi
+            want="$(echo "$link" | sed 's/.* seit=\([0-9a-f]*\) .*/\1/')"
+            continue
+        fi
+        if [ -z "$top" ] || [ "$c" != "$want" ] || [ "$c" != "$root" ]; then
+            [ -z "$top" ] || lost="$lost
+$reds"
+            top="$c"; reds="$lines"
+        fi
+        echo "$top $c $(printf '%s\n' "$reds" "$lost" | grep . | sort -u | paste -sd ',' -)"
         return 0
     done
     return 1
 }
-# What nachlauf runs: the red cases of the full run and the selection of
-# everything that changed since its tree. Leaves FULL_RUN, RED_CASES and
-# CHOSEN for the note, and `args`. Whatever cannot be told demands the full
-# run; what is not known is never "not hit".
+# What nachlauf runs: the red cases of the run it starts from and the
+# selection of everything that changed since its tree. Leaves SINCE (that
+# run), FULL_RUN (the full one at the beginning), RED_CASES and CHOSEN for the
+# note, and `args`. Whatever cannot be told demands the full run; what is not
+# known is never "not hit".
+SINCE=""
 FULL_RUN=""
 RED_CASES=""
 CHOSEN=""
@@ -933,30 +983,42 @@ after_red() { # [commit]
     found="$(full_red "${1:-}")"; rc=$?
     [ $rc -ne 2 ] || stop "die Vermerke liessen sich nicht lesen: nicht gemessen" 2
     [ $rc = 0 ] || stop "kein voller Lauf als Grundlage, der auf 27 und 18.6 zu Ende lief: voller Lauf verlangt" 1
-    FULL_RUN="${found%% *}"
-    tree="$(git rev-parse "$FULL_RUN^{tree}")" || stop "git rev-parse scheiterte: kein Baum des vollen Laufs" 2
-    [ "$tree" != "$MEASURED_TREE" ] || stop "seit dem vollen Lauf an $(short "$FULL_RUN") ist nichts geaendert" 1
-    [ "${found#* }" != gesperrt ] || stop "gesperrt durch den vollen Lauf an $(short "$FULL_RUN"), der rot war oder nicht zu Ende lief: voller Lauf verlangt" 1
-    case ",${found#* }," in *,unlesbar,*) stop "ein roter Fall eines Nachlaufs hat keinen Namen: voller Lauf verlangt" 1;; esac
-    [ -z "${found#* }" ] || why="$($ROTE da "${found#* }" 2>&1)" || stop "voller Lauf verlangt: $why" 1
-    plan="$($AUSWAHL --seit "$tree")" || stop "die Auswahl seit $(short "$FULL_RUN") scheiterte: kein Lauf" 2
+    SINCE="${found%% *}"; found="${found#* }"
+    FULL_RUN="${found%% *}"; found="${found#* }"
+    tree="$(git rev-parse "$SINCE^{tree}")" || stop "git rev-parse scheiterte: kein Baum des Laufs davor" 2
+    [ "$tree" != "$MEASURED_TREE" ] || stop "seit dem Lauf an $(short "$SINCE") ist nichts geaendert" 1
+    [ "$found" != gesperrt ] || stop "gesperrt durch den vollen Lauf an $(short "$SINCE"), der rot war oder nicht zu Ende lief: voller Lauf verlangt" 1
+    case ",$found," in *,unlesbar,*) stop "ein roter Fall eines Nachlaufs hat keinen Namen: voller Lauf verlangt" 1;; esac
+    [ -z "$found" ] || why="$($ROTE da "$found" 2>&1)" || stop "voller Lauf verlangt: $why" 1
+    plan="$($AUSWAHL --seit "$tree")" || stop "die Auswahl seit $(short "$SINCE") scheiterte: kein Lauf" 2
     why="$(echo "$plan" | sed -n 's/^voller Lauf: //p' | head -5 | paste -sd ' ' -)"
     [ -z "$why" ] || stop "voller Lauf verlangt, was sie treffen ist nicht bekannt: $why" 1
     args_of_plan "$plan" "$ROOT"
     CHOSEN="$(printf '%s\n' "${args[@]}" | sed 's|^-only-testing:MaerTests/||' | paste -sd ',' -)"
     # A red case runs with its suite, the unit verteilt.py splits.
-    for red in $(echo "${found#* }" | tr ',' ' '); do
+    for red in $(echo "$found" | tr ',' ' '); do
         id="${red#*:}"
         args+=("-only-testing:MaerTests/${id%%/*}")
     done
-    RED_CASES="${found#* }"
-    say "seit dem vollen Lauf an $(short "$FULL_RUN"), rote Faelle: ${RED_CASES:-keine}"
+    RED_CASES="$found"
+    say "seit dem Lauf an $(short "$SINCE") (voller Lauf an $(short "$FULL_RUN")), rote Faelle: ${RED_CASES:-keine}"
     echo "$plan" | grep -v '^datei ' | sed 's/^/lauf: /'
+    say "gewaehlt sind $(printf '%s\n' "${args[@]}" | sort -u | grep -c .) Suiten"
 }
-# What is red in a nachlauf joins the red cases of its full run, so the next
-# correction runs it again.
+# A red nachlauf that ended on both runtimes is a ground itself, at its own
+# tree: every suite it chose ran with all of its cases, and so did every red
+# case it was given. What was green there is not run again.
+note_link_red() { # <suites> <protocol> <measured> <log>...
+    local suites="$1" protocol="$2" kept="$3" said; shift 3
+    said="$(red_cases_ran "$@")" && said="$($ROTE nachlauf "$suites" "$protocol" "$kept" "$MEASURED_TREE" "$@" 2>&1)" \
+        || { say "der Nachlauf ist keine Grundlage: $said"; return 1; }
+    note_head "art=grundlage laufzeiten=27,18.6 ergebnis=rot" "seit=$SINCE voll=$FULL_RUN $said"
+}
+# What is red in a nachlauf that is no ground itself joins the red cases of
+# the run it started from, so the next correction runs it again; also those
+# of the nearest one, when another was named.
 note_new_red() {
-    local at runtime log said all=""
+    local at to runtime log said rc all=""
     at="$(git rev-parse HEAD)" || stop "git rev-parse scheiterte: kein Vermerk ohne den Commit des Nachlaufs" 2
     for runtime in 27 18.6; do
         for log in "$STORE/$runtime"-*.log; do
@@ -965,17 +1027,30 @@ note_new_red() {
             [ -z "$said" ] || all="${all:+$all,}$said"
         done
     done
-    [ -z "$all" ] || note_at "$FULL_RUN" "art=grundlage laufzeiten=27,18.6 ergebnis=rot" "nachlauf=$at rote=$all"
-}
-# The red cases of the full run have to have run: a name that finds nothing
-# would end green as well.
-red_cases_ran() {
-    local runtime said
-    [ -n "$RED_CASES" ] || return 0
-    for runtime in 27 18.6; do
-        cat "$STORE/$runtime"-*.log > "$STORE/alle.txt"
-        said="$($ROTE gelaufen "$runtime" "$STORE/alle.txt" "$RED_CASES" 2>&1)" || stop "$said: kein Vermerk" 1
+    [ -n "$all" ] || return 0
+    to="$(full_red)" || stop "die Vermerke liessen sich nicht lesen: das Rot des Nachlaufs hat keinen Ort" 2
+    to="${to%% *}"
+    # An earlier nachlauf at this commit is what the next one starts from.
+    said="$(git notes --ref=lauf show "$at" 2>/dev/null)"; rc=$?
+    [ $rc -le 1 ] || stop "git notes scheiterte: das Rot des Nachlaufs hat keinen Ort" 2
+    echo "$said" | grep -qE '^lauf art=(grundlage|korrektur) .* seit=' && to="$to $at"
+    for to in $(printf '%s\n' "$SINCE" $to | sort -u); do
+        note_at "$to" "art=grundlage laufzeiten=27,18.6 ergebnis=rot" "nachlauf=$at rote=$all"
     done
+}
+# The red cases of the run before have to have run: a name that finds nothing
+# would end green as well. Says which did not and returns 1.
+red_cases_ran() { # <log>...
+    local runtime log all
+    [ -n "$RED_CASES" ] || return 0
+    all="$(mktemp "${TMPDIR:-/tmp}/lauf-rote.XXXXXX")" || { echo "kein Ort fuer die Protokolle"; return 1; }
+    for runtime in 27 18.6; do
+        for log in "$@"; do
+            case "${log##*/}" in "$runtime"-[0-9]*.log|*-"$runtime"-[0-9]*.log) cat "$log";; esac
+        done > "$all"
+        $ROTE gelaufen "$runtime" "$all" "$RED_CASES" 2>&1 || { rm -f "$all"; return 1; }
+    done
+    rm -f "$all"
 }
 
 # The testbeds of the scripts: test-hooks.sh for the commit hooks,
@@ -1093,7 +1168,7 @@ write_note() {
     [ -n "$BENCH_NOTE" ] && more="${more:+$more }pruefstaende=$BENCH_NOTE"
     [ -n "$FENCES_RAN" ] && more="${more:+$more }zaeune=$FENCES_RAN regeln=$RULES_RAN"
     [ -n "$LOAD_START" ] && more="${more:+$more }last_beginn=$LOAD_START last_ende=$(load_now)"
-    [ -n "$FULL_RUN" ] && more="${more:+$more }voll=$FULL_RUN rote=${RED_CASES:-keine} auswahl=$CHOSEN"
+    [ -n "$FULL_RUN" ] && more="${more:+$more }seit=$SINCE voll=$FULL_RUN rote=${RED_CASES:-keine} auswahl=$CHOSEN"
     note_head "art=$1 laufzeiten=$2 ergebnis=gruen" "$more"
 }
 
@@ -1451,9 +1526,22 @@ grundlage)
     # commit it measured.
     # The store of the last split run says which tree that was, so it has to
     # be asked before the next one begins.
-    [ $# -ge 1 ] || stop "grundlage <protokoll> [Log der roten Teile ...]" 2
+    # The same for a nachlauf, with the store it wrote and the logs of all its
+    # parts: what it had to run is asked again here.
+    [ $# -ge 1 ] || stop "grundlage [nachlauf <gemessen>] <protokoll> [Log der roten Teile ...]" 2
     begin_measuring
     [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
+    if [ "$1" = nachlauf ]; then
+        [ $# -ge 4 ] || stop "grundlage nachlauf <gemessen> <protokoll> <Log jedes Teils ...>" 2
+        AUSWAHL="python3 -I $ROOT_OF_SCRIPT/lauf/auswahl.py"
+        after_red
+        only="$(mktemp "${TMPDIR:-/tmp}/lauf-suiten.XXXXXX")" || stop "kein Ort fuer die Suiten" 2
+        printf '%s\n' "${args[@]#-only-testing:}" > "$only"
+        measured_file="$2"; protocol="$3"; shift 3
+        note_link_red "$only" "$protocol" "$measured_file" "$@"; rc=$?
+        rm -f "$only"
+        exit $rc
+    fi
     note_split_red "$@" || exit 1
     ;;
 nacht)
@@ -1491,7 +1579,7 @@ nacht)
     wait "$CHILD"; rc=$?
     CHILD=""
     if note_ok "$at" abschluss 27,18.6 >/dev/null; then night "gruen an $(short "$at")"
-    elif found="$(full_red "$at")"; then night "ROT an $(short "$at"): ${found#* }"
+    elif found="$(full_red "$at")" && [[ "$found" == "$at $at "* ]]; then night "ROT an $(short "$at"): ${found#* * }"
     else night "ohne Vermerk an $(short "$at"), Ende $rc: $(grep '^lauf: ' "$log" | tail -1)"; exit $rc; fi
     LAUF_PUSH=1 git push -q origin "$NOTES:$NOTES" 2>/dev/null || night "die Notiz ging nicht zum Server"
     exit $rc
@@ -1562,7 +1650,11 @@ verteilt)
         [ $rc = 0 ] || cp "$log" "$ABLAGE_ROOT/rot-$(date +%Y%m%d-%H%M%S)-$(basename "$log")"
     done
     if [ "$kind" = nachlauf ]; then
-        if [ $rc = 0 ]; then red_cases_ran; else note_new_red; fi
+        if [ $rc = 0 ]; then
+            missing="$(red_cases_ran "$STORE"/27-*.log "$STORE"/18.6-*.log)" || stop "$missing: kein Vermerk" 1
+        elif [ $rc != 1 ] || ! note_link_red "$only" "$STORE/teile.txt" "$measured_file" "$STORE"/27-*.log "$STORE"/18.6-*.log; then
+            note_new_red
+        fi
     elif [ $rc = 3 ] || { [ $rc != 0 ] && ! note_split_red "$STORE/teile.txt" "$STORE"/27-*.log "$STORE"/18.6-*.log; }; then
         block_ground "$STORE"/27-*.log "$STORE"/18.6-*.log
     fi

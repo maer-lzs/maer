@@ -12,6 +12,11 @@ carry it. A case is written <runtime>:<Suite>/<function>(<labels>).
                                          (keine when all were green); a green
                                          part needs no log, the suites kept as
                                          green have to add up to every case
+  rote.py nachlauf <suites> <protocol> <measured.json> <tree> <log> ...
+                                         the same of a run of chosen suites
+                                         (a file, MaerTests/<Suite> per line):
+                                         on each runtime as many cases ran as
+                                         the test files hold in them
   rote.py rot <runtime> <log>            the red cases of one log
   rote.py da <cases>                     whether each still stands in the tree
   rote.py gelaufen <runtime> <log> <cases>
@@ -144,10 +149,13 @@ def red_in(log, cases):
     return found
 
 
-def whole_run(protocol, measured, tree, logs):
+def whole_run(protocol, measured, tree, logs, suites=None):
     """How many cases ran per runtime and the red ones, from the lines
-    verteilt.py prints, what it kept of the tree and the logs of its parts."""
+    verteilt.py prints, what it kept of the tree and the logs of its parts.
+    With suites, a run of only these: every case of them has to have run."""
     said, cases = read(protocol), cases_here()
+    chosen = suites and {line.split("/")[1] for line in read(suites).split()}
+    wanted = suites and sum(case[0].split("/")[0] in chosen for case in cases)
     try:
         kept = json.loads(read(measured))
     except (OSError, ValueError):
@@ -181,6 +189,8 @@ def whole_run(protocol, measured, tree, logs):
             red[runtime] |= here
         if ran[runtime] != int(total.group(1)):
             sys.exit(f"die Laufzeit {runtime} lief nicht zu Ende: {ran[runtime]} von {total.group(1)} Faellen")
+        if suites and ran[runtime] != wanted:
+            sys.exit(f"auf {runtime} liefen {ran[runtime]} Faelle, die gewaehlten Suiten haben {wanted}")
         # What the run kept as red names the same suites, or the logs are
         # those of another run.
         was = kept.get("red", {}).get(runtime, [])
@@ -209,6 +219,8 @@ def main():
     what, rest = sys.argv[1], sys.argv[2:]
     if what == "voll":
         whole_run(*rest[:3], rest[3:])
+    elif what == "nachlauf":
+        whole_run(*rest[1:4], rest[4:], rest[0])
     elif what == "rot":
         print(",".join(f"{rest[0]}:{case}" for case in sorted(red_in(rest[1], cases_here()))))
     elif what == "da":
