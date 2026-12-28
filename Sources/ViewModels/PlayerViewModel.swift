@@ -362,13 +362,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
     var accountReplaced = false
     /// The account the server of a title has now; a witness hands in its own.
     var musicAccount: @MainActor (String) -> MusicAccountSwitch.Account? = MusicAccountSwitch.stored(for:)
-    /// The person this title was loaded for, as its stands name them.
+    /// The person this title was loaded for, as its claims name them.
     private var loadedPerson: Double?
-    /// Who hears this title (`StandPerson`): the one it was loaded for, also
-    /// after somebody else signed in; one the server named only since counts.
-    var listenerNumber: Double? {
-        loadedPerson ?? (isOfAnotherAccount ? nil : item.flatMap { StandPerson.now(for: $0.id) })
+    /// Who hears this title (`StandPerson`), for its claims: the one it was
+    /// loaded for, also after somebody else signed in; one the server named
+    /// only since counts.
+    var claimant: Double? {
+        loadedPerson ?? (isOfAnotherAccount ? nil : item.flatMap { StandPerson.listener(of: $0.id) })
     }
+    /// The same for its entries: those of an episode alone name somebody.
+    var listenerNumber: Double? { item.flatMap { ItemNamespace.isABSPodcast($0.id) ? claimant : nil } }
     /// The account this title was loaded under.
     private var loadedAccount: MusicAccountSwitch.Account?
     /// Whether the title belongs to an account that was replaced: said by
@@ -1017,7 +1020,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         bookEndedAsEntry = false
         self.item = item
         loadedAccount = musicAccount(item.id)
-        loadedPerson = StandPerson.now(for: item.id)
+        loadedPerson = StandPerson.listener(of: item.id)
         applySkipInterval(forItemId: item.id)
         let sortedTracks = ChapterModel.ordered(item.media.tracks ?? [])
         tracks = sortedTracks
@@ -2400,7 +2403,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             if let claimed = PlaybackClaimRules.takeoverPosition(
                     claim: claim, itemId: item.id,
                     ownDeviceId: SyncHistoryStore.deviceId, nowMs: nowMs,
-                    receivedMs: receivedMs, ownPerson: listenerNumber),
+                    receivedMs: receivedMs, ownPerson: claimant),
                (claim?.t ?? 0) >= heldMs,
                !endsTheStartOver(claimed, markedDuration: claim?.duration),
                abs(claimed - currentTime) > 2 {
@@ -2568,7 +2571,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         PlaybackClaimSync.shared.claimIfDue(itemId: item.id, from: self,
                                             position: namesAPlace ? currentTime : nil, duration: knownDuration,
                                             title: nowPlayingTitle, playAt: playbackStartedAtMs,
-                                            person: listenerNumber, epoch: standEpoch, forced: forced)
+                                            person: claimant, epoch: standEpoch, forced: forced)
     }
 
     /// The podcast state to the pot: at a deliberate occasion always, on
@@ -2707,7 +2710,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             PlaybackClaimSync.shared.release(
                 itemId: item.id,
                 position: PlaybackClaimRules.releasePosition(wasPlaying: leavesAStand && namesAPlace, currentTime: currentTime),
-                duration: knownDuration, person: listenerNumber, epoch: standEpoch)
+                duration: knownDuration, person: claimant, epoch: standEpoch)
         }
         updateNowPlayingInfo()
         updateWidgetSnapshot()
@@ -4333,7 +4336,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if isPlaying, let item {
             recordHaltStand()
             PlaybackClaimSync.shared.release(itemId: item.id, position: namesAPlace ? currentTime : nil,
-                                             duration: knownDuration, person: listenerNumber, epoch: standEpoch)
+                                             duration: knownDuration, person: claimant, epoch: standEpoch)
             pauseRecordPending = true
         }
         resolvedWatch?.cancel()

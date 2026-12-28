@@ -81,28 +81,30 @@ and then listen for a moment here with one, the later moment here wins.
 
 **Two people, one Audiobookshelf.** If two of you share a device, or one Mär
 Sync account on two devices, and each has a user of their own on the same
-Audiobookshelf server, each now keeps their own places in its podcasts. An
-episode no longer jumps to the place of the other one, also when the account of
-Mär Sync or iCloud on the device changed in between, and when one of you starts
-an episode from the server, it no longer pauses the one the other is hearing,
-moves the place there or shows its title on the other device. This needs the new
-version on both devices. Places from a device with an older version say nothing
-about who heard them; they count once your server has answered and holds nothing
-later. While your server has not said who is signed in, a place you reach in an
-episode waits on this device and goes out once it has; you hear on here as
-always, but an episode you start then still pauses the other device. What one of
-you heard on the server leaves the history and the page Notices when somebody
-else signs in, and is back, each title with its own date, when its owner signs
-in again. The most listened shows name a podcast of the server only when you
-have a place in it there or heard it on this device; until your server has
-answered once, the others stand together as "Podcasts on your server, not named
-yet". The time in total stays as it is, for Mär Sync counts it for the account
-and not for a person. Audiobooks of the server, music, radio and podcasts you
-follow by their feed still belong to the account: started on one device, they
-pause the other, and for ten minutes the same title begins on the other device
-at that place. Free audiobooks and your own files stay for everybody on the
-device too. What was put away with another account of Mär Sync or iCloud before
-this version does not say whose it is, and shows once more as before.
+Audiobookshelf server, each now keeps their own places in its podcasts and
+audiobooks. A title no longer jumps to the place of the other one, also when the
+account of Mär Sync or iCloud on the device changed in between, and when one of
+you starts an episode or a book from the server, it no longer pauses the one the
+other is hearing, moves the place there or shows its title on the other device.
+This needs the new version on both devices. Places from a device with an older
+version say nothing about who heard them; they count once your server has
+answered and holds nothing later. A book started on such a device still pauses
+the one here, and this one goes on at the place your server holds for you. While
+your server has not said who is signed in, a place you reach in an episode waits
+on this device and goes out once it has; you hear on here as always, but what
+you start then still pauses the other device. What one of you heard on the
+server leaves the history and the page Notices when somebody else signs in, and
+is back, each title with its own date, when its owner signs in again. The most
+listened shows name a podcast of the server only when you have a place in it
+there or heard it on this device; until your server has answered once, the
+others stand together as "Podcasts on your server, not named yet". The time in
+total stays as it is, for Mär Sync counts it for the account and not for a
+person. Music, audiobooks from a music server, radio and podcasts you follow by
+their feed still belong to the account: started on one device, they pause the
+other, and for ten minutes the same title begins on the other device at that
+place. Free audiobooks and your own files stay for everybody on the device too.
+What was put away with another account of Mär Sync or iCloud before this version
+does not say whose it is, and shows once more as before.
 
 **Your places stay yours when somebody else signs in.** If your Audiobookshelf
 server said who you are only while the next person was signing in, they could

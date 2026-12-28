@@ -41,10 +41,18 @@ nonisolated enum StandPerson {
         entry.count > 4 && entry[4] > 0 ? entry[4] : nil
     }
 
-    /// The number of the person signed in at Audiobookshelf now; nil for
-    /// every other title and while nobody can say who that is.
+    /// The number of the person signed in at Audiobookshelf now, for the
+    /// entry of an episode; nil for every other title, whose entries name
+    /// nobody, and while nobody can say who that is.
     static func now(for itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Double? {
-        guard ItemNamespace.isABSPodcast(itemId) else { return nil }
+        ItemNamespace.isABSPodcast(itemId) ? listener(of: itemId, in: defaults) : nil
+    }
+
+    /// The same number for every title of the server, a book as well as an
+    /// episode: who hears it now, as the claim of the playing device names
+    /// them.
+    static func listener(of itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Double? {
+        guard ItemNamespace.isAudiobookshelf(itemId) else { return nil }
         return number(ofUser: AccountStamp.now(.audiobookshelf, in: defaults)?.user)
     }
 
@@ -59,10 +67,10 @@ nonisolated enum StandPerson {
         defaults.object(forKey: AppStorageKeys.absPersonOpenSince) as? Double
     }
 
-    /// Whether nobody can say who hears an episode of the server now.
+    /// Whether nobody can say who hears a title of the server now.
     static func isOpen(for itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        since(in: defaults) != nil && ItemNamespace.isABSPodcast(itemId)
-            && AccountStamp.now(.audiobookshelf, in: defaults) != nil && now(for: itemId, in: defaults) == nil
+        since(in: defaults) != nil && ItemNamespace.isAudiobookshelf(itemId)
+            && AccountStamp.now(.audiobookshelf, in: defaults) != nil && listener(of: itemId, in: defaults) == nil
     }
 
     /// Whether a place waits on this device: heard here since the question
