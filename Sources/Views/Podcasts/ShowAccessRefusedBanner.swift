@@ -170,7 +170,7 @@ struct ShowAwaitsConsentNotice: View {
 struct ShowLeadsToHTTPNotice: View {
     var body: some View {
         OpenLockNotice(title: "Not refreshed",
-                       text: "This feed carries your access, and its server sends it on to an address without encryption. Mär does not follow there. The episodes you have stay.") {}
+                       text: "This podcast's server redirects to an address without encryption. Your sign-in details could be read there, so Mär loads no new episodes. The ones you have stay.") {}
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("show-leads-to-http")
     }

@@ -134,7 +134,7 @@ nonisolated enum FeedAdoptionPending {
         case .notFound: return String(localized: "feed not found")
         case .timeout: return String(localized: "timed out")
         case .unreachable, .noHTTPS, .certificate: return String(localized: "not reachable")
-        case .withoutEncryption: return String(localized: "its server sends it on without encryption")
+        case .withoutEncryption: return String(localized: "your sign-in details would be sent without encryption")
         case .unreadable: return String(localized: "feed unreadable")
         case .consent: return String(localized: "waits for your consent to send its login without encryption")
         // The status stands behind the phrase through the one place; without
