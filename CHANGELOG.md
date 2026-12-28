@@ -818,8 +818,8 @@ the switch, and the page loads by itself once the source is on. A row in the
 settings that stands without a source leads there too. When a podcast, a file or
 a song could not be added, it says what to try, and when your listening history
 cannot be read, that nothing was deleted. Before Mär removes places from an
-earlier sign-in, it says that they cannot be brought back. Spanish, French and
-Italian follow.
+earlier sign-in, it says that they cannot be brought back. French is there
+too, Spanish and Italian follow.
 
 **A longer notice shows more of its text.** The notice above the mini player
 and in the full player stood on one line, and on a small iPhone a longer
