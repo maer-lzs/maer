@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11.8 (Build 80)
 
 **Signing in to a music server no longer ends the app on iOS 18.** When you
 tapped Sign In for a Navidrome or another Subsonic server, the app could close
