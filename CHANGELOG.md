@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Signing in to a music server no longer ends the app on iOS 18.** When you
+tapped Sign In for a Navidrome or another Subsonic server, the app could close
+by itself. The way every sign-in takes is mended, so the other servers cannot
+meet the same mistake, and marking a whole podcast as played cannot either.
+Everything you have set up stays as it is.
+
 ## v3.11.7 (Build 79)
 
 **Podcasts from Audiobookshelf no longer end the app.** With the podcasts of

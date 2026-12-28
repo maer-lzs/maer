@@ -76,8 +76,13 @@ nonisolated enum ForeignMarks {
     static func clearingTogether<T>(_ body: () throws -> T) rethrows -> T {
         if pending != nil { return try body() }
         let batch = Pending()
-        defer { apply(batch) }
-        return try $pending.withValue(batch) { try body() }
+        let thread = Thread.current.threadDictionary
+        thread[pendingKey] = batch
+        defer {
+            thread.removeObject(forKey: pendingKey)
+            apply(batch)
+        }
+        return try body()
     }
 
     static func isArchived(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
@@ -118,7 +123,13 @@ nonisolated enum ForeignMarks {
         let removals = Mutex<[String: (owner: ObjectIdentifier, key: String, ids: Set<String>)]>([:])
     }
 
-    @TaskLocal private static var pending: Pending?
+    private static let pendingKey = "fm.maer.app.foreignMarks.pending"
+
+    /// The clears `clearingTogether` collects now. `body` never leaves its
+    /// thread, so the value stands with the thread. A task-local value would
+    /// end the app on iOS 18 when a tap marks a whole show: the tap runs
+    /// outside a task, and an object of the main actor may be freed inside.
+    private static var pending: Pending? { Thread.current.threadDictionary[pendingKey] as? Pending }
 
     private static let held = Mutex<[String: Held]>([:])
     private static let counts = Mutex<(reads: Int, writes: Int)>((0, 0))
