@@ -106,6 +106,16 @@ meanwhile() {
     echo "// meanwhile" >> Sources/Models/Lonely.swift
     git commit -q --no-verify -am "A commit during the run"
 }
+# The file start-fails names a simulator per line; each start of the app on it
+# takes one line away and fails as xcodebuild says it, before any case.
+no_start() { # <udid>
+    grep -qx "$1" "$LAUF_STUB_DIR/start-fails" 2>/dev/null || return 0
+    awk -v u="$1" '!gone && $0 == u { gone = 1; next } 1' "$LAUF_STUB_DIR/start-fails" > "$LAUF_STUB_DIR/start-fails.$$"
+    mv "$LAUF_STUB_DIR/start-fails.$$" "$LAUF_STUB_DIR/start-fails"
+    echo "	Maer encountered an error (Failed to install or launch the test runner. (Underlying Error: Simulator device failed to launch fm.maer.app. No such process.))"
+    echo "** TEST FAILED **"
+    echo "end 0 65" >> "$log"; exit 65
+}
 # The split final run: the built suite names its cases (the file suites, a
 # suite per line, two cases each), and a part prints the count of the cases it
 # was given; with the file part-short it says one less, with part-cut it ends
@@ -126,6 +136,7 @@ suites = open(sys.argv[1]).read().split()
 json.dump({"values": [{"enabledTests": [{"identifier": f"MaerTests/{s}/{c}()"} for s in suites for c in "ab"]}]}, open(sys.argv[2], "w"))' "$LAUF_STUB_DIR/suites" "$list"
         exit 0
     fi
+    no_start "$udid"
     cat "$LAUF_STUB_DIR/warnings" 2>/dev/null
     [ "$udid" = "$(cat "$LAUF_STUB_DIR/part-short" 2>/dev/null)" ] && given=$((given - 1))
     [ "$udid" = "$(cat "$LAUF_STUB_DIR/part-cut" 2>/dev/null)" ] && exit 0
@@ -184,7 +195,17 @@ done
 # while it ended its test session.
 [ -f "$LAUF_STUB_DIR/stubborn" ] && trap '' TERM
 sleep "${LAUF_STUB_SLEEP:-0}"
+no_start "$udid"
 meanwhile
+# Every suite asked for begins, as Swift Testing writes it, but those the
+# file suite-gone names: they run nothing, and the run says no word of it.
+if [ ! -f "$LAUF_STUB_DIR/empty" ] && [ ! -f "$LAUF_STUB_DIR/broken" ] && [ ! -f "$LAUF_STUB_DIR/nothing-ran" ]; then
+    for arg in "$@"; do
+        case "$arg" in -only-testing:MaerTests/*) ;; *) continue;; esac
+        arg="${arg#-only-testing:MaerTests/}"
+        grep -qx "$arg" "$LAUF_STUB_DIR/suite-gone" 2>/dev/null || echo "◇ Suite ${arg##*/} started."
+    done
+fi
 if [ -f "$LAUF_STUB_DIR/flaky" ]; then
     # A case that fails in four of its repetitions, two issues each, written
     # as the real xcodebuild writes a repeated run: a start line per
@@ -251,7 +272,14 @@ cat > "$STUB/simctl" <<'EOF'
 echo "$*" >> "$LAUF_STUB_DIR/simctl.log"
 echo "simctl $*" >> "$LAUF_STUB_DIR/order.log"
 case "$*" in
-    bootstatus\ *) touch "$LAUF_STUB_DIR/booted-once"; echo "$2" >> "$LAUF_STUB_DIR/booted" ;;
+    bootstatus\ *)
+        # The file boot-fails names a simulator per line; each boot of it
+        # takes one line away and fails.
+        if grep -qx "$2" "$LAUF_STUB_DIR/boot-fails" 2>/dev/null; then
+            awk -v u="$2" '!gone && $0 == u { gone = 1; next } 1' "$LAUF_STUB_DIR/boot-fails" > "$LAUF_STUB_DIR/boot-fails.tmp"
+            mv "$LAUF_STUB_DIR/boot-fails.tmp" "$LAUF_STUB_DIR/boot-fails"; exit 1
+        fi
+        touch "$LAUF_STUB_DIR/booted-once"; echo "$2" >> "$LAUF_STUB_DIR/booted" ;;
     shutdown\ *) [ -f "$LAUF_STUB_DIR/booted" ] && { grep -vx "$2" "$LAUF_STUB_DIR/booted" > "$LAUF_STUB_DIR/booted.tmp"; mv "$LAUF_STUB_DIR/booted.tmp" "$LAUF_STUB_DIR/booted"; } ;;
     erase\ *) rm -rf "$LAUF_SIM_DEVICES/$2/data" ;;
     listapps\ *)
@@ -399,7 +427,8 @@ unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
     "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release" "$STUB/empty" \
-    "$STUB/broken" "$STUB/nothing-ran" "$STUB/part-short" "$STUB/part-cut" "$STUB/part-red" "$STUB/part-stands" "$STUB/bench.log" "$STUB/bench-red" "$STUB/bench-abort" "$STUB/pin" "$STUB"/swift-* "$STUB/swift.log" "$STUB"/meanwhile* "$STUB/red-before-stand"; }
+    "$STUB/broken" "$STUB/nothing-ran" "$STUB/part-short" "$STUB/part-cut" "$STUB/part-red" "$STUB/part-stands" "$STUB/bench.log" "$STUB/bench-red" "$STUB/bench-abort" "$STUB/pin" "$STUB"/swift-* "$STUB/swift.log" "$STUB"/meanwhile* "$STUB/red-before-stand" \
+    "$STUB/suite-gone" "$STUB/boot-fails" "$STUB"/start-fails*; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -3668,6 +3697,106 @@ if [ $rc_less != 0 ] && [ -z "$note_less" ] && [ $rc_proof = 0 ] \
     ok "235 a red nachlauf without its note gets it from its evidence"
 else fail "235 a red nachlauf without its note gets it from its evidence" "rc=$rc_less/$rc_proof $(notes_of HEAD) / $link_note $out_less $out_proof"; fi
 git checkout -q nachlauf-beleg
+clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
+# 236. A suite a selection asks for and that did not run is named, with how
+# many did, and the run is not green; a helper type beside it runs nothing
+# and is no such suite. xcodebuild says no word of either.
+fresh_branch verlangt; clear_stub
+printf 'struct SoundCurveTests {\n    @Test func one() {}\n}\nstruct CurveHelper {}\n' > MaerTests/SoundCurveTests.swift
+git add -A; git commit -q --no-verify -m "A suite with a helper beside it"
+printf 'SoundCurveTests\nCurveHelper\n' > "$STUB/suite-gone"
+out_gone="$(bash scripts/lauf.sh auswahl --basis HEAD~1 2>&1)"; rc_gone=$?; note_gone="$(notes_of HEAD)"
+clear_stub; echo CurveHelper > "$STUB/suite-gone"
+out_there="$(bash scripts/lauf.sh auswahl --basis HEAD~1 2>&1)"; rc_there=$?
+if [ $rc_gone != 0 ] && [ -z "$note_gone" ] && echo "$out_gone" | grep -q "verlangte Suiten: 1 von 2 gelaufen, nicht gelaufen: SoundCurveTests$" \
+    && [ $rc_there = 0 ] && notes_of HEAD | grep -q "ergebnis=gruen" && echo "$out_there" | grep -q "verlangte Suiten: 2 von 2 gelaufen$"; then
+    ok "236 a suite asked for that did not run is named and not green"
+else fail "236 a suite asked for that did not run is named and not green" "rc=$rc_gone/$rc_there note=$note_gone $out_gone $out_there"; fi
+# 237. A name that runs nothing says why: the suite stands inside another
+# one, also when its type begins at the margin, or nothing is called so. With
+# the outer name it runs.
+fresh_branch verschachtelt; clear_stub; wrong=""
+printf 'extension OuterSuites {\n@Suite(.serialized)\nstruct HeldTests {\n    @Test func one() {}\n}\n}\n' > MaerTests/HeldTests.swift
+git add -A; git commit -q --no-verify -m "A suite inside another one"
+for asked in "HeldTests|HeldTests (steht in OuterSuites)" "NoSuchTests|NoSuchTests (keine Suite dieses Namens)"; do
+    # Beside other suites, whose cases ran, and alone, where none did.
+    for runs in suite-gone empty; do
+        clear_stub; echo "${asked%%|*}" > "$STUB/$runs"
+        said="$(bash scripts/lauf.sh wiederhole "${asked%%|*}" 2 2>&1)"; rc_way=$?
+        { [ $rc_way != 0 ] && echo "$said" | grep -qF "0 von 1 gelaufen, nicht gelaufen: ${asked#*|}"; } || wrong="$wrong ${asked%%|*}:$runs(rc=$rc_way) $said"
+    done
+done
+clear_stub; said="$(bash scripts/lauf.sh wiederhole OuterSuites/HeldTests 2 2>&1)"; rc_way=$?
+{ [ $rc_way = 0 ] && echo "$said" | grep -q "verlangte Suiten: 1 von 1 gelaufen$"; } || wrong="$wrong whole(rc=$rc_way) $said"
+if [ -z "$wrong" ]; then ok "237 a name that runs nothing says where its suite stands"; else fail "237 a name that runs nothing says where its suite stands" "$wrong"; fi
+# 238. The same for the split run of chosen suites: one the built suite does
+# not hold is named and leaves no note; one inside a suite that runs as well
+# is not missing.
+red_full verlangt-verteilt; rm -f "$LAUF_ABLAGE"/rot-*.log
+printf 'extension OuterSuites {\n@Suite(.serialized)\nstruct HeldTests {\n    @Test func one() {}\n}\n}\n' > MaerTests/HeldTests.swift
+change MaerTests/FourButtonsTests.swift "// corrected" "The case is corrected, and a suite inside another is new"
+out_gone="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_gone=$?; note_gone="$(notes_of HEAD)"
+echo OuterSuites >> "$STUB/suites"; rm -f "$STUB/xcodebuild.log"
+out_there="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_there=$?
+if [ $rc_gone = 3 ] && [ -z "$note_gone" ] && echo "$out_gone" | grep -q "2 von 4 verlangten Suiten sind gebaut, nicht gelaufen: HeldTests (steht in OuterSuites), OuterSuites$" \
+    && [ $rc_there = 0 ] && echo "$out_there" | grep -q "3 von 3 verlangten Suiten sind gebaut$" && notes_of HEAD | grep -q "^lauf art=korrektur .*ergebnis=gruen"; then
+    ok "238 a chosen suite the built one does not hold is named and not green"
+else fail "238 a chosen suite the built one does not hold is named and not green" "rc=$rc_gone/$rc_there note=$note_gone $out_gone $out_there"; fi
+# 239. A simulator that does not boot is shut down and booted once more on
+# its own, and the run goes on; the second failure ends it without a note.
+fresh_branch bootet-nicht; two_suites; wrong=""
+change Sources/Models/PlaybackSkip.swift "// boots" "A change for a simulator that does not boot"
+slow=BBBB1860-0000-0000-0000-000000000000
+for way in verteilt abschluss; do
+    for fails in 1 2; do
+        clear_stub; afresh; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+        for i in $(seq $fails); do echo $slow; done > "$STUB/boot-fails"
+        said="$(bash scripts/lauf.sh $way 2>&1)"; rc_way=$?
+        boots="$(grep -c "^bootstatus $slow" "$STUB/simctl.log")"
+        between="$(awk -v u="$slow" '$1 == "bootstatus" && $2 == u { n++ } n == 1 && $1 == "shutdown" && $2 == u { c++ } END { print c + 0 }' "$STUB/simctl.log")"
+        if [ $fails = 1 ]; then
+            { [ $rc_way = 0 ] && [ "$boots" = 2 ] && [ "$between" -ge 1 ] && notes_of HEAD | grep -q "^lauf art=abschluss .*ergebnis=gruen" \
+                && echo "$said" | grep -q "einmal einzeln neu" && [ ! -s "$STUB/booted" ]; } || wrong="$wrong $way:$fails(rc=$rc_way boots=$boots between=$between) $said"
+        else
+            { [ $rc_way != 0 ] && [ "$boots" = 2 ] && [ -z "$(notes_of HEAD | grep "ergebnis=gruen")" ] \
+                && echo "$said" | grep -q "liess sich nicht booten"; } || wrong="$wrong $way:$fails(rc=$rc_way boots=$boots) $said"
+        fi
+    done
+done
+if [ -z "$wrong" ]; then ok "239 a simulator that does not boot gets one more try"; else fail "239 a simulator that does not boot gets one more try" "$wrong"; fi
+# 240. A simulator that did not start the app is shut down, and the run on it
+# begins once more; the second failure is red without a note, and a run with
+# a red case is not repeated.
+fresh_branch startet-nicht; wrong=""
+change Sources/Models/PlaybackSkip.swift "// starts" "A change for an app that does not start"
+for fails in 1 2; do
+    clear_stub; for i in $(seq $fails); do echo "$WORK_SIM"; done > "$STUB/start-fails"
+    said="$(bash scripts/lauf.sh auswahl --basis HEAD~1 2>&1)"; rc_way=$?; starts="$(grep -c '^start ' "$STUB/xcodebuild.log")"
+    [ "$starts" = 2 ] && echo "$said" | grep -q "startete die App nicht" || wrong="$wrong $fails(starts=$starts)"
+    if [ $fails = 1 ]; then { [ $rc_way = 0 ] && notes_of HEAD | grep -q "ergebnis=gruen"; } || wrong="$wrong once(rc=$rc_way) $said"
+    else { [ $rc_way != 0 ] && [ -z "$(notes_of HEAD)" ]; } || wrong="$wrong twice(rc=$rc_way) $said"; fi
+    git notes --ref=lauf remove HEAD >/dev/null 2>&1
+done
+clear_stub; touch "$STUB/red"; said="$(bash scripts/lauf.sh auswahl --basis HEAD~1 2>&1)"; rc_way=$?
+{ [ $rc_way != 0 ] && [ "$(grep -c '^start ' "$STUB/xcodebuild.log")" = 1 ]; } || wrong="$wrong red(rc=$rc_way)"
+if [ -z "$wrong" ]; then ok "240 a run whose app did not start begins once more"; else fail "240 a run whose app did not start begins once more" "$wrong"; fi
+# 241. In the split run only that part runs once more, on its own simulator
+# and after the others, and its line stands once; the second failure is not
+# measured.
+fresh_branch teil-startet-nicht; two_suites; wrong=""
+change Sources/Models/PlaybackSkip.swift "// part" "A change for a part whose app does not start"
+for fails in 1 2; do
+    clear_stub; afresh; for i in $(seq $fails); do echo AAAA2700-0000-0000-0000-000000000000; done > "$STUB/start-fails"
+    said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_way=$?
+    own="$(grep '^part AAAA2700' "$STUB/xcodebuild.log" | sed 's/.* //' | sort | uniq -c | awk '{ print $1 }' | sort -u | tr '\n' ' ')"
+    last="$(grep -E '^part (AAAA2700|C1F0240C)' "$STUB/xcodebuild.log" | tail -1 | cut -c6-13)"
+    { [ "$own" = "2 " ] && [ "$last" = AAAA2700 ] && [ "$(echo "$said" | grep -c '^verteilt: Teil 27-1: [a-z ]*, Faelle')" = 1 ] \
+        && echo "$said" | grep -q "Teil 27-1: der Simulator startete die App nicht"; } || wrong="$wrong $fails(ran=$own last=$last)"
+    if [ $fails = 1 ]; then { [ $rc_way = 0 ] && split_note | grep -q "ergebnis=gruen"; } || wrong="$wrong once(rc=$rc_way) $said"
+    else { [ $rc_way = 3 ] && [ -z "$(split_note)" ]; } || wrong="$wrong twice(rc=$rc_way) $said"; fi
+    git notes --ref=lauf remove HEAD >/dev/null 2>&1
+done
+if [ -z "$wrong" ]; then ok "241 a part whose app did not start runs once more alone"; else fail "241 a part whose app did not start runs once more alone" "$wrong"; fi
 clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
 unset LAUF_SIMS_27 LAUF_SIMS_18
 git checkout -q dev; git branch -q -D split; reset_base
