@@ -857,6 +857,14 @@ stands there from the start.
 the refresh of your podcasts could wait for it without an end. Now it waits a
 few seconds at most.
 
+## v3.11.7 (Build 79)
+
+**Podcasts from Audiobookshelf no longer end the app.** With the podcasts of
+your Audiobookshelf server switched on, the app could close by itself right
+after every start. It now starts and shows them. The same mistake stood in
+four more places, among them the radio stations by country and the popular
+audiobooks, and is gone there too.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app
