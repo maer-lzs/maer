@@ -2,69 +2,12 @@
 
 ## Unreleased
 
-**Your podcasts sync with Nextcloud.** If your Nextcloud has the app GPodder
-Sync, enter its address under gpodder Sync, also one with a folder, and tap Sign In
-with Nextcloud. You allow the access on the page of your Nextcloud and need no
-password in Mär. Your username and an app password work as well. When you
-disconnect, Mär gives back the access it got in the browser.
-Your podcasts and the places you stopped at then go both ways. A place from a
-device that was offline for a while never replaces a newer one, and the first
-sync removes no podcast. If the app is missing in your Nextcloud, Mär says so.
-A refused password is not tried again until you sign in again, because
-Nextcloud locks you out after ten failed attempts.
-
-**VoiceOver says whether your server answered.** After Sign In, Test connection
-or Sync Now on the pages of Jellyfin, Subsonic and gpodder, VoiceOver speaks the
-answer, and the page scrolls to it. Before, it stood below the buttons in silence.
-
-**A private feed arrives on your other device.** When its login came while
-Mär was already asking the feed there, the feed stayed under "Not followed
-yet" and asked for a sign-in. Now Mär asks it once more by itself.
-
-**A feed that has no encryption says so.** Mär loads feeds of other servers
-only over https. When you add an address with http and its server has no
-https, Mär now gives that as the reason, and it names a certificate that is
-not right. Before, it asked you to check the address and the login.
-
-**Adding a private feed asks only when it has to.** Mär asked whether to send
-the login without encryption also for feeds it always reaches encrypted. Now it
-asks only for a feed on your own server that is reached over plain http.
-
-**Messages say what you can do next.** When a source is off, Mär tells you
-where to turn it on, also on the audiobooks page, which called the library
-empty. When a podcast, a file or a song could not be added, it says what to
-try, and when your listening history cannot be read, that nothing was deleted.
-Before Mär removes places from an earlier sign-in, it says that they cannot be
-brought back. Spanish, French and Italian follow.
-
-**A longer notice shows more of its text.** The notice above the mini player
-and in the full player stood on one line, and on a small iPhone a longer
-sentence was cut. Now it takes two lines.
-And at the largest text sizes the symbol in the mini player no longer stands
-over its edge when nothing plays.
-
-**Messages say what really happened.** When a song is skipped, Mär no longer
-reads "Playback error" while the music goes on. When your Audiobookshelf server
-left out a single podcast, the server no longer counts as unreachable. A change
-your Nextcloud did not keep, and a sign-out it does not know of, are named as
-that. VoiceOver says "Pause Download" and "Check Download" at a download.
-The sign-in to Audiobookshelf no longer warns that playback ends when a token
-expires, because Mär renews it, and what travels between your devices is said to
-go over iCloud or Mär Sync.
-
-**Mär says what is missing.** When a source does not answer a search, when a
-country is missing among the stations of a genre, or when the books came and
-your progress did not, a line says so and offers Retry. Playback that stops
-after three songs or without a network says which of the two it was. A check
-of a complete download now answers, and the page of your podcasts says when
-all of them are in folders. The statistics no longer claim to come from
-Audiobookshelf.
-
 **Your listening time counts only what you heard.** Every jump and every start
-added up to a second to the statistics; now none does. When you turn off the
-sync between your devices, the statistics show this device alone at once, not
-only after the next start of the app. And Today is the new day when you come
-back to an open statistics page after midnight.
+added up to a second to the statistics; now none does. What was counted before
+stays as it is. When you turn off the sync between your devices, the statistics
+show this device alone at once, not only after the next start of the app. And
+Today is the new day when you come back to an open statistics page after
+midnight.
 
 **A new device set up from a backup no longer doubles your listening time.** The
 time of the old device came along and counted a second time. From now on it
@@ -73,147 +16,54 @@ device you restore keeps what it had already sent. This holds for backups made
 from this version on; time that has already doubled stays as it is, because
 nothing tells it from time you heard.
 
-**Start over with Mär Sync.** When Mär Sync holds data that cannot be read and
-you use only one device, you can start over with the data on it. Mär asks
-first, because whatever only Mär Sync had is then gone.
+**Your podcasts sync with Nextcloud.** If your Nextcloud has the app GPodder
+Sync, enter its address under gpodder Sync, also one with a folder, and tap Sign
+In with Nextcloud. You allow the access on the page of your Nextcloud and need
+no password in Mär. Your username and an app password work as well. When you
+disconnect, Mär gives back the access it got in the browser. Then turn on Sync
+podcasts via gpodder, and your podcasts and the places you stopped at go both
+ways. A place from a device that was offline for a while never replaces a newer
+one, and the first sync removes no podcast. If the app is missing in your
+Nextcloud, Mär says so. Mär does not try a refused password again by itself,
+because Nextcloud locks you out after ten failed attempts.
 
-**If your server redirects to another name, Mär needs the new address.** Say
-you entered `example.org`, and your server sends every request on to
-`www.example.org`. Until now that worked for music. Now Mär stops there and
-tells you where your server redirects to, in the settings and on the page of
-your music or books, with the folder where it has one. If that is your server,
-enter this address and sign in.
-For podcasts over gpodder or Nextcloud, Mär says this when it syncs.
-Until then your sign-in, your downloads and the places that wait to be sent
-stay. The same name at another port, and the way from http to https, go on as
-before. A sign-in page in front of your server, such as Authelia or Cloudflare
-Access, is not taken for a new address.
-
-**A server that moved keeps everything on this device.** When your server
-redirects to a new address and you enter the one Mär names, your downloads,
-Up Next, history and positions stay and play, also without a network. Before,
-Mär took it for another server. Any other address is still another server.
-
-**What you made with a book stays, also when your server does not list it.**
-When your Audiobookshelf server named fewer books than before, because your
-account may see fewer, a book moved or the library was set up anew, Mär removed
-the places, speeds, jumps and bookmarks it had of the others on this device. A
-downloaded book then began at an old place. Now they all stay. A speed
-that was removed that way comes back when another of your devices still has it.
-
-**The password you type for a new address counts at the first try.** When you
-entered the new address of a music server or a gpodder server and typed the
-same password again, Mär emptied the field without a word, and you had to type
-it twice. Now what you type counts. A password that only stood in the field
-still goes to no other server, and the page says why the field is empty.
+**The wide player bar on the iPad is calmer.** For audiobooks and podcasts it
+now holds, beside the buttons for skipping and for the chapters, the speed as a
+number, Up Next, AirPlay and play, and no button wears a colour. You set the
+sleep timer in the full player; while it runs, the time left stands by the
+title, now also in episodes without chapters. The time left keeps to one line at
+every text size, and VoiceOver names it.
 
 **The red number stands at the very top.** On every cover the number of new
 episodes now stands at the top right, above the lock and every other mark, and
 it stays on small covers.
 
-**The wide player bar on the iPad is calmer.** For audiobooks and podcasts it
-now holds the speed as a number, Up Next, AirPlay and play, and no button wears
-a colour. You set the sleep timer in the full player; while it runs, the time
-left stands by the title, now also in episodes without chapters.
-The time left keeps to one line at every text size, and VoiceOver names it.
+**Folders and playlists fill their picture.** With two covers a folder or a
+playlist showed an empty field. Now two covers share the picture and four stand
+as a grid, in the car too.
 
 **Speeds are written as your language writes numbers.** In German you now read
 1,25× in the player, in the settings, on the page of a podcast and in the car.
 The button that sorts your books, podcasts and albums is black or white, and
 wears a colour only while you sort or filter in another way than usual.
 
-**Folders and playlists fill their picture.** With two covers a folder or a
-playlist showed an empty field. Now two covers share the picture and four stand
-as a grid, in the car too.
+**A hotspot counts as cellular data.** On the personal hotspot of a phone
+Mär asks before a download and says why, as it asks without Wi-Fi. What loads
+by itself waits for a real Wi-Fi: new episodes, audiobooks while you listen,
+the directories of the free catalogs and missing parts of a download. One
+limit: iOS reliably recognizes only the hotspot of an iPhone or iPad, not
+every mobile Wi-Fi router. When the Wi-Fi goes while new episodes load, the
+rest waits for the next time instead of going on over cellular. The question
+before the directory of a catalog names the hotspot too, with the size.
 
-**A busy Pocket Casts is named as such.** When Pocket Casts was overloaded or
-down during an import, Mär said that it had changed its interface. Now it says
-that Pocket Casts is not reachable, and you can try again later.
-
-**Removing the login of a feed leaves your server alone.** When you had allowed
-your Pinchflat server or another source without encryption and removed the
-login of one feed from the same address, that server lost your permission too.
-Now it keeps it.
-
-**"Searching…" goes when nothing is searched any more.** When you emptied the
-search field of the podcast sources while a search was running, or cut it to
-one character, the line stayed for good. Now it stands only while the app
-looks for what you see in the field. And when you change the countries of a
-radio genre while its page still loads, it no longer says for a moment that
-there are no stations.
-
-**The token of your Pinchflat server stays with it.** When the server
-redirected to another host, Mär followed and handed the token in the address
-on. Now the request ends there. The page of the podcast sources says which
-name the server redirects to; your channels and the sign-in stay as they are.
-
-**Podcasts are read whole.** Titles and descriptions with markup inside are
-no longer cut off, and a spoken line in a transcript is no longer taken for
-a comment. A feed address with a sign-in before the host is understood.
-
-**Audiobookshelf offers an episode by what it is, not by its title.** When
-two episodes of a podcast had the same title, the one missing on your server
-was not offered; and one the feed had renamed was offered though it was there.
-
-**An episode hidden from Continue stays hidden** until you hear it again.
+**Music says why nothing happens.** When a playlist or an album gives no
+songs to play, to queue or to add, Mär now says why, for music from a server
+and for the playlists on this device. When none of your music servers
+answers, the page says so instead of ending as if there were nothing more.
 
 **A list with nothing to play says so.** When you start a podcast folder, or
 a playlist or routine in the car, that holds nothing to play right now, Mär
 tells you instead of doing nothing.
-
-**Pinchflat keeps what the server confirmed.** What you type while the server
-answers belongs to the next try. When iOS keeps Mär from your local network,
-the pages of Pinchflat and Mär Sync lead to the settings.
-
-**Mär Sync says when something at the service cannot be read.** If your
-listening progress, your playlists or your favorites and settings are damaged
-at the service and this device has no copy of what was there, it sends nothing
-of them until another of your devices brings them back. The page Mär Sync now
-says so and names what is affected; before, it only said that sync is in use.
-
-**Downloaded music counts on Jellyfin.** When you played a downloaded album,
-playlist or song right after a start of the app, your Jellyfin server learned
-nothing of the plays. Now they count there while the server is in reach.
-And if you changed a playlist on your Jellyfin or Navidrome server after
-downloading it, the play goes to the song you hear, not to the one that now
-stands in its place.
-
-**Jellyfin counts a song each time you hear it.** Until now the number of
-plays there stayed at one, however often you heard the song, and the date of
-the last play stayed at the first.
-
-**Music you hear without a network counts later.** When your Navidrome,
-Subsonic or Jellyfin server was out of reach, the songs you heard counted
-nowhere. Now each one waits on this device and goes to the server once you
-are back, with the moment you heard it. A song the server refuses no longer
-holds up the others. When nobody can tell whether a play arrived, it is not
-sent a second time. If you sign in to another server or
-as another user, the plays still waiting go with the old sign-in.
-
-**After you sign out, the headers of a server stay with it.** If you signed
-out and then set up a server at another address, the custom headers of the
-first one showed there and moved along with the sign-in. Now they stay with
-the server you entered them for. When you change the address of a server you
-are signed in to, they still move, but only once the sign-in there worked:
-after a failed one they used to stand at the new address, and the server
-before had none. And an emptied value no longer deletes its header. Swipe the
-row to delete it.
-
-**Two presses on "next" go two songs on.** When you pressed twice in quick
-succession, the second press opened the same song again. Now it goes past it.
-
-**A jump stays where you put it when you press play at once.** If you moved a
-paused title and pressed play right away, it could go back to the place from
-before, because the answer of the server was older than your jump. Now such an
-answer moves nothing. A place another device leaves later still counts.
-
-**Your place on Audiobookshelf stays near the end and after "finished".** When
-you paused twice in the last seconds of a book or episode, or began a finished
-one again in the middle and stopped soon after, your server could end up at the
-beginning. Now it keeps your place. Taking "finished" back in the middle of a
-book keeps the place there too, and just before the end it marks the book as
-unheard. And when another of your devices reports a place at the very moment
-this one does, Mär no longer passes over it.
 
 **A further place on another device is no longer lost.** You press play on a
 podcast episode or a free audiobook, and a few seconds later Mär Sync or iCloud
@@ -229,271 +79,34 @@ played on, went to another title while there was no network, or closed Mär.
 One case is still open: when you hear on with another device that has no network,
 and then listen for a moment here with one, the later moment here wins.
 
-**What you hear or search again comes first everywhere.** When you listened to
-a station again or repeated a search, it moved to the front only on this
-device. Now it does so on your other devices too.
-
-**An older place no longer takes a title back.** When somebody signed in again
-at Audiobookshelf while a title was already open at the place their server
-named, an older place that came back to this device could move it there. Now
-only a later place moves it.
-
 **Two people, one Audiobookshelf.** If two of you share a device, or one Mär
 Sync account on two devices, and each has a user of their own on the same
-Audiobookshelf server, each now keeps what is theirs. An episode no longer
-jumps to the place of the other one, also when the account of Mär Sync or
-iCloud on the device changed in between, and when one of you starts an episode
-from the server, it no longer pauses the one the other is hearing, moves the
-place there or shows its title on the other device. This needs the new version
-on both devices. Places from a device with an older version say nothing about
-who heard them; they count once your server has answered and holds nothing
-later. While your server has not said who is signed in, such a place waits on
-this device and goes out once it has; you hear on here as always. What one of
-you heard on the server leaves the history and the page
-Notices when somebody else signs in, and is back, each title with its own
-date, when its owner signs in again. The most listened shows name a podcast of
-the server only when you have a place in it there or heard it on this device;
-until your server has answered once, the others stand together as "Podcasts on
-your server". The time in total stays as it is, for Mär Sync counts it for the
-account and not for a person. Music, radio and podcasts you follow by their
-feed still belong to the account: started on one device, they pause the other.
-Free audiobooks and your own files stay for everybody on the device too.
-What was put away with another account of Mär Sync or iCloud before this
-version does not say whose it is, and shows once more as before.
+Audiobookshelf server, each now keeps their own places in its podcasts. An
+episode no longer jumps to the place of the other one, also when the account of
+Mär Sync or iCloud on the device changed in between, and when one of you starts
+an episode from the server, it no longer pauses the one the other is hearing,
+moves the place there or shows its title on the other device. This needs the new
+version on both devices. Places from a device with an older version say nothing
+about who heard them; they count once your server has answered and holds nothing
+later. While your server has not said who is signed in, a place you reach in an
+episode waits on this device and goes out once it has; you hear on here as
+always, but an episode you start then still pauses the other device. What one of
+you heard on the server leaves the history and the page Notices when somebody
+else signs in, and is back, each title with its own date, when its owner signs
+in again. The most listened shows name a podcast of the server only when you
+have a place in it there or heard it on this device; until your server has
+answered once, the others stand together as "Podcasts on your server, not named
+yet". The time in total stays as it is, for Mär Sync counts it for the account
+and not for a person. Audiobooks of the server, music, radio and podcasts you
+follow by their feed still belong to the account: started on one device, they
+pause the other, and for ten minutes the same title begins on the other device
+at that place. Free audiobooks and your own files stay for everybody on the
+device too. What was put away with another account of Mär Sync or iCloud before
+this version does not say whose it is, and shows once more as before.
 
-**A mark you set holds.** If the clock of your device was behind that of
-another one, marking an episode or a book as played or unplayed could be undone
-by an older place from there. Now the mark always counts as the later word.
-
-**An older place no longer takes a newer one out of the queue.** When your
-server did not answer while a book opened at the place kept on this device,
-that place could go over a mark you had set meanwhile. And an episode saved to
-your server could send a place from before over what you heard after it, or
-over what another device played since. Now the later one waits and goes out.
-
-**A Jellyfin book marked without a network keeps its mark.** When your
-Jellyfin server could not be reached, Mär refused the mark "finished", and a
-place it kept for later was shown as a failed sync. Now both wait and go out
-once the server answers.
-
-**gpodder learns what you hear through Audiobookshelf without a network.** An
-episode of a podcast you follow by its feed as well as on Audiobookshelf went
-to your gpodder server only while you were online. Now the next sync brings
-the place you reached offline too, with the moment you heard it. The first
-sync after the update sends such places from earlier once.
-
-**Downloads do what you tell them.** Cancel, pause and delete now hold at
-every moment, also between two files of a book. "Delete All Downloads" also
-ends running, paused and failed downloads. A book counts as downloaded only
-when every part of it is really there. Loading while you listen stays on
-Wi-Fi to the last byte, leaves downloads you started or paused yourself
-alone, and makes room when you choose less space. When the app ends while
-downloads move to the new ids of your music server, none of them is lost.
-
-**A hotspot counts as cellular data.** On the personal hotspot of a phone
-Mär asks before a download and says why, as it asks without Wi-Fi. What loads
-by itself waits for a real Wi-Fi: new episodes, audiobooks while you listen,
-the directories of the free catalogs and missing parts of a download. One
-limit: iOS reliably recognizes only the hotspot of an iPhone or iPad, not
-every mobile Wi-Fi router. When the Wi-Fi goes while new episodes load, the
-rest waits for the next time instead of going on over cellular. The question
-before the directory of a catalog names the hotspot too, with the size.
-
-**Two music servers no longer mix.** After a change of the server, a song no
-longer plays the download of another server or shows its cover. The cover
-of a download stays until the new one has arrived. If you download an album
-while one of another server lies under the same number, the new one takes its
-place, once your server has named its songs. If your server only moved,
-nothing goes.
-
-**Next after Back goes on with your mix.** When you went back in an album, a
-playlist or a mix and then on again, the song you had left came back, but the
-rest of the list was gone. Now it goes on to its end. A song you put into Up
-Next yourself still ends the list when you skip to it.
-
-**Two presses on "back" go two songs back.** When you pressed twice in quick
-succession, the way back and the way on lost songs or named them in the wrong
-order. Now next plays both again, one after the other.
-
-**Your music history survives the update of Navidrome.** Navidrome 0.64 gives
-every song a new id. A song you had heard before that update stood twice in
-the history once you heard it again, and the older line no longer knew its
-server. Now each song has one line with its latest hearing, also on a device
-that made this move with an earlier version.
-
-**Local files reach the shelf.** An imported or deleted book shows on the
-shelf at once, files of the same name all arrive, and Mär tells you how many
-files it cannot play.
-
-**Sync reads a new kind of episode name.** Some podcast feeds give their
-episodes no identifier of their own, and Mär names such an episode by the
-address of its audio. A later version will sync these episodes under a short
-code instead of that address. This version already understands the code, so
-your places, playlists and choices stay together when one of your devices is
-updated before the others. What this version sends stays as it is.
-
-**Sync reads sealed podcast addresses.** The address of a paid podcast often
-holds your personal key. A later version will send such addresses to Mär Sync
-sealed, so that only your devices can read them. This version already opens
-them, so your podcasts arrive when one of your devices is updated before the
-others. If a device cannot open them because it signed in with another
-password, the page Mär Sync says so. What this version sends stays as it is.
-
-**Covers are asked without your sign-in.** Pictures from Audiobookshelf and
-Jellyfin no longer carry your access in their address. Only when your server
-refuses a picture does the sign-in go along, and to that server alone.
-
-**Your sign-in for music stays with your server.** The password for Jellyfin
-and the sign-in for Navidrome, Subsonic and other servers of that kind no
-longer follow a redirect to another server or to an address without
-encryption. A cover or a title kept at another server is fetched there
-without the sign-in.
-
-**No password stays where it does not belong.** A server address you typed
-but did not sign in with is kept without the password in it. The address of a
-paid podcast you exchanged for its free feed is deleted from the settings.
-And a message about new episodes names a podcast without a title by its
-server instead of its whole address, which can hold a key.
-
-**With iCloud off in Mär, nothing goes over iCloud.** Until now the headers
-you set for a server went into the iCloud keychain even with the switch off,
-and a change that was waiting could still go out. Turning iCloud off, or
-signing in to Mär Sync, also took the sign-ins of your paid podcasts out of
-the iCloud keychain that your devices share. Now this device keeps its own,
-and what is already in iCloud stays there for the others. When you turn
-iCloud on again, the newer sign-in counts.
-
-**The password of a radio station stays on this device.** If you entered a
-station with a name and a password in its address, they now lie in the
-keychain of this device, and your other devices get the address alone. There
-Mär tells you when the station asks for a sign-in, and you enter it in the
-settings under Radio. Please update all your devices: one with an older
-version loses the password of the station as soon as this one has moved it.
-The password goes only to the server you entered it for: when another device
-gives the station another address, Mär asks for it anew. Before a new one goes
-unencrypted over http across the internet, Mär asks whether it may. Save the
-sign-in with both fields empty, and it is gone.
-
-**A password in your server's address no longer stands there.** If your
-Navidrome or Subsonic server is behind a password you typed into its address,
-Mär now keeps it in the keychain of this device and sends it as before. The
-address on the page, the covers it keeps and everything that travels go
-without it. A new address forgets it.
-
-**A paid podcast stays encrypted.** Some servers send a feed on from https to
-http, where anyone on the way can read along. If the feed carries your sign-in
-or a key in its address, Mär no longer follows there. The show says so, and
-its episodes stay. Open feeds go on as before.
-
-**The iCloud switch says what it carries.** The text below it names
-listening positions, statistics, Mär playlists, subscriptions, settings, the
-logins of private feeds and the custom headers of your servers.
-
-**A cover no longer takes an access along.** Some feeds name a cover whose
-address holds a key or a login. Such a cover no longer goes to Audiobookshelf
-with its podcast, unless you let private feeds go there, and one with a login
-never does. It no longer travels with a playlist either.
-
-**Music says why nothing happens.** When a playlist or an album gives no
-songs to play, to queue or to add, Mär now says why, for music from a server
-and for the playlists on this device. When none of your music servers
-answers, the page says so instead of ending as if there were nothing more.
-
-**Changes to a server playlist show at once.** A copy of a server playlist
-also holds the songs you just added, and its picture follows the change.
-
-**Lyrics do not go missing over one bad moment.** A song no longer counts as
-one without lyrics because the server did not answer once. And a song without
-an artist and a title is no longer asked for anew after each start when the
-server has already said that it has no lyrics for it.
-
-**Large music libraries are complete.** A Jellyfin library with more than 500
-albums shows all of them, and a long list goes into a server playlist as a
-whole.
-
-**A playlist with a show from one of your folders stays a playlist.** Mär
-turned a playlist of podcast episodes into a folder also when one of its shows
-was already in another folder, and the episodes of that show left the
-playlist. Now such a playlist stays as it is, with all its episodes.
-
-**Adding many songs can be repeated.** When adding a long list to a server
-playlist breaks off, the next try sends only the rest. And a server that does
-not answer no longer looks like an empty playlist.
-
-**A list an older version emptied leaves a copy.** An older version of Mär on
-another device can empty a playlist of podcast episodes. This device then
-keeps a copy with all its episodes.
-
-**Streams from Jellyfin keep your sign-in out of the address.** It no longer
-stands in the address of streams and downloads, so it does not appear in the
-log of a server in between.
-
-**Mär waits for a slow file.** When a server takes long before a file begins,
-for example because it converts it first, Mär waits up to a minute instead of
-saying that the title could not be loaded.
-
-**Your Jellyfin server converts a song only once.** When it has to convert a
-file for your device, it began to do so twice at every start, which could hold
-up the first sound. Now it begins once.
-
-**A playlist goes into Up Next as its songs.** Wherever you queue a playlist
-of your music server, its songs now stand there one by one.
-
-**What you just heard stays in front when your music server is silent.** An
-album you heard on this device kept its former place in Listen Again on the
-start page while the server did not answer. Now it moves up.
-
-**A music list that breaks off says so.** With two music servers, a list
-ended as if it were whole when one of them stopped answering halfway. Now the
-page says so.
-
-**More feeds and more of each feed.** Podcasts whose feed is written as Atom
-play, and their dates are read. Of several transcripts Mär takes one it can
-show. An episode waits a few seconds at most for its chapters and then starts
-without them.
-
-**A podcast you left stays away.** When you unsubscribed on one device while
-another one was still loading that podcast, it came back there. Now it does
-not. And a podcast you follow in its paid form is no longer reported as
-subscribed when you add its free feed: Mär says that you already have it.
-
-**Suggestions keep their list.** When a refresh fails, the suggestions and the
-reasons below them stay. A podcast you hide or follow meanwhile does not come
-back with the new list, and a new language counts at once.
-
-**An imported place goes only to the podcast it names.** Until now an episode
-of another podcast could get it when the two had the same title. What finds no
-episode stands in the summary of the import. A file from Apple Podcasts or
-AntennaPod that cannot be read whole is refused instead of being read as
-empty.
-
-**Syncing your podcasts to Audiobookshelf says what failed.** The page names
-each podcast the server refused, with the reason, and says when the server
-could not be read. "Load older episodes" also says when that failed, instead of
-telling you that everything is on the server. And while the server has not
-named all its podcasts, a missing one no longer counts as gone there.
-
-**Numbered episodes keep your order.** In a podcast that numbers its episodes
-("Folge 412"), the list no longer turns around. A story in parts still stands
-from the first part to the last.
-
-**A Pinchflat channel you follow is yours.** When Pinchflat had brought a
-channel and you then subscribed to it yourself, it stayed in the Pinchflat
-group and went away when the server dropped it. Now it becomes your own
-subscription and stays.
-
-**One podcast Audiobookshelf cannot read no longer holds back the others.** It
-stays in your list with its episodes. An import, a subscription from another
-device and the sync of your podcasts wait only with that one, as long as the
-server still names its feed.
-
-**Chapters that come late are kept.** They stand there the next time you open
-the episode, and a chapter file that does not load is not asked for at every
-opening.
-
-**"Load older episodes" finds more of them.** An episode no longer goes missing
-from that list because the feed gives two episodes the same id, and one that is
-on the server already is recognised when its address got a new key.
+**Your places stay yours when somebody else signs in.** If your Audiobookshelf
+server said who you are only while the next person was signing in, they could
+begin at your places. Now those wait for you.
 
 **Another person's Mär Sync account starts without your title.** When somebody
 else signed in to Mär Sync on this device, the podcast or free audiobook you
@@ -504,6 +117,50 @@ and is back when you sign in again. This also holds for a book of Project
 Gutenberg whose length Mär still estimates, and when Mär ends in the middle of
 the sign-in. Signing in again to the same account, and your first sign-in on a
 device, leave the title where it is.
+
+**Your place on Audiobookshelf stays near the end and after "finished".** When
+you paused twice in the last seconds of a book or episode, or began a finished
+one again in the middle and stopped soon after, your server could end up at the
+beginning. Now it keeps your place. Taking "finished" back in the middle of a
+book keeps the place there too, and just before the end it marks the book as
+unheard. And when another of your devices reports a place at the very moment
+this one does, Mär no longer passes over it.
+
+**A jump stays where you put it when you press play at once.** If you moved a
+paused title and pressed play right away, it could go back to the place from
+before, because the answer of the server was older than your jump. Now such an
+answer moves nothing. A place another device leaves later still counts.
+
+**A jump you made is not lost when you leave at once.** When a title first had
+to be loaded again, or the server was slow, and you closed the title or the app
+before the jump arrived, Mär went back to the place from before. Now it keeps
+the place you chose.
+
+**Skipping after a long pause starts at the right place.** If you listened on
+another device meanwhile, a skip back or forward now counts from there, as
+play already did. That holds in the app, on the lock screen, with headphones
+and in the car. When you choose a chapter or a place right after such a skip,
+playback stands exactly there.
+
+**What you choose in another title begins there.** When you tapped a chapter or
+a song in a title that was not open yet, a moment of the old place could sound
+first. Now the title begins at the place you chose.
+
+**A mark you set holds.** If the clock of your device was behind that of another
+one, marking an episode or a book as played or unplayed could be undone by an
+older place from there. Now the mark counts as later than every place this
+device knows of.
+
+**An older place no longer takes a title back.** When somebody signed in again
+at Audiobookshelf while a title was already open at the place their server
+named, an older place that came back to this device could move it there. Now
+only a later place moves it.
+
+**An older place no longer takes a newer one out of the queue.** When your
+server did not answer while a book opened at the place kept on this device,
+that place could go over a mark you had set meanwhile. And an episode saved to
+your server could send a place from before over what you heard after it, or
+over what another device played since. Now the later one waits and goes out.
 
 **A title that does not play leaves your place alone.** When a title could not
 be loaded, the place it stood at was written down as if you had just heard it.
@@ -517,83 +174,407 @@ connection fails: your place waits with the time you listened and no longer
 goes over what you heard on another device since. When another account signs in
 while your history goes to the server, the rest stays on the device.
 
-**A notification the system does not take holds up nothing.** Until now the
-refresh of your podcasts could wait for it.
+**Episodes you mark as played reach your server.** A mark you set right after
+the start, before the shows were loaded, goes to Audiobookshelf too. When you
+mark a whole show, all of its episodes are written down first and then sent, so
+none is lost when you leave the app meanwhile. The same now holds for a single
+episode whose server is slow to answer. If an episode of that show is playing,
+none of the others starts after it.
 
-**A jump you made is not lost when you leave at once.** When a title first had
-to be loaded again, or the server was slow, and you closed the title or the app
-before the jump arrived, Mär went back to the place from before. Now it keeps
-the place you chose.
+**How far you are in a book stays when the server does not say.** When the
+books loaded but their progress did not, a start in the car could show every
+book as never heard and keep it that way on this device. Now the kept
+progress stands until the server answers.
 
-**Sync switched off means off at once.** If another device was playing when you
-switched sync off, its title stayed in the bar at the bottom, and pressing play
-could still go to its place. Now both end with the switch.
+**A finished book keeps the time you finished it.** Closing it later dated it
+anew in your library and took its finished mark from the list until the next
+refresh. Now closing a finished book you did not move changes nothing.
 
-**Your places stay yours when somebody else signs in.** If your Audiobookshelf
-server said who you are only while the next person was signing in, they could
-begin at your places. Now those wait for you.
+**Listening positions from an earlier sign-in no longer wait unseen.** When
+nobody can tell whose they are, the Audiobookshelf page shows how many there
+are. You can send them to the account you are signed in with, or remove them.
+A newer position on the server stays.
+
+**What you made with a book stays, also when your server does not list it.**
+When your Audiobookshelf server named fewer books than before, because your
+account may see fewer, a book moved or the library was set up anew, Mär removed
+the places, speeds, jumps and bookmarks it had of the others on this device. A
+downloaded book then began at an old place. Now they all stay. A speed
+that was removed that way comes back when another of your devices still has it.
+
+**A Jellyfin book marked without a network keeps its mark.** When your
+Jellyfin server could not be reached, Mär refused the mark "finished", and a
+place it kept for later was shown as a failed sync. Now both wait and go out
+once the server answers.
+
+**gpodder learns what you hear through Audiobookshelf without a network.** An
+episode of a podcast you follow by its feed as well as on Audiobookshelf went
+to your gpodder server only while you were online. Now the next sync brings
+the place you reached offline too, with the moment you heard it. The first
+sync after the update sends such places from earlier once.
+
+**The other device's episode is found again.** You pay for a podcast on one
+device and follow its free version on another, or its feed has moved: Mär now
+goes on with the same episode there also when the podcast only numbers its
+episodes.
+
+**What you hear or search again comes first everywhere.** When you listened to
+a station again or repeated a search, it moved to the front only on this
+device. Now it does so on your other devices too.
+
+**A song that cannot be reached no longer stops the music.** Mär goes on with
+the next one and says so in a short notice. It stops, and says why, when there
+is no network or three songs in a row cannot be reached, also in Up Next.
+
+**A chapter that cannot be loaded no longer plays another place.** When a chapter
+in Up Next, or the beginning of a book you start over, could not be loaded, the
+book played on from its old place, and the chapter disappeared from Up Next. Now
+Mär says that it could not be loaded, nothing plays, and the chapter stays.
+
+**Mär waits for a slow file.** When a server takes long before a file begins,
+for example because it converts it first, Mär waits up to a minute, as long as
+the server still answers, instead of saying that the title could not be loaded.
+
+**Two presses on "next" go two songs on.** When you pressed twice in quick
+succession, the second press opened the same song again. Now it goes past it.
+
+**Two presses on "back" go two songs back.** When you pressed twice in quick
+succession, the way back and the way on lost songs or named them in the wrong
+order. Now next plays both again, one after the other.
+
+**Next after Back goes on with your mix.** When you went back in an album, a
+playlist or a mix and then on again, the song you had left came back, but the
+rest of the list was gone. Now it goes on to its end. A song you put into Up
+Next yourself still ends the list when you skip to it.
+
+**A playlist goes into Up Next as its songs.** Wherever you queue a playlist
+of your music server, its songs now stand there one by one.
+
+**What you start while a shuffle is still drawing keeps playing.** The shuffle
+no longer takes its place a moment later, and neither does a tile you tapped
+before it, nor an album of a free catalog whose songs came late.
+
+**The bar of the player lets go.** When a call or a gesture of the system
+interrupts a drag, the bar no longer stays held, and VoiceOver can move it.
+
+**What is yours keeps playing.** Switch a source off, and a title you already
+began or put into a playlist still plays. For Jamendo and Musopen that ended
+with the next start of the app.
+
+**Downloads do what you tell them.** Cancel, pause and delete now hold at every
+moment, also between two files of a book. "Delete All Downloads" also ends
+running, paused and failed downloads. A book counts as downloaded only when
+every part of it is really there. Loading while you listen stays on Wi-Fi to the
+last byte, never deletes downloads you started, leaves those you paused alone,
+and when you chose less space, makes room the next time it runs. When the app
+ends while downloads move to the new ids of your music server, none of them is
+lost.
+
+**An automatic download waits for Wi-Fi with your own headers too.** If you
+send your own headers to a server, a download without Wi-Fi was shown as
+failed. Now it waits and goes on by itself the next time Mär loads.
+
+**A podcast you left stays away.** When you unsubscribed on one device while
+another one was still loading that podcast, it came back there. Now it does
+not. And a podcast you follow in its paid form is no longer reported as
+subscribed when you add its free feed: Mär says that you already have it.
 
 **The free version of a podcast you pay for is not loaded again and again.**
 When you follow both on another device, Mär keeps only the paid one here. It
 still loaded the free one at every sync, to leave it out each time. Now it
 does that once after a start.
 
-**The address of a private episode stays hidden.** A private podcast can carry
-your access in the address of an episode. Where another device had already
-hidden it in the sync, changing the speed of that episode could write it there
-in the open again. Now it stays hidden.
+**A podcast you leave while gpodder is off no longer disappears for others.**
+Once gpodder is on again, Mär first asks the server whether you followed the
+podcast on another device since. If so, or if the server cannot tell, it stays
+and comes back here. Otherwise it is left there too. On gpodder.net it always
+stays and comes back once.
 
-**An automatic download waits for Wi-Fi with your own headers too.** If you
-send your own headers to a server, a download without Wi-Fi was shown as
-failed. Now it waits and goes on by itself the next time Mär loads.
+**Automatic podcast downloads finish what they began.** They go on when you
+leave the Podcasts tab, and stop once you left the show or switched them off
+for it. They never delete the episode that is in the player, also when you
+paused it. The settings of a show say why a download failed. A paused download
+of an episode stays visible, and a failed one can be started again on its page.
 
-**A music page does not wait for a server that hangs.** After 15 seconds, or
-when you leave it, the page ends its loading in every case.
+**An episode hidden from Continue stays hidden** until you hear it again.
 
-**Small things in the free catalogs.** The page of a title shows its title and
-author the same way from the first moment. And a note that a shuffle found
-nothing stays in your list when somebody else signs in to Audiobookshelf.
+**Numbered episodes keep your order.** In a podcast that numbers its episodes
+("Folge 412"), the list no longer turns around. A story in parts still stands
+from the first part to the last.
 
-**The radio shows the stations of the country you chose.** After a change of
-the country the stations of the old one no longer stay when loading fails.
-The row says that it loads or could not be loaded, with Retry, and loads by
-itself once there is a connection again.
+**Podcasts are read whole.** Titles and descriptions with markup inside are
+no longer cut off, and a spoken line in a transcript is no longer taken for
+a comment. A feed address with a sign-in before the host is understood.
 
-**Easier to read and to hear.** The buttons for downloads and for clearing a
-search have names for VoiceOver, and the second lines on the page of the
-external sources are no longer pale. A source that does not answer no longer
-holds the other results of a search.
+**More feeds and more of each feed.** Podcasts whose feed is written as Atom
+play, and their dates are read. Of several transcripts Mär takes one it can
+show. An episode waits a few seconds at most for its chapters and then starts
+without them.
 
-**The library and the search say what is there.** A sort order chosen while
-the library loads applies at once. A title corrected on the server is also
-right offline and in the device's search. The search finds podcasts of the
-Audiobookshelf server without an RSS subscription, and the Albums tile no
-longer shows a wrong number. The sources of a kind of media are named in your
-language.
+**Chapters that come late are kept.** They stand there the next time you open
+the episode, and a chapter file that does not load is not asked for at every
+opening.
 
-**Siri knows your shows and stations.** Siri finds a subscribed show also
-when the question starts the app, and names a station as Mär shows it. So
-does the widget.
+**An imported place finds its own podcast.** Until now an episode of another
+podcast could get it when the two had the same title. What finds no episode
+stands in the summary of the import. A file from Apple Podcasts or AntennaPod
+that cannot be read whole is refused instead of being read as empty.
 
-**A link does not go around your settings.** A shared link to a title no
-longer asks a catalogue you switched off.
+**A busy Pocket Casts is named as such.** When Pocket Casts was overloaded or
+down during an import, Mär said that it had changed its interface. Now it says
+that Pocket Casts is not reachable, and you can try again later.
 
-**An old sign-in to Audiobookshelf without encryption connects again.** If you
-signed in long ago to a server at an address with http, Mär could stop
-reaching it after an update, without a word. The server you are signed in to
-now goes on. A new or changed address still asks first.
+**A playlist with a show from one of your folders stays a playlist.** Mär
+turned a playlist of podcast episodes into a folder also when one of its shows
+was already in another folder, and the episodes of that show left the
+playlist. Now such a playlist stays as it is, with all its episodes.
 
-**New books show up in the device's search right away.** Books that were new
-in your library could appear there one load late, and books found when you
-came back to the app only after the next full load. This concerns iOS 27.
+**A list an older version emptied leaves a copy.** An older version of Mär on
+another device can empty a playlist of podcast episodes. This device then
+keeps a copy with all its episodes.
+
+**"Load older episodes" finds more of them.** An episode no longer goes missing
+from that list because the feed gives two episodes the same id, and one that is
+on the server already is recognised when its address got a new key.
+
+**Audiobookshelf offers an episode by what it is, not by its title.** When
+two episodes of a podcast had the same title, the one missing on your server
+was not offered; and one the feed had renamed was offered though it was there.
+
+**Syncing your podcasts to Audiobookshelf says what failed.** The page names
+each podcast the server refused, with the reason, and says when the server
+could not be read. "Load older episodes" also says when that failed, instead of
+telling you that everything is on the server. And while the server has not
+named all its podcasts, a missing one no longer counts as gone there.
+
+**One podcast Audiobookshelf cannot read no longer holds back the others.** It
+stays in your list with its episodes until Mär starts anew. An import, a
+subscription from another device and the sync of your podcasts wait only with
+that one, as long as the server still names its feed.
+
+**A Pinchflat channel you follow is yours.** When Pinchflat had brought a
+channel and you then subscribed to it yourself, it stayed in the Pinchflat
+group and went away when the server dropped it. Now it becomes your own
+subscription and stays.
+
+**Pinchflat keeps what the server confirmed.** What you type while the server
+answers belongs to the next try. When iOS keeps Mär from your local network,
+the pages of Pinchflat and Mär Sync lead to the settings.
+
+**The podcast pages say what is so.** The Podcasts tab no longer says there are
+no podcasts before your server has answered, and offers Retry when it did not.
+Folders list and count every show they hold, also premium shows, shows from
+Pinchflat and shows without an episode, and the page of a folder stands in two
+columns on wide screens. Episodes from Audiobookshelf open from the listening
+history. The podcast search says when a feed could not be loaded, a new link for
+a feed that could not be followed says why, and an import says when its file
+could not be opened. Special characters in descriptions are shown as characters.
+
+**Suggestions keep their list.** When a refresh fails, the suggestions and the
+reasons below them stay. A podcast you hide or follow meanwhile does not come
+back with the new list, and a new language counts at once.
+
+**"Searching…" goes when nothing is searched any more.** When you emptied the
+search field of the podcast sources while a search was running, or cut it to
+one character, the line stayed for good. Now it stands only while the app
+looks for what you see in the field. And when you change the countries of a
+radio genre while its page still loads, it no longer says for a moment that
+there are no stations.
+
+**The page of a book.** A downloaded book shows its description and its
+chapters offline, and checking a download shows how far it is, or why it
+failed, and the book can still be deleted then. The list of the chapters follows the one that is playing. A book
+opened from Spotlight comes to the front.
+
+**Without the server you see only the library you chose.** After a change of
+the library, books of the one before could stand there when the new one did
+not load. Now the page says that it could not load. It also says so, with
+Retry, when loading fails while the books from last time stand there. Books of
+the new library that already stand there stay when a later load fails.
+
+**The library and the search say what is there.** A sort order chosen while the
+library loads applies at once. A title corrected on the server is also right
+offline and in the device's search. The search finds podcasts of the
+Audiobookshelf server without an RSS subscription. The sources of a kind of
+media are named in your language.
 
 **A list just loaded stays.** When a load and the quiet refresh on your return
 to the app met, the older answer could end up in the stored library until the
 next full load.
 
-**An empty library leaves the device's search too.** When you changed to a
-library without books, the books of the one before could stay in the search.
-This concerns iOS 27.
+**Local files reach the shelf.** An imported or deleted book shows on the
+shelf at once, files of the same name all arrive, and Mär tells you how many
+files it cannot play.
+
+**Music you hear without a network counts later.** When your Navidrome, Subsonic
+or Jellyfin server was out of reach, the songs you heard counted nowhere. Now
+each one waits on this device and goes to the server once you are back, with the
+moment you heard it. A song the server refuses no longer holds up the others.
+When nobody can tell whether a play arrived, it is not sent a second time. If
+you sign in to another server or as another user, the plays still waiting are
+dropped, except at the new address Mär named for your server.
+
+**Jellyfin counts a song each time you hear it.** Until now the number of
+plays there stayed at one, however often you heard the song, and the date of
+the last play stayed at the first.
+
+**Downloaded music counts on Jellyfin.** When you played a downloaded album,
+playlist or song right after a start of the app, your Jellyfin server learned
+nothing of the plays. Now they count there. And if you changed a playlist on
+your Jellyfin or Navidrome server after downloading it, the play goes to the
+song you hear, not to the one that now stands in its place.
+
+**Two music servers no longer mix.** After a change of the server, a song no
+longer plays the download of another server or shows its cover. The cover
+of a download stays until the new one has arrived. If you download an album
+while one of another server lies under the same number, the new one takes its
+place, once your server has named its songs. If your server only moved,
+nothing goes.
+
+**Your music history survives the update of Navidrome.** Navidrome 0.64 gives
+every song a new id. A song you had heard before that update stood twice in
+the history once you heard it again, and the older line no longer knew its
+server. Now each song has one line with its latest hearing, also on a device
+that made this move with an earlier version.
+
+**Large music libraries are complete.** A Jellyfin library with more than 500
+albums shows all of them, and a long list goes into a server playlist as a
+whole.
+
+**The music page does not wait for a server that hangs.** It gives the first
+albums 15 seconds, asks once more, and then says that the server takes too long.
+
+**The pages of your music server say more.** The music page says when a part of
+your library did not load, and counts your albums only once it has all of them.
+The pages for Navidrome and Jellyfin say when something is not saved yet.
+
+**A music list that breaks off says so.** With two music servers, a list
+ended as if it were whole when one of them stopped answering halfway. Now the
+page says so.
+
+**What you just heard stays in front when your music server is silent.** An
+album you heard on this device kept its former place in Listen Again on the
+start page while the server did not answer. Now it moves up.
+
+**Adding many songs can be repeated.** When adding a long list to a server
+playlist breaks off, the next try sends only the rest. And a server that does
+not answer no longer looks like an empty playlist.
+
+**Changes to a server playlist show at once.** A copy of a server playlist
+also holds the songs you just added, and its picture follows the change.
+
+**A playlist you emptied on your server frees its space here.** If you keep a
+playlist of your music server on this device and the server says that it is
+empty now, its download goes when you open the playlist. When the server does
+not answer, or its answer cannot be read or is not whole, everything stays.
+Songs you also keep with an album stay in any case.
+
+**Playlists and lyrics show what is so.** A renamed or deleted playlist and a
+removed title change on the open page at once. A new playlist closes the sheet
+that asked for it. An album whose songs do not load no longer lands in a
+playlist as one entry. Lyrics belong to their server, and a song is asked about
+again once you turn the online lookup on. Refreshing without a network no
+longer takes covers away.
+
+**Lyrics do not go missing over one bad moment.** A song no longer counts as
+one without lyrics because the server did not answer once. And a song without
+an artist and a title is no longer asked for anew after each start when the
+server has already said that it has no lyrics for it.
+
+**Your Jellyfin server converts a song only once.** When it has to convert a
+file for your device, it began to do so twice at every start, which could hold
+up the first sound. Now it begins once.
+
+**A sign-in page is never taken for a song.** When your access to Jellyfin is
+gone and a sign-in page or a message answers in place of a song, Mär keeps
+nothing of it, and a download ends at once instead of going through the whole
+album.
+
+**The rows of the music tab fit the screen.** The tiles of your albums and of
+Recently Played had one fixed width. Now they take the same width as the
+other rows, on iPhone and iPad.
+
+**The popular readings of LibriVox are complete.** When you chose several
+languages, the full list left titles out. Now it shows the titles of every
+language, and when one language cannot be loaded, the list says so and Retry
+asks again.
+
+**The open catalogs name a title the same way everywhere.** A title of
+LibriVox, Jamendo or the Internet Archive is now called in the player and on
+the lock screen as on its tile. For a song of the Internet Archive the player
+names the license of its release.
+
+**Titles you opened keep their cover.** After a restart, titles of LibriVox and
+Jamendo stood without their picture. Now they keep it.
+
+**The popular titles of a catalog stand at once.** They no longer wait
+until the whole collection is loaded. The mixed row on Start keeps its order
+while you look at it, and the language of your device stays on the list of
+content languages.
+
+**Gutenberg gets a second chance.** Its search sometimes takes minutes. When it
+does not answer after a few tries, the page says so and Mär asks once more a
+minute later. A shelf that failed is not asked again at every visit, and Retry
+asks at once.
+
+**New Gutenberg books find their place.** The order by popularity is gathered
+again every 30 days. Before, new books stayed at the end for good.
+
+**A catalog that loads stays on Wi-Fi.** When the Wi-Fi goes away in the middle,
+loading stops, keeps what it has and goes on from there the next time you open
+Mär or the catalog on Wi-Fi. The monthly renewal, which used to begin again from
+the start, does the same, and the titles that are new that day arrive meanwhile.
+Where nothing was there yet, Mär asks before it uses cellular.
+
+**A free catalog says what did not load.** When a next page fails, the page says
+so and offers Retry, and so does a page on which only some of the genres or
+decades arrived, the genres of the Internet Archive's music or the new readings
+of LibriVox among them. The radio play charts and the row of old records can be
+loaded again; the charts also load by themselves when the network is back. When
+a feed cannot be loaded, subscribing to it from a catalog says so.
+
+**A damaged list of the open catalogs is made anew.** When the file on this
+device was broken inside, the start page and the catalogs could keep nothing
+any more. Now Mär finds that at the next start and loads the titles again.
+
+**A catalog follows a new choice of languages at once.** When you changed the
+languages while a catalog was loading, the old ones could stay. The radio
+plays of the broadcasters now also ask for a language you add later.
+
+**A title says when its source is switched off.** A title of Jamendo or Musopen
+whose source you switched off used to count as gone. Now it says that the source
+is off, blames no connection and offers no Retry.
+
+**A source you switched off is not asked for its catalog.** A page that is
+still open asks for nothing any more and says that its source is switched off.
+Switched on again, the page loads by itself.
+
+**A source you switch off is asked for no new lists.** A request that was still
+waiting for its turn, or for a second try after an error, used to go out even
+when you had switched its source off meanwhile. Now it is dropped, and the
+search does not call that an error. A shuffle that meets such a source says that
+it is off.
+
+**A link does not go around your settings.** A shared link to a title no
+longer asks a catalogue you switched off.
+
+**A cancelled LibriVox import is silent.** When you cancelled an import and
+started another one, the page of the new book could say for a moment that the
+library could not be reached. Now it does not. And when Mär cannot look up
+the folders of the library you chose, it names the reason.
+
+**"Public domain" has one wording.** The open catalogs said "Public domain in
+the USA" in one place and "Public domain" in another. Now both say "Public
+domain". Where only the source claims it, "(per source)" stands behind it.
+
+**Small things in the free catalogs.** The page of a title shows its title and
+author the same way from the first moment. And a note that a shuffle found
+nothing stays in your list when somebody else signs in to Audiobookshelf.
+
+**The radio shows the stations of the country you chose.** After a change of the
+country the stations of the old one no longer stay when loading fails. The row
+says that it loads or could not be loaded, with Retry. A country you chose
+without a connection loads by itself once there is one.
 
 **The radio keeps to its switches.** With the radio catalog switched off, no
 station name is sent to Radio Browser any more, not for a logo either. The
@@ -610,95 +591,189 @@ an outage no longer counts as "no logo".
 change a favorite on another page, and a station you listen to for hours
 stays there, however rarely you start it.
 
-**The open catalogs name a title the same way everywhere.** A title of
-LibriVox, Jamendo or the Internet Archive is now called in the player and on
-the lock screen as on its tile. For a song of the Internet Archive the player
-names the license of its release.
+**The stations you hear most are yours.** When another person signed in to Mär
+Sync on this device, the Most Played row still showed the stations of the one
+before. Now each account finds its own again.
 
-**A catalog page says when something could not be loaded.** When the genres
-of the Internet Archive's music or the new readings of LibriVox do not come,
-the page says so, and Retry asks again.
+**Start over with Mär Sync.** When data at Mär Sync cannot be read, you can
+start over with the data on this device, also when a device you no longer have
+left data there. Mär asks first and says what will be gone. Only what cannot be
+read is written anew.
 
-**New Gutenberg books find their place.** The order by popularity is gathered
-again every 30 days. Before, new books stayed at the end for good.
+**Mär Sync says when something at the service cannot be read.** If your
+listening progress, your playlists or your favorites and settings are damaged at
+the service and this device has no copy of what was there, it sends nothing of
+them until another of your devices brings them back or you start over. The page
+Mär Sync now says so and names what is affected; before, it only said that sync
+is in use.
 
-**A cancelled LibriVox import is silent.** When you cancelled an import and
-started another one, the page of the new book could say for a moment that the
-library could not be reached. Now it does not. And when Mär cannot look up
-the folders of the library you chose, it names the reason.
+**Sync switched off means off at once.** If another device was playing when you
+switched sync off, its title stayed in the bar at the bottom, and pressing play
+could still go to its place. Now both end with the switch.
 
-**A catalog that loads stays on Wi-Fi.** When the Wi-Fi goes away in the
-middle, loading stops, keeps what it has and goes on when the Wi-Fi is back.
-Where nothing was there yet, Mär asks before it uses cellular.
+**With iCloud off in Mär, nothing goes over iCloud.** Until now the headers
+you set for a server went into the iCloud keychain even with the switch off,
+and a change that was waiting could still go out. Turning iCloud off, or
+signing in to Mär Sync, also took the sign-ins of your paid podcasts out of
+the iCloud keychain that your devices share. Now this device keeps its own,
+and what is already in iCloud stays there for the others. When you turn
+iCloud on again, the newer sign-in counts.
 
-**A source you switched off is not asked for its catalog.** A page that is
-still open asks for nothing any more and says that its source is switched off.
-Switched on again, the page loads by itself.
+**The iCloud switch says what it carries.** The text below it names
+listening positions, statistics, Mär playlists, subscriptions, settings, the
+logins of private feeds and the custom headers of your servers.
 
-**A title says when its source is switched off.** A title of Jamendo or
-Musopen whose source you switched off used to count as gone. Now it says that
-the source is off.
+**Settings hold.** A choice you make on one device is no longer undone by an
+older one from another. This holds for podcasts, sources, rows, content
+languages, appearance, playback and music. Turning on Audiobookshelf or gpodder
+for podcasts turns the other one off on all devices that sync, and the later
+choice wins.
 
-**What is yours keeps playing.** Switch a source off, and a title you already
-began or put into a playlist still plays. For Jamendo and Musopen that ended
-with the next start of the app.
+**Sync reads a new kind of episode name.** Some podcast feeds give their
+episodes no identifier of their own, and Mär names such an episode by the
+address of its audio. A later version will sync such an episode under a short
+code when its address holds an access. This version already understands the
+code, so your places, playlists and choices stay together when one of your
+devices is updated before the others. This version sends such a code only where
+another device already stored one.
 
-**The popular readings of LibriVox are complete.** When you chose several
-languages, the full list left titles out. Now it shows them all, and when one
-language cannot be loaded, the list says so and Retry asks again.
+**Sync reads sealed podcast addresses.** The address of a paid podcast often
+holds your personal key. A later version will send such addresses to Mär Sync
+sealed, so that only your devices can read them. This version already opens
+them, so your podcasts arrive when one of your devices is updated before the
+others. If a device cannot open them because it signed in with another
+password, the page Mär Sync says so. What this version sends stays as it is.
 
-**What you start while a shuffle is still drawing keeps playing.** The shuffle
-no longer takes its place a moment later, and neither does a tile you tapped
-before it, nor an album of a free catalog whose songs came late.
+**If your server redirects to another name, Mär needs the new address.** Say you
+entered `example.org`, and your server sends every request on to
+`www.example.org`. Until now that worked for music. Now Mär stops there and
+tells you where your server redirects to, in the settings, on the page of your
+books and, with one music server, on the page of your music, with the folder
+where it has one. If that is your server, enter this address and sign in. For
+podcasts over gpodder or Nextcloud, Mär says this when it syncs. Until then your
+sign-in, your downloads and the places that wait to be sent stay. The same name
+at another port, and the way from http to https, go on as before. A sign-in page
+in front of your server, such as Authelia or Cloudflare Access, is not taken for
+a new address.
 
-**Titles you opened keep their cover.** After a restart, titles of LibriVox and
-Jamendo stood without their picture. Now they keep it.
+**A server that moved keeps everything on this device.** When your server
+redirects to a new address and you enter the one Mär names, your downloads, Up
+Next, history and positions stay and play, also without a network. Before, Mär
+took it for another server. Any other address counts as another server. On
+Audiobookshelf and Jellyfin your places and your history go along there too,
+when both name the same user.
 
-**A catalog follows a new choice of languages at once.** When you changed the
-languages while a catalog was loading, the old ones could stay. The radio
-plays of the broadcasters now also ask for a language you add later.
+**The password you type for a new address counts at the first try.** When you
+entered the new address of a music server or a gpodder server and typed the
+same password again, Mär emptied the field without a word, and you had to type
+it twice. Now what you type counts. A password that only stood in the field
+still goes to no other server, and the page says why the field is empty.
 
-**The monthly renewal of a catalog goes on where it stopped.** When the Wi-Fi
-went away in the middle, it began again from the start the next time. Now it
-goes on from there, and the titles that are new that day arrive meanwhile.
+**An old sign-in to Audiobookshelf without encryption connects again.** If you
+signed in long ago to a server at an address with http, Mär could stop
+reaching it after an update, without a word. The server you are signed in to
+now goes on. A new or changed address still asks first.
 
-**Gutenberg gets a second chance.** Its search sometimes takes minutes. When
-it does not answer, the page says so at once and Mär asks once more a minute
-later. A shelf that failed is not asked again at every visit, and Retry asks
-at once.
+**Your sign-in for music stays with your server.** The password for Jellyfin no
+longer follows a redirect to another server or to an address without encryption.
+Neither does the sign-in for Navidrome, Subsonic and other servers of that kind
+when Mär asks for lists and covers. A cover kept at another server is fetched
+there without the sign-in.
 
-**"Public domain" has one wording.** The open catalogs said "Public domain in
-the USA" in one place and "Public domain" in another. Now it says "Public
-domain" everywhere.
+**The token of your Pinchflat server stays with it.** When the server
+redirected to another host, Mär followed and handed the token in the address
+on. Now the request ends there. The page of the podcast sources says which
+name the server redirects to; your channels and the sign-in stay as they are.
 
-**The play button stays where it is.** On the page of a book or an album the
-button moved down when the details arrived. Now what the list already knows
-stands there from the start.
+**Covers are asked without your sign-in.** Pictures from Audiobookshelf and
+Jellyfin no longer carry your access in their address. Only when your server
+refuses a picture does the sign-in go along, and to that server alone.
 
-**A damaged list of the open catalogs is made anew.** When the file on this
-device was broken inside, the start page and the catalogs could keep nothing
-any more. Now Mär finds that at the next start and loads the titles again.
+**Streams from Jellyfin keep your sign-in out of the address.** It no longer
+stands in the address of streams and downloads, so it does not appear in the
+log of a server in between.
 
-**A free catalog says what did not load.** When a next page fails, the page
-says so and offers Retry, and so does a page on which only some of the genres
-or decades arrived. The radio play charts and the row of old records can be
-loaded again; the charts also load by themselves when the network is back.
-When a feed cannot be loaded, subscribing to it from a catalog says so.
+**A password in your server's address no longer stands there.** If your
+Navidrome or Subsonic server is behind a password you typed into its address,
+Mär now keeps it in the keychain of this device and sends it as before. The
+address on the page, the covers it keeps and everything that travels go
+without it. A new address forgets it.
 
-**The popular titles of a catalog stand at once.** They no longer wait
-until the whole collection is loaded. The mixed row on Start keeps its order
-while you look at it, and the language of your device stays on the list of
-content languages.
+**No password stays where it does not belong.** A server address you typed
+but did not sign in with is kept without the password in it. The address of a
+paid podcast you exchanged for its free feed is deleted from the settings.
+And a message about new episodes names a podcast without a title by its
+server instead of its whole address, which can hold a key.
 
-**A title whose source is switched off offers no Retry.** Its page no longer
-blames the connection and says that the source is off. The track numbers and
-the ring of a running download grow with the text size.
+**The password of a radio station stays on this device.** If you entered a
+station with a name and a password in its address, they now lie in the
+keychain of this device, and your other devices get the address alone. There
+Mär tells you when the station asks for a sign-in, and you enter it in the
+settings under Radio. Please update all your devices: one with an older
+version loses the password of the station as soon as this one has moved it.
+The password goes only to the server you entered it for: when another device
+gives the station another address, Mär asks for it anew. Before a new one goes
+unencrypted over http across the internet, Mär asks whether it may. Save the
+sign-in with both fields empty, and it is gone.
 
-**A source you switch off falls silent at once.** A request that was still
-waiting for its turn, or for a second try after an error, used to go out
-even when you had switched its source off meanwhile. Now it is dropped, and
-the search does not call that an error. A shuffle that meets such a source
-says that it is off. The title you started keeps playing.
+**The sign-in of your own station has a page.** The password field stays in
+reach at the largest text sizes too, and when the sign-in could not be stored,
+the page says so and stays open.
+
+**A cover no longer takes an access along.** Some feeds name a cover whose
+address holds a key or a login. Such a cover no longer goes to Audiobookshelf
+with its podcast, unless you let private feeds go there, and one with a login
+never does. It no longer travels with a playlist either.
+
+**A paid podcast stays encrypted.** Some servers send a feed on from https to
+http, where anyone on the way can read along. If the feed carries your sign-in
+or a key in its address, Mär no longer follows there, unless you allowed that
+server without encryption. The show says so, and its episodes stay. Open feeds
+go on as before.
+
+**A private feed arrives on your other device.** When its login came while
+Mär was already asking the feed there, the feed stayed under "Not followed
+yet" and asked for a sign-in. Now Mär asks it once more by itself.
+
+**A feed that has no encryption says so.** Mär loads feeds of other servers only
+over https. When you add an address with http and its server has no https, Mär
+now gives that as the reason, and for an address with https it names a
+certificate that is not right. Before, it asked you to check the address and the
+login.
+
+**Adding a private feed asks only when it has to.** Mär asked whether to send
+the login without encryption also for feeds it always reaches encrypted. Now it
+asks only for a feed on your own server that is reached over plain http.
+
+**Removing the login of a feed leaves your server alone.** When you had allowed
+your Pinchflat server or another source without encryption and removed the login
+of one feed from the same address, that server lost your permission too. Now it
+keeps it, and so does another feed on the same server.
+
+**A private podcast keeps its permission when you sign out of a server.** When
+both live at the same address without encryption, signing out of the server
+also took the permission from the podcast, and it waited until you were asked
+again. Now it keeps it as long as its login is stored, also when you enter
+another address for the server.
+
+**The address of a private episode stays hidden.** A private podcast can carry
+your access in the address of an episode. Where another device had already
+hidden it in the sync, changing the speed of that episode could write it there
+in the open again. Now it stays hidden.
+
+**Addresses never show a value.** Where Mär shows the address of a podcast or a
+station, you see the server, the path and the names of what follows, with dots
+in place of every value. Where the path itself can hold a key, you see the
+server alone. Before, only values with a known name were hidden.
+
+**After you sign out, the headers of a server stay with it.** If you signed
+out and then set up a server at another address, the custom headers of the
+first one showed there and moved along with the sign-in. Now they stay with
+the server you entered them for. When you change the address of a server you
+are signed in to, they still move, but only once the sign-in there worked:
+after a failed one they used to stand at the new address, and the server
+before had none. And an emptied value no longer deletes its header. Swipe the
+row to delete it.
 
 **A page shows what is there, and says what is not.** Start says that it is
 empty only when none of its rows holds anything. The search finds the free
@@ -708,143 +783,63 @@ and Browse says why a source is empty. After you sign in to Audiobookshelf
 the libraries appear at once, also in the first steps. Start and the page
 behind Listen Again show a changed radio station at once.
 
-**The page of a book.** A downloaded book shows its description and its
-chapters offline, and checking a download shows how far it is, or why it
-failed, and the book can still be deleted then. The list of the chapters follows the one that is playing. A book
-opened from Spotlight comes to the front.
+**Mär says what is missing.** When a source does not answer a search, when a
+country is missing among the stations of a genre, or when the books came and
+your progress did not, a line says so and offers Retry. A check of a complete
+download now answers, and the page of your podcasts says when all of them are in
+folders. The statistics no longer claim to come from Audiobookshelf.
 
-**The bar of the player lets go.** When a call or a gesture of the system
-interrupts a drag, the bar no longer stays held, and VoiceOver can move it.
+**Messages say what really happened.** When a song is skipped, Mär no longer
+reads "Playback error" while the music goes on. When your Audiobookshelf server
+left out a single podcast, the server no longer counts as unreachable. A change
+your Nextcloud did not keep, and a sign-out it does not know of, are named as
+that. VoiceOver says "Pause Download" and "Check Download" at a download.
+The sign-in to Audiobookshelf no longer warns that playback ends when a token
+expires, because Mär renews it, and what travels between your devices is said to
+go over iCloud or Mär Sync.
 
-**Playlists and lyrics show what is so.** A renamed or deleted playlist and a
-removed title change on the open page at once. A new playlist closes the sheet
-that asked for it. An album whose songs do not load no longer lands in a
-playlist as one entry. Lyrics belong to their server, and a song is asked about
-again once you turn the online lookup on. Refreshing without a network no
-longer takes covers away.
+**Messages say what you can do next.** When a source is off, Mär tells you
+where to turn it on, also on the audiobooks page, which called the library
+empty. When a podcast, a file or a song could not be added, it says what to
+try, and when your listening history cannot be read, that nothing was deleted.
+Before Mär removes places from an earlier sign-in, it says that they cannot be
+brought back. Spanish, French and Italian follow.
 
-**A playlist you emptied on your server frees its space here.** If you keep a
-playlist of your music server on this device and the server says that it is
-empty now, its download goes when you open the playlist. When the server does
-not answer, or its answer cannot be read or is not whole, everything stays.
-Songs you also keep with an album stay in any case.
+**A longer notice shows more of its text.** The notice above the mini player
+and in the full player stood on one line, and on a small iPhone a longer
+sentence was cut. Now it takes two lines.
+And at the largest text sizes the symbol in the mini player no longer stands
+over its edge when nothing plays.
 
-**The pages of your music server say more.** The music page says when a part of
-your library did not load, and counts your albums only once it has all of them.
-The pages for Navidrome and Jellyfin say when something is not saved yet.
+**VoiceOver says whether your server answered.** After Sign In, Test connection
+or Sync Now on the pages of Jellyfin, Subsonic and gpodder, VoiceOver speaks the
+answer, and the page scrolls to it. Before, it stood below the buttons in silence.
 
-**How far you are in a book stays when the server does not say.** When the
-books loaded but their progress did not, a start in the car could show every
-book as never heard and keep it that way on this device. Now the kept
-progress stands until the server answers.
+**Easier to read and to hear.** The buttons for downloads and for clearing a
+search have names for VoiceOver, and the second lines on the page of the
+external sources are no longer pale. The track numbers and the ring of a running
+download grow with the text size. A source that does not answer no longer holds
+the other results of a search.
 
-**A sign-in page is never taken for a song.** When your access to Jellyfin is
-gone and a sign-in page or a message answers in place of a song, Mär keeps
-nothing of it, and a download ends at once instead of going through the whole
-album.
+**Siri knows your shows and stations.** Siri finds a subscribed show also when
+the question starts the app, and names a station as Mär shows it. This concerns
+iOS 27. The widget names a station that way too.
 
-**Without the server you see only the library you chose.** After a change of
-the library, books of the one before could stand there when the new one did
-not load. Now the page says that it could not load. It also says so, with
-Retry, when loading fails while the books from last time stand there. Books of
-the new library that already stand there stay when a later load fails.
+**New books show up in the device's search right away.** Books that were new
+in your library could appear there one load late, and books found when you
+came back to the app only after the next full load. This concerns iOS 27.
 
-**The other device's episode is found again.** You pay for a podcast on one
-device and follow its free version on another, or its feed has moved: Mär now
-goes on with the same episode there also when the podcast only numbers its
-episodes.
+**An empty library leaves the device's search too.** When you changed to a
+library without books, the books of the one before could stay in the search.
+This concerns iOS 27.
 
-**The rows of the music tab fit the screen.** The tiles of your albums and of
-Recently Played had one fixed width. Now they take the same width as the
-other rows, on iPhone and iPad.
+**The play button stays where it is.** On the page of a book or an album the
+button moved down when the details arrived. Now what the list already knows
+stands there from the start.
 
-**Skipping after a long pause starts at the right place.** If you listened on
-another device meanwhile, a skip back or forward now counts from there, as
-play already did. That holds in the app, on the lock screen, with headphones
-and in the car. When you choose a chapter or a place right after such a skip,
-playback stands exactly there.
-
-**What you choose in another title begins there.** When you tapped a chapter or
-a song in a title that was not open yet, a moment of the old place could sound
-first. Now the title begins at the place you chose.
-
-**A song that cannot be reached no longer stops the music.** Mär goes on with
-the next one and says so in a short notice. It stops, and says why, when there
-is no network or three songs in a row cannot be reached, also in Up Next.
-
-**The stations you hear most are yours.** When another person signed in to Mär
-Sync on this device, the Most Played row still showed the stations of the one
-before. Now each account finds its own again.
-
-**The podcast pages say what is so.** The Podcasts tab no longer says there
-are no podcasts before your server has answered, and offers Retry when it did
-not. Folders list and count every show they hold, also premium shows, shows
-from Pinchflat and shows without an episode, and the page of a folder stands
-in two columns on wide screens. Episodes from Audiobookshelf open from the
-listening history, and the history says when it cannot be read instead of
-looking empty. The podcast search says when a feed could not be loaded, a new
-link for a feed that could not be followed says why, and an import says when
-its file could not be opened. Special characters in descriptions are shown as
-characters.
-
-**Automatic podcast downloads finish what they began.** They go on when you
-leave the Podcasts tab, and stop once you left the show or switched them off
-for it. They never delete the episode that is in the player, also when you
-paused it. The settings of a show say why a download failed. A paused download
-of an episode stays visible, and a failed one can be started again on its page.
-
-**Episodes you mark as played reach your server.** A mark you set right after
-the start, before the shows were loaded, goes to Audiobookshelf too. When you
-mark a whole show, all of its episodes are written down first and then sent, so
-none is lost when you leave the app meanwhile. The same now holds for a single
-episode whose server is slow to answer. If an episode of that show is playing,
-none of the others starts after it.
-
-**A chapter that cannot be loaded no longer plays another place.** When a chapter
-in Up Next, or the beginning of a book you start over, could not be loaded, the
-book played on from its old place, and the chapter disappeared from Up Next. Now
-Mär says that it could not be loaded, nothing plays, and the chapter stays.
-
-**Settings hold.** A choice you make on one device is no longer undone by an
-older one from another. This holds for podcasts, sources, rows, content
-languages, appearance, playback and music. Turning on Audiobookshelf or gpodder
-for podcasts turns the other one off everywhere, and the later choice wins.
-Removing the login of one feed no longer takes the permission from another feed
-on the same server.
-
-**The sign-in of your own station has a page.** The password field stays in
-reach at the largest text sizes too, and when the sign-in could not be stored,
-the page says so and stays open.
-
-**A podcast you leave while gpodder is off no longer disappears for others.**
-Once gpodder is on again, Mär first asks the server whether you followed the
-podcast on another device since. If so, it stays. Otherwise it is left there
-too. On gpodder.net it always stays and comes back once.
-
-**Listening positions from an earlier sign-in no longer wait unseen.** When
-nobody can tell whose they are, the Audiobookshelf page shows how many there
-are. You can send them to the account you are signed in with, or remove them.
-A newer position on the server stays.
-
-**A finished book keeps the time you finished it.** Closing it later dated it
-anew in your library and took its finished mark from the list until the next
-refresh. Now closing a finished book you did not move changes nothing.
-
-**A private podcast keeps its permission when you sign out of a server.** When
-both live at the same address without encryption, signing out of the server
-also took the permission from the podcast, and it waited until you were asked
-again. Now it keeps it as long as its login is stored, also when you enter
-another address for the server.
-
-**Addresses never show a value.** Where Mär shows the address of a podcast or
-a station, you see the server, the path and the names of what follows, with
-dots in place of every value. Before, only values with a known name were
-hidden.
-
-**Starting over with Mär Sync works beside an old device too.** When data at
-Mär Sync cannot be read, you can start over with the data on this device, also
-when a device you no longer have left data there. Mär asks first and says what
-will be gone. Only what cannot be read is written anew.
+**A notification the system does not take holds up nothing for long.** Until now
+the refresh of your podcasts could wait for it without an end. Now it waits a
+few seconds at most.
 
 ## v3.11.6 (Build 78)
 
