@@ -3584,6 +3584,90 @@ if [ $rc_block != 0 ] && echo "$out_block" | grep -q "gesperrt.*voller Lauf verl
     && [ $rc_after = 0 ] && notes_of HEAD | grep -q "^lauf art=korrektur .*voll=$full_at rote=keine "; then
     ok "231 a red full run without a ground blocks an older one until a whole run"
 else fail "231 a red full run without a ground blocks an older one until a whole run" "rc=$rc_block/$rc_after block=$block_note $out_block $out_after"; fi
+# reason: setup only, dev without the note this case gave it, so the chains
+# below find no full run but their own.
+git notes --ref=lauf remove "$DEV_NOW" >/dev/null 2>&1
+clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
+# 232 to 235. A nachlauf that ended on both runtimes is a ground itself. Its
+# suites hold two cases each in the test files, as the stub runs them; the red
+# case of the full run is green in it, and another one is red.
+part_suites() { grep '^part ' "$STUB/xcodebuild.log" | sed 's/.* MaerTests\///' | sort -u | paste -sd ',' -; }
+red_link() { # <branch> <file of the stub> <suites the built suite names>: a red full run, and at the head a red nachlauf
+    local suite
+    red_full "$1"; full_at="$(git rev-parse HEAD)"; rm -f "$LAUF_ABLAGE"/rot-*.log
+    for suite in FenceTests PlaybackSkipTests; do printf 'struct %s {\n    @Test func a() {}\n    @Test func b() {}\n}\n' $suite > MaerTests/$suite.swift; done
+    printf 'struct FourButtonsTests {\n    @Test("the row keeps its buttons") func four() {}\n    @Test func b() {}\n}\n' > MaerTests/FourButtonsTests.swift
+    printf 'struct PlayerToolsTests {\n    @Test("the row keeps four buttons") func tools() {}\n    @Test func b() {}\n}\n' > MaerTests/PlayerToolsTests.swift
+    git add -A; git commit -q --no-verify -m "The case is corrected, and another is red"
+    clear_stub; echo '◇ Test "the row keeps its buttons" started.' > "$STUB/warnings"
+    echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/part-red"
+    [ -z "$2" ] || echo BBBB1860-0000-0000-0000-000000000000 > "$STUB/$2"
+    printf '%s\n' $3 > "$STUB/suites"
+    bash scripts/lauf.sh nachlauf > "$WORK/protokoll" 2>&1; rc_link=$?
+    link_at="$(git rev-parse HEAD)"; link_note="$(notes_of HEAD)"
+    change MaerTests/SoundCurveTests.swift "// $1" "The other case is corrected"
+    clear_stub; printf '%s\n' $four_suites SoundCurveTests > "$STUB/suites"
+    printf '◇ Test "%s" started.\n' "the row keeps four buttons" "the row keeps its buttons" > "$STUB/warnings"
+}
+four_suites="FenceTests FourButtonsTests PlaybackSkipTests PlayerToolsTests"
+# 232. The next one runs the red case of that nachlauf and what changed since
+# its tree, not the red one of the full run again; dev takes it, and it is
+# the ground of the one after it. The full run stays named.
+red_link nachlauf-kette "" "$four_suites"
+out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?; ran_after="$(part_suites)"; second_at="$(git rev-parse HEAD)"; note_after="$(notes_of HEAD)"
+out_dev="$(bash scripts/lauf.sh push dev 2>&1)"; rc_dev=$?
+restore_dev; git fetch -q origin
+change MaerTests/SoundCurveTests.swift "// third" "A change after the green one"
+rm -f "$STUB/xcodebuild.log"; out_third="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_third=$?; ran_third="$(part_suites)"
+if [ $rc_link != 0 ] && [ $rc_after = 0 ] && [ $rc_dev = 0 ] && [ $rc_third = 0 ] \
+    && echo "$link_note" | grep -q "^lauf art=grundlage laufzeiten=27,18.6 ergebnis=rot .* seit=$full_at voll=$full_at gelaufen=27:8,18.6:8 rot=1 rote=27:PlayerToolsTests/tools()$" \
+    && ! notes_of "$full_at" | grep -q " nachlauf=" \
+    && [ "$ran_after" = FenceTests,PlayerToolsTests,SoundCurveTests ] \
+    && echo "$note_after" | grep -q "^lauf art=korrektur .* seit=$link_at voll=$full_at rote=27:PlayerToolsTests/tools() auswahl=FenceTests,SoundCurveTests$" \
+    && [ "$ran_third" = FenceTests,SoundCurveTests ] \
+    && notes_of HEAD | grep -q "^lauf art=korrektur .* seit=$second_at voll=$full_at rote=keine auswahl=FenceTests,SoundCurveTests$"; then
+    ok "232 a nachlauf that ended is the ground of the next one"
+else fail "232 a nachlauf that ended is the ground of the next one" "rc=$rc_link/$rc_after/$rc_third push=$rc_dev ran=$ran_after/$ran_third link=$link_note note=$note_after $(tail -3 "$WORK/protokoll") $out_after $out_third"; fi
+# 233. A chain with a gap goes back to its full run, and one without a full
+# run is no ground: the full run is demanded, and nothing starts.
+git notes --ref=lauf remove "$link_at" >/dev/null 2>&1
+change MaerTests/SoundCurveTests.swift "// fourth" "A change over a gap"
+rm -f "$STUB/xcodebuild.log"; out_gap="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_gap=$?; ran_gap="$(part_suites)"; note_gap="$(notes_of HEAD)"
+git notes --ref=lauf remove "$full_at" >/dev/null 2>&1
+change MaerTests/SoundCurveTests.swift "// fifth" "A change without a full run"
+rm -f "$STUB/xcodebuild.log"; out_none="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_none=$?
+if [ $rc_gap = 0 ] && [ "$ran_gap" = FenceTests,FourButtonsTests,PlaybackSkipTests,PlayerToolsTests,SoundCurveTests ] \
+    && echo "$note_gap" | grep -q " seit=$full_at voll=$full_at " \
+    && [ $rc_none != 0 ] && echo "$out_none" | grep -q "voller Lauf verlangt" && [ -z "$(notes_of HEAD)" ] && [ ! -e "$STUB/xcodebuild.log" ]; then
+    ok "233 a chain counts only without a gap down to its full run"
+else fail "233 a chain counts only without a gap down to its full run" "rc=$rc_gap/$rc_none ran=$ran_gap note=$note_gap $out_gap $out_none"; fi
+# 234. A nachlauf that was cut short, or in which a suite it chose did not
+# run, is no ground: its red case joins the full run, and the next one is
+# measured against that.
+wrong=""
+for way in part-cut suite-gone; do
+    if [ $way = part-cut ]; then red_link "nachlauf-$way" part-cut "$four_suites"
+    else red_link "nachlauf-$way" "" "FenceTests FourButtonsTests PlayerToolsTests"; fi
+    out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?
+    { [ $rc_link != 0 ] && [ -z "$link_note" ] && grep -q "$([ $way = part-cut ] && echo 'nicht gemessen' || echo 'der Nachlauf ist keine Grundlage: auf 27 liefen 6 Faelle, die gewaehlten Suiten haben 8')" "$WORK/protokoll" \
+        && notes_of "$full_at" | grep -q "^lauf art=grundlage .*nachlauf=$link_at rote=27:PlayerToolsTests/tools()$" \
+        && [ $rc_after = 0 ] && [ "$(part_suites)" = FenceTests,FourButtonsTests,PlaybackSkipTests,PlayerToolsTests,SoundCurveTests ] \
+        && notes_of HEAD | grep -q " seit=$full_at voll=$full_at "; } || wrong="$wrong $way(rc=$rc_link/$rc_after ran=$(part_suites) link=$link_note) $(tail -3 "$WORK/protokoll") $out_after"
+done
+if [ -z "$wrong" ]; then ok "234 a nachlauf that did not end is no ground"; else fail "234 a nachlauf that did not end is no ground" "$wrong"; fi
+# 235. The note of a red nachlauf whose script wrote none comes from its
+# protocol, its store and the logs of all its parts; without one of them
+# there is none.
+red_link nachlauf-beleg "" "$four_suites"
+git notes --ref=lauf remove "$link_at" >/dev/null 2>&1; git checkout -q --detach "$link_at"
+logs_27="$(ls "$LAUF_ABLAGE"/rot-*-27-*.log)"; logs_18="$(ls "$LAUF_ABLAGE"/rot-*-18.6-*.log)"
+out_less="$(bash scripts/lauf.sh grundlage nachlauf "$LAUF_BAU/gemessen-nachlauf.json" "$WORK/protokoll" $logs_18 2>&1)"; rc_less=$?; note_less="$(notes_of HEAD)"
+out_proof="$(bash scripts/lauf.sh grundlage nachlauf "$LAUF_BAU/gemessen-nachlauf.json" "$WORK/protokoll" $logs_27 $logs_18 2>&1)"; rc_proof=$?
+if [ $rc_less != 0 ] && [ -z "$note_less" ] && [ $rc_proof = 0 ] \
+    && [ "$(notes_of HEAD | sed 's/ datum=[^ ]*//')" = "$(echo "$link_note" | sed 's/ datum=[^ ]*//')" ]; then
+    ok "235 a red nachlauf without its note gets it from its evidence"
+else fail "235 a red nachlauf without its note gets it from its evidence" "rc=$rc_less/$rc_proof $(notes_of HEAD) / $link_note $out_less $out_proof"; fi
+git checkout -q nachlauf-beleg
 clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
 unset LAUF_SIMS_27 LAUF_SIMS_18
 git checkout -q dev; git branch -q -D split; reset_base
