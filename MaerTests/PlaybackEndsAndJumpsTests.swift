@@ -381,16 +381,16 @@ struct PlaybackEndsAndJumpsTests {
     func theAgeOfAClaimSurvivesARestart() {
         let carrier = ClaimCarrierTests.RecordingCarrier()
         var clock: Double = 1_000_000_000
-        carrier.held = [PlaybackClaim(deviceId: "dev-b", itemId: "x", t: clock - 3 * 86_400_000, position: 300)]
+        carrier.held = [PlaybackClaim(deviceId: "dev-b", itemId: "rss:f:ep", t: clock - 3 * 86_400_000, position: 300)]
         let sync = PlaybackClaimSync(carrier: carrier, deviceId: { "dev-a" }, deviceName: { "iPhone" }, now: { clock })
         func start(_ claim: PlaybackClaim) -> Double? {
-            PlaybackClaimRules.takeoverPosition(claim: claim, itemId: "x", ownDeviceId: "dev-a", nowMs: clock,
+            PlaybackClaimRules.takeoverPosition(claim: claim, itemId: "rss:f:ep", ownDeviceId: "dev-a", nowMs: clock,
                                                 receivedMs: sync.arrivalMs(of: claim))
         }
         sync.poll()
         #expect(start(carrier.held[0]) == nil, "a claim three days old starts the title")
         clock += 10_000
-        carrier.held = [PlaybackClaim(deviceId: "dev-b", itemId: "x", t: clock - 20 * 60_000, position: 420)]
+        carrier.held = [PlaybackClaim(deviceId: "dev-b", itemId: "rss:f:ep", t: clock - 20 * 60_000, position: 420)]
         sync.poll()
         #expect(start(carrier.held[0]) == 420, "a claim that just arrived from a clock behind counts as old")
     }

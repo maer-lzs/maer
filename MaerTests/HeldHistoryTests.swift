@@ -544,7 +544,7 @@ struct HeldHistoryTests {
         claims.claim(itemId: title, position: 600)
         claims.release(itemId: title, position: 610, person: nil, epoch: nil)
         #expect(carrier.written.map(\.itemId) == [title, title], "the person's other device no longer learns what plays here")
-        #expect(carrier.written.map(\.position) == (title == Self.episode ? [nil, nil] : [600, 610]))
+        #expect(carrier.written.map(\.position) == [nil, nil], "the place of nobody known goes to the other person")
         server.reply(SignIn.answers(nil))
         await device.auth.learnUser()
         claims.claim(itemId: title, position: 620)

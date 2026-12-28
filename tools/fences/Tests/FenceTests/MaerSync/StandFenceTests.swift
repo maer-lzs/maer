@@ -99,6 +99,22 @@ extension SourceFences {
             #expect(all.contains { $0.carriesEpoch }, "the reader finds no write of the player")
         }
 
+        /// `listenerNumber` is nil for a book, whose entries name nobody: a
+        /// claim that asked it would hand a book to another person.
+        @Test("every claim and every release of the player names who hears the title, a book too")
+        func everyClaimOfThePlayerNamesItsPerson() throws {
+            let calls = #/PlaybackClaimSync\.shared\.(?:claim|claimIfDue|release)\([\s\S]*?\)\n/#
+            let files = try Tree.shared.files(in: ["Sources/ViewModels"]).filter { $0.name.hasPrefix("PlayerViewModel") }
+            let path = "Sources/ViewModels/PlayerViewModel+X.swift"
+            let offenders = ["person: listenerNumber, epoch: e", "epoch: e"].map {
+                TreeFile(path: path, text: "func halts() {\n    PlaybackClaimSync.shared.release(itemId: id,\n        \($0))\n}")
+            }
+            Fence.eachFile(files, offenders: offenders) { file in
+                (file.code + "\n").matches(of: calls).filter { !$0.output.contains("person: claimant,") }.map { "a claim that does not name who hears: \($0.output)" }
+            }
+            #expect(files.contains { ($0.code + "\n").contains(calls) }, "the reader finds no claim of the player")
+        }
+
         /// A sender that forgets the epoch must not turn its check off in
         /// silence, and a default would let it.
         static let epochTakers: [(file: String, head: String)] = [

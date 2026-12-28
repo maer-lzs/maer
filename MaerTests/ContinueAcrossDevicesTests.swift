@@ -113,10 +113,10 @@ struct ContinueAcrossDevicesTests {
     @Test("the age of a claimed position counts from its arrival here: a clock 20 minutes behind, received a minute ago, still starts there")
     func theAgeCountsFromArrival() {
         let nowMs: Double = 100_000_000
-        let claim = PlaybackClaim(deviceId: "mac", itemId: "x", t: nowMs - 20 * 60_000, position: 300)
-        #expect(PlaybackClaimRules.takeoverPosition(claim: claim, itemId: "x", ownDeviceId: "phone", nowMs: nowMs,
+        let claim = PlaybackClaim(deviceId: "mac", itemId: "rss:f:ep", t: nowMs - 20 * 60_000, position: 300)
+        #expect(PlaybackClaimRules.takeoverPosition(claim: claim, itemId: "rss:f:ep", ownDeviceId: "phone", nowMs: nowMs,
                                                     receivedMs: nowMs - 60_000) == 300)
-        #expect(PlaybackClaimRules.takeoverPosition(claim: claim, itemId: "x", ownDeviceId: "phone", nowMs: nowMs) == nil,
+        #expect(PlaybackClaimRules.takeoverPosition(claim: claim, itemId: "rss:f:ep", ownDeviceId: "phone", nowMs: nowMs) == nil,
                 "without an arrival the claim's own time counts, as before")
     }
 

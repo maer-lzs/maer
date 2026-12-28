@@ -9,8 +9,8 @@ import Testing
 @testable import Maer
 
 /// Two people of one Audiobookshelf server share one Mär Sync account: the
-/// claim of a device that plays an episode names who listens, and it moves,
-/// stops and shows nothing at the other person's device.
+/// claim of a device that plays an episode or a book names who listens, and it
+/// moves, stops and shows nothing at the other person's device.
 @MainActor
 @Suite(.serialized, .ownStores, .ownWidgetFiles)
 struct ClaimPersonTests {
@@ -179,6 +179,110 @@ struct ClaimPersonTests {
         model.foreignClaim = { (other, nowMs) }
         await model.playWithServerCheck(caller: "witness")
         #expect((model.currentTime >= 44) == moves, "it plays at \(model.currentTime)")
+    }
+
+    // MARK: A book
+
+    /// A library id names no source: it is a book of Audiobookshelf.
+    private let book = "li_\(UUID().uuidString)"
+
+    @Test("another person's book pauses nothing, is not shown and hands over nothing; the own other device does all three",
+          arguments: [(bensNumber, false), (annasNumber, true)])
+    func whoseBookCounts(person: Double, counts: Bool) {
+        signIn(Self.anna)
+        let (sync, _, fired) = runner([claim("other", book, person: person)])
+        sync.poll()
+        #expect(fired() == (counts ? ["other"] : []))
+        #expect((sync.hint != nil) == counts && (sync.current != nil) == counts)
+    }
+
+    @Test("a book begins at the place of the claim that names its person, never at one that names another or nobody",
+          arguments: [(annasNumber, annasNumber, true), (nil, annasNumber, false), (nil, nil, false),
+                      (bensNumber, annasNumber, false), (annasNumber, nil, false)] as [(Double?, Double?, Bool)])
+    func whoseBookPlaceAStartTakes(named: Double?, own: Double?, taken: Bool) {
+        let place = PlaybackClaimRules.takeoverPosition(claim: claim("other", book, person: named), itemId: book,
+                                                        ownDeviceId: "own", nowMs: Self.now, ownPerson: own)
+        #expect(place == (taken ? 700 : nil))
+    }
+
+    /// Plays the book on Anna's device, which stands at 10 as her server
+    /// does, while another device says it plays it at 45.
+    private func playsTheBook(claimed person: Double?, at address: String = "https://abs.example.test",
+                              before: (RestoreAsksFirstTests.Server) -> Void = { _ in },
+                              _ body: (RestoreAsksFirstTests.Server, PlayerViewModel) async throws -> Void) async throws {
+        signIn(Self.anna, at: address)
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let server = RestoreAsksFirstTests.Server(file: file.path, id: book, position: 10, minutesAgo: 30)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await server.fetchItemDetail(itemId: book))
+        try #require(model.currentTime == 10, "the precondition: the book stands at Anna's place")
+        before(server)
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        let other = PlaybackClaim(deviceId: "other", itemId: book, t: nowMs + 1_000, position: 45, person: person)
+        model.foreignClaim = { (other, nowMs) }
+        await model.playWithServerCheck(caller: "witness")
+        #expect(model.isPlaying)
+        try await body(server, model)
+        model.stop()
+        await model.stopRound?.value // may be nil: a stop of a silent player keeps its round, nothing is asked of it here
+        await SyncQueue.shared.remove(itemId: book, ifStill: SyncQueue.shared.pendingUpdate(itemId: book))
+        ListeningStore.clearBackup(book)
+    }
+
+    @Test("a book another person hears stays at the own place, and the server gets the own one", .needsAudio, arguments: [bensNumber, nil])
+    func theBookStaysAtItsPlace(person: Double?) async throws {
+        try await playsTheBook(claimed: person) { server, model in
+            #expect(model.currentTime < 44, "it plays at \(model.currentTime)")
+            model.pause()
+            await model.pauseRound?.value // may be nil: with nothing to send the pause has no round
+            #expect(server.position < 44 && server.writes.allSatisfy { $0 < 44 }, "the server got the other person's place: \(server.writes)")
+            #expect(ListeningStore.storedEntry(book).flatMap(StandPerson.number(in:)) == nil, "the entry of a book names somebody")
+        }
+    }
+
+    @Test("a book goes on where the own other device stands, also where this one knows the server under another address", .needsAudio,
+          arguments: ["https://abs.example.test", "http://home.example.test:13378"])
+    func theBookFollowsTheOwnDevice(address: String) async throws {
+        try await playsTheBook(claimed: Self.annasNumber, at: address) { _, model in
+            #expect(model.currentTime >= 44, "it plays at \(model.currentTime)")
+        }
+    }
+
+    @Test("a book follows the own other device while the server cannot be reached", .needsAudio)
+    func theBookFollowsWithoutTheServer() async throws {
+        try await playsTheBook(claimed: Self.annasNumber, before: { $0.offline = true }) { _, model in
+            #expect(model.currentTime >= 44, "it plays at \(model.currentTime)")
+        }
+    }
+
+    // MARK: One person, an old device and a new one
+
+    @Test("an old device plays a book and names nobody: it still stops the new one and is shown there")
+    func theOldDeviceStillStopsTheNewOne() {
+        signIn(Self.anna)
+        let (sync, _, fired) = runner([claim("old", book, person: nil)])
+        sync.poll()
+        #expect(fired() == ["old"] && sync.hint?.deviceId == "old")
+    }
+
+    @Test("from an old device to a new one the book goes on at the newest place the server holds", .needsAudio)
+    func theBookGoesOnFromAnOldDevice() async throws {
+        try await playsTheBook(claimed: nil, before: { server in
+            server.position = 40
+            server.lastUpdate = RestoreAsksFirstTests.ago(0)
+        }) { _, model in
+            await eventually("the book goes to the newest place of the server") { model.currentTime >= 39 }
+            #expect(model.currentTime >= 39, "it plays at \(model.currentTime)")
+        }
+    }
+
+    @Test("from an old device to a new one without the server the book plays from the place kept here", .needsAudio)
+    func theBookPlaysWithoutTheServer() async throws {
+        try await playsTheBook(claimed: nil, before: { $0.offline = true }) { server, model in
+            #expect(model.currentTime >= 9 && model.currentTime < 44, "it plays at \(model.currentTime)")
+            #expect(server.writes.isEmpty)
+        }
     }
 }
 
