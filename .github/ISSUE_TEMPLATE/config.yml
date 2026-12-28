@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/maer-lzs/maer/security/advisories/new
+    about: Private, not visible to others
+  - name: Mär Sync, the server
+    url: https://github.com/maer-lzs/maer-sync/issues/new/choose
+    about: Installing or running the sync service

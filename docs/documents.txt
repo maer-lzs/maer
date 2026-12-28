@@ -18,6 +18,7 @@ nutzer docs/sync-and-sign-in.md
 nutzer docs/sync-and-sign-in.de.md
 nutzer site/l/index.html
 nutzer site/l/l.js
+nutzer SECURITY.md
 technik docs/architecture.md
 technik docs/architecture.de.md
 technik docs/endpoints.md

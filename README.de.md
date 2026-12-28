@@ -18,31 +18,31 @@ Entstanden als privater Ersatz für einen Client, der beim Gerätewechsel regelm
 
 ## Screenshots
 
-Version 3.5 (56) im Simulator, an echten Quellen (eine Audiobookshelf- und eine gonic-Testinstanz, öffentliche Podcast-Feeds und Radiosender), deutsche Oberfläche.
+Version 3.20 (80) im Simulator, mit echten Titeln und Covern. Bücher und Musik kommen von Testservern (Audiobookshelf und Navidrome), Podcasts und Sender aus öffentlichen Quellen.
 
-| Start | Podcasts | Podcastseite | Album | Suche |
+| Start | Hörbücher | Podcasts | Podcastseite | Album |
 |---|---|---|---|---|
-| ![Start](screenshots/iphone_home.jpg) | ![Podcasts](screenshots/iphone_podcasts.jpg) | ![Podcastseite](screenshots/iphone_podcast_page.jpg) | ![Album](screenshots/iphone_album.jpg) | ![Suche](screenshots/iphone_search.jpg) |
+| ![Start](screenshots/de/iphone_home.jpg) | ![Hörbücher](screenshots/de/iphone_audiobooks.jpg) | ![Podcasts](screenshots/de/iphone_podcasts.jpg) | ![Podcastseite](screenshots/de/iphone_podcast_page.jpg) | ![Album](screenshots/de/iphone_album.jpg) |
 
-| Start (iPad) | Podcasts (iPad) | Musik (iPad) |
+| Start (iPad) | Hörbücher (iPad) | Podcasts (iPad) |
 |---|---|---|
-| ![Start auf dem iPad](screenshots/ipad_home.jpg) | ![Podcasts auf dem iPad](screenshots/ipad_podcasts.jpg) | ![Musik auf dem iPad](screenshots/ipad_music.jpg) |
+| ![Start auf dem iPad](screenshots/de/ipad_home.jpg) | ![Hörbücher auf dem iPad](screenshots/de/ipad_audiobooks.jpg) | ![Podcasts auf dem iPad](screenshots/de/ipad_podcasts.jpg) |
 
-| Playlist (iPad) | Player (iPad) | Radio (iPad) |
-|---|---|---|
-| ![Playlist auf dem iPad](screenshots/ipad_playlist.jpg) | ![Player auf dem iPad](screenshots/ipad_player.jpg) | ![Radio auf dem iPad](screenshots/ipad_radio.jpg) |
+| Musik (iPad) | Playlist (iPad) |
+|---|---|
+| ![Musik auf dem iPad](screenshots/de/ipad_music.jpg) | ![Playlist auf dem iPad](screenshots/de/ipad_playlist.jpg) |
 
 | Start (iPhone Duo, aufgeklappt) | Podcasts (iPhone Duo, aufgeklappt) |
 |---|---|
-| ![Start auf dem aufgeklappten iPhone Duo](screenshots/duo_open_home.jpg) | ![Podcasts auf dem aufgeklappten iPhone Duo](screenshots/duo_open_podcasts.jpg) |
+| ![Start auf dem aufgeklappten iPhone Duo](screenshots/de/duo_open_home.jpg) | ![Podcasts auf dem aufgeklappten iPhone Duo](screenshots/de/duo_open_podcasts.jpg) |
 
 | Podcastseite (iPhone Duo, aufgeklappt) | Playlist (iPhone Duo, aufgeklappt) |
 |---|---|
-| ![Podcastseite auf dem aufgeklappten iPhone Duo](screenshots/duo_open_podcast_page.jpg) | ![Playlist auf dem aufgeklappten iPhone Duo](screenshots/duo_open_playlist.jpg) |
+| ![Podcastseite auf dem aufgeklappten iPhone Duo](screenshots/de/duo_open_podcast_page.jpg) | ![Playlist auf dem aufgeklappten iPhone Duo](screenshots/de/duo_open_playlist.jpg) |
 
 | Hörbücher (iPhone Duo, zugeklappt) | Radio (iPhone Duo, zugeklappt) |
 |---|---|
-| ![Hörbücher auf dem zugeklappten iPhone Duo](screenshots/duo_folded_audiobooks.jpg) | ![Radio auf dem zugeklappten iPhone Duo](screenshots/duo_folded_radio.jpg) |
+| ![Hörbücher auf dem zugeklappten iPhone Duo](screenshots/de/duo_folded_audiobooks.jpg) | ![Radio auf dem zugeklappten iPhone Duo](screenshots/de/duo_folded_radio.jpg) |
 
 ## Funktionen
 
@@ -158,6 +158,12 @@ Wo du ein Token findest und wie die Anmeldung deine Sitzung hält: [docs/sync-an
 - [Aufbau der Quellen](docs/architecture.de.md)
 - [Endpunkte](docs/endpoints.de.md)
 - [Changelog](CHANGELOG.md)
+
+## Fragen, Fehler und Ideen
+
+Öffne ein [Issue auf GitHub](https://github.com/maer-lzs/maer/issues/new/choose). Issues sind öffentlich, lass also bitte Passwörter, Tokens und Serveradressen weg. Ein Sicherheitsproblem meldest du [vertraulich](SECURITY.md).
+
+Dieses Repository auf GitHub ist ein Spiegel, gearbeitet wird an anderer Stelle. Ein Pull Request lässt sich dort nicht mergen, fang deshalb bitte mit einem Issue an.
 
 ## Lizenz
 

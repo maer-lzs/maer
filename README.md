@@ -18,31 +18,31 @@ Mär started as a private replacement for a client that regularly lost playback 
 
 ## Screenshots
 
-Version 3.5 (56) in the simulator, against real sources (an Audiobookshelf and a gonic test instance, public podcast feeds and radio stations), German interface.
+Version 3.20 (80) in the simulator, with real titles and covers. Books and music come from test servers (Audiobookshelf and Navidrome), podcasts and stations from public sources.
 
-| Start | Podcasts | Podcast page | Album | Search |
+| Home | Audiobooks | Podcasts | Podcast page | Album |
 |---|---|---|---|---|
-| ![Start](screenshots/iphone_home.jpg) | ![Podcasts](screenshots/iphone_podcasts.jpg) | ![Podcast page](screenshots/iphone_podcast_page.jpg) | ![Album](screenshots/iphone_album.jpg) | ![Search](screenshots/iphone_search.jpg) |
+| ![Home](screenshots/en/iphone_home.jpg) | ![Audiobooks](screenshots/en/iphone_audiobooks.jpg) | ![Podcasts](screenshots/en/iphone_podcasts.jpg) | ![Podcast page](screenshots/en/iphone_podcast_page.jpg) | ![Album](screenshots/en/iphone_album.jpg) |
 
-| Start (iPad) | Podcasts (iPad) | Music (iPad) |
+| Home (iPad) | Audiobooks (iPad) | Podcasts (iPad) |
 |---|---|---|
-| ![Start on iPad](screenshots/ipad_home.jpg) | ![Podcasts on iPad](screenshots/ipad_podcasts.jpg) | ![Music on iPad](screenshots/ipad_music.jpg) |
+| ![Home on iPad](screenshots/en/ipad_home.jpg) | ![Audiobooks on iPad](screenshots/en/ipad_audiobooks.jpg) | ![Podcasts on iPad](screenshots/en/ipad_podcasts.jpg) |
 
-| Playlist (iPad) | Player (iPad) | Radio (iPad) |
-|---|---|---|
-| ![Playlist on iPad](screenshots/ipad_playlist.jpg) | ![Player on iPad](screenshots/ipad_player.jpg) | ![Radio on iPad](screenshots/ipad_radio.jpg) |
-
-| Start (iPhone Duo, open) | Podcasts (iPhone Duo, open) |
+| Music (iPad) | Playlist (iPad) |
 |---|---|
-| ![Start on the open iPhone Duo](screenshots/duo_open_home.jpg) | ![Podcasts on the open iPhone Duo](screenshots/duo_open_podcasts.jpg) |
+| ![Music on iPad](screenshots/en/ipad_music.jpg) | ![Playlist on iPad](screenshots/en/ipad_playlist.jpg) |
+
+| Home (iPhone Duo, open) | Podcasts (iPhone Duo, open) |
+|---|---|
+| ![Home on the open iPhone Duo](screenshots/en/duo_open_home.jpg) | ![Podcasts on the open iPhone Duo](screenshots/en/duo_open_podcasts.jpg) |
 
 | Podcast page (iPhone Duo, open) | Playlist (iPhone Duo, open) |
 |---|---|
-| ![Podcast page on the open iPhone Duo](screenshots/duo_open_podcast_page.jpg) | ![Playlist on the open iPhone Duo](screenshots/duo_open_playlist.jpg) |
+| ![Podcast page on the open iPhone Duo](screenshots/en/duo_open_podcast_page.jpg) | ![Playlist on the open iPhone Duo](screenshots/en/duo_open_playlist.jpg) |
 
 | Audiobooks (iPhone Duo, folded) | Radio (iPhone Duo, folded) |
 |---|---|
-| ![Audiobooks on the folded iPhone Duo](screenshots/duo_folded_audiobooks.jpg) | ![Radio on the folded iPhone Duo](screenshots/duo_folded_radio.jpg) |
+| ![Audiobooks on the folded iPhone Duo](screenshots/en/duo_folded_audiobooks.jpg) | ![Radio on the folded iPhone Duo](screenshots/en/duo_folded_radio.jpg) |
 
 ## Features
 
@@ -158,6 +158,12 @@ Where to find a token and how the sign-in keeps your session: [docs/sync-and-sig
 - [Source layout](docs/architecture.md)
 - [Endpoints](docs/endpoints.md)
 - [Changelog](CHANGELOG.md)
+
+## Questions, errors and ideas
+
+Open an [issue on GitHub](https://github.com/maer-lzs/maer/issues/new/choose). Issues are public, so please leave out passwords, tokens and server addresses. Report a security problem [privately](SECURITY.md).
+
+This repository on GitHub is a mirror, the work happens elsewhere. A pull request cannot be merged there, so please start with an issue.
 
 ## License
 

@@ -1,0 +1,69 @@
+name: Something does not work
+description: Playback, sign-in, sync, downloads or anything else that goes wrong
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everything here is public. Please leave out passwords, tokens, server addresses and names, in screenshots too.
+        A security problem does not belong here: use "Report a security problem" on the page before.
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened instead
+      description: Please copy the wording of an error message, including the code in parentheses.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      description: One step per line. If it happens only now and then, say how often.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Mär
+      description: In the app under Settings, at the very bottom, in About.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and system version
+      description: For example iPhone 16, iOS 27
+    validations:
+      required: true
+  - type: dropdown
+    id: server
+    attributes:
+      label: Which server or source is it about?
+      options:
+        - Audiobookshelf
+        - Jellyfin
+        - Navidrome
+        - Another Subsonic server
+        - Mär Sync
+        - iCloud
+        - oPodSync or another gpodder server
+        - Nextcloud with GPodder Sync
+        - Pinchflat
+        - Podcast feed
+        - Radio or public catalogs
+        - No server, or I am not sure
+    validations:
+      required: true
+  - type: input
+    id: serverversion
+    attributes:
+      label: Version of the server
+      description: If you know it.
+    validations:
+      required: false
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: For example a proxy in front of the server, a VPN, or since when it happens.
+    validations:
+      required: false
