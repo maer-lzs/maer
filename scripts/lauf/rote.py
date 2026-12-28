@@ -22,6 +22,10 @@ carry it. A case is written <runtime>:<Suite>/<function>(<labels>).
   rote.py gelaufen <runtime> <log> <cases>
                                          whether each that was red on this
                                          runtime ran in the log
+  rote.py ausgelassen <log>              how many of the suites asked for (one
+                                         per line on standard input, without
+                                         MaerTests/) ran in the log, and those
+                                         that did not, by name
 
 Ends with 1 and the reason when a full run did not end on both runtimes, when
 a case has no name of its own, or when the logs name fewer issues than their
@@ -37,6 +41,10 @@ RED_SUITE = re.compile(r'✘ Suite (\w+) failed after')
 PART = re.compile(r"^verteilt: Teil ((\S+)-\d+): (gruen|rot|nicht gemessen), Faelle (\S+) von (\d+)", re.M)
 KIND = re.compile(r"\b(?:struct|class|enum|actor|extension) (\w+)")
 TITLE = re.compile(r'@Test\(\s*"((?:[^"\\]|\\.)*)"')
+SUITE_TITLE = re.compile(r'@Suite\(\s*"((?:[^"\\]|\\.)*)"[^{]*?\b(?:struct|class|enum|actor) (\w+)')
+# What a log says of a suite or a case, whichever way it ended.
+SAID_SUITE = re.compile(r'[◇✔✘➜━] Suite (".*?"|[^"\s]\S*) (?:started|passed|failed|skipped)')
+SAID_CASE = re.compile(r'[◇✔✘➜━] Test (?:case passing .*? to )?(".*?"|[^"\s]\S*\)) (?:started|passed|failed|skipped|recorded|with)')
 
 
 def cases_of(name, text):
@@ -97,10 +105,77 @@ def plain(title):
     return title.replace("\\", "")
 
 
-def cases_here():
+def files_here():
+    """The test files of the working tree as (name, text)."""
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()
-    return [case for at, _, files in os.walk(os.path.join(top, "MaerTests")) for file in sorted(files) if file.endswith(".swift")
-            for case in cases_of(file[:-6], read(os.path.join(at, file)))]
+    return [(file[:-6], read(os.path.join(at, file))) for at, _, files in os.walk(os.path.join(top, "MaerTests"))
+            for file in sorted(files) if file.endswith(".swift")]
+
+
+def cases_here():
+    return [case for name, text in files_here() for case in cases_of(name, text)]
+
+
+def cases_under(name, cases):
+    """The cases a name asks for: a suite, one inside another, or one case,
+    also without its arguments."""
+    return [case for case in cases if (case[0] + "/").startswith(name + "/") or case[0].split("(")[0] == name]
+
+
+def why_none(name, files, cases):
+    """Why a name that no case stands under runs nothing: the suite that holds
+    it, or that nothing is called so. None for a type beside the suites, which
+    a selection names with its file and which holds no case."""
+    last = name.split("/")[-1]
+    held_by = sorted({"/".join(path[:path.index(last)]) for path in (case[0].split("/")[:-1] for case in cases) if last in path[1:]})
+    if held_by:
+        return "steht in " + ", ".join(held_by)
+    if "/" not in name and any(re.search(rf"\b(?:struct|class|enum|actor|extension) {re.escape(name)}\b", text) for _, text in files):
+        return None
+    return "keine Suite dieses Namens"
+
+
+def not_built(names, built):
+    """The names asked for that the built suite does not hold, with the
+    reason. One inside a suite that is asked for as well runs with it."""
+    files = files_here()
+    cases = [case for name, text in files for case in cases_of(name, text)]
+    gone = []
+    for name in sorted(set(names) - set(built)):
+        if cases_under(name, cases):
+            gone.append(name)
+            continue
+        why = why_none(name, files, cases)
+        if why and not (why.startswith("steht in ") and set(why[9:].split(", ")) & set(built)):
+            gone.append(f"{name} ({why})")
+    return gone
+
+
+def left_out(log, names):
+    """How many of the names asked for left a trace in the log, of how many,
+    and those that left none: a wrong name, or one of a suite inside another,
+    runs nothing, and xcodebuild says so with no word. A torn line hides one
+    trace of a suite, so its own line or that of any of its cases counts."""
+    files = files_here()
+    cases = [case for name, text in files for case in cases_of(name, text)]
+    text = read(log)
+    suites, said = set(SAID_SUITE.findall(text)), {plain(case) for case in SAID_CASE.findall(text)}
+    titles = {kind: f'"{title}"' for _, source in files for title, kind in SUITE_TITLE.findall(source)}
+    spoken = {case[0]: f'"{case[1]}"' if case[1] is not None else case[0].split("/")[-1] for case in cases}
+    often = collections.Counter(spoken.values())
+    ran, missing = 0, []
+    for name in dict.fromkeys(names):
+        last, own = name.split("/")[-1], cases_under(name, cases)
+        if last in suites or titles.get(last) in suites \
+                or any(spoken[case[0]] in said and (often[spoken[case[0]]] == 1 or case[0].split("(")[0] == name.split("(")[0]) for case in own):
+            ran += 1
+        elif own:
+            missing.append(name)
+        else:
+            why = why_none(name, files, cases)
+            if why:
+                missing.append(f"{name} ({why})")
+    return ran, ran + len(missing), missing
 
 
 def case_now(name, cases):
@@ -228,6 +303,10 @@ def main():
         gone = [case for case in rest[0].split(",") if not case_now(case.split(":", 1)[1], here)]
         if gone:
             sys.exit("nicht mehr in den Testdateien: " + " ".join(gone))
+    elif what == "ausgelassen":
+        ran, asked, missing = left_out(rest[0], sys.stdin.read().split("\n")[:-1])
+        print(f"{ran} von {asked} gelaufen" + (f", nicht gelaufen: {', '.join(missing)}" if missing else ""))
+        sys.exit(1 if missing else 0)
     elif what == "gelaufen":
         runtime, log, wanted = rest
         text, here = plain(read(log)), cases_here()

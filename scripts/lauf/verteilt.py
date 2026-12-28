@@ -13,7 +13,9 @@ What was green at the same tree counts: a run that was cut short, or had a
 red, is taken up where it stopped, and only the missing suites run. A suite
 that was red at this tree before is named, never silently green.
 A part that hangs is ended; the suites it had not finished run once more,
-on the other simulators where there are any.
+on the other simulators where there are any. A part whose simulator did not
+start the app runs once more on that one, booted anew and with no other part
+beside it.
 
 The cases come from the built suite itself (-enumerate-tests), never from a
 list: a new suite is in a part without an entry. Every part has to run
@@ -21,10 +23,17 @@ exactly the cases it was given; a part that ends without its closing line
 counts as not measured. Ends with 0 when every part is green, 1 on a red,
 3 when a part was not measured. Prints one line per part and the counts.
 With LAUF_SUITEN, a file that names suites one per line (MaerTests/<Suite>),
-only their cases are split and counted."""
+only their cases are split and counted; one the built suite does not hold is
+named, and the run is never green."""
 import glob, json, os, re, shutil, signal, subprocess, sys, threading, time
 
+# No cache beside the scripts: a new file there is an open tree.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rote
+
 XB = os.environ.get("LAUF_XCODEBUILD", "xcodebuild").split()
+SIMCTL = os.environ.get("LAUF_SIMCTL", "xcrun simctl").split()
 CHILDREN = []
 RAN = re.compile(r"Test run with (\d+) tests? in ")
 DEFAULT_SECONDS = 0.05
@@ -35,6 +44,8 @@ SKIPPED = re.compile(r'➜ Test .+? skipped(?:: "(.*?)")?')
 # A case that is red, also in a suite that never came to its end.
 RED_CASE = re.compile(r'✘ Test (?!run with )(.+?) (?:recorded an issue|failed after)')
 SUITE = re.compile(r'([✔✘]) Suite "?([^"\n]+?)"? (?:passed|failed) after')
+# What xcodebuild says when the simulator did not start the app.
+NO_START = "Simulator device failed to launch"
 
 
 def end(*_):
@@ -65,6 +76,14 @@ def call(args, log, stands=None):
                     child.wait()
                     return None
         return child.returncode
+
+
+def boot_anew(udid):
+    """Whether it booted is no answer here: the part says it."""
+    for args in (["shutdown", udid], ["bootstatus", udid, "-b"]):
+        child = subprocess.Popen([*SIMCTL, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        CHILDREN.append(child)
+        child.wait()
 
 
 def suites_of(cases):
@@ -132,10 +151,19 @@ def main():
     if not cases:
         print("verteilt: nicht gemessen, die Suite nennt keinen Fall"); return 3
     suites = suites_of(cases)
+    gone = []
     if os.environ.get("LAUF_SUITEN"):
         wanted = set(open(os.environ["LAUF_SUITEN"]).read().split())
         suites = {suite: own for suite, own in suites.items() if suite in wanted}
         cases = [case for own in suites.values() for case in own]
+        asked, built = ({name.split("/", 1)[-1] for name in names} for names in (wanted, suites))
+        try:
+            gone = rote.not_built(asked, built)
+        except (OSError, subprocess.CalledProcessError):
+            # Without the test files every name that is not built is named.
+            gone = sorted(asked - built)
+        print(f"verteilt: {len(suites)} von {len(suites) + len(gone)} verlangten Suiten sind gebaut"
+              + (f", nicht gelaufen: {', '.join(gone)}" if gone else ""), flush=True)
         if not cases:
             print("verteilt: nicht gemessen, die Suite kennt keine der gewaehlten Suiten"); return 3
     try:
@@ -159,14 +187,20 @@ def main():
             with open(kept_green, "w") as out:
                 json.dump(before, out, indent=0)
 
-    def part(name, runtime, udid, chosen, hung):
+    def part(name, runtime, udid, chosen, hung, unstarted=None):
         want, began = sum(len(suites[s]) for s in chosen), time.time()
         log, bundle = os.path.join(store, name + ".log"), os.path.join(store, name + ".xcresult")
+        shutil.rmtree(bundle, ignore_errors=True)
         rc = call([*base, "-destination", "id=" + udid, "-parallel-testing-enabled", "NO", "-collect-test-diagnostics", "never",
                    "-resultBundlePath", bundle, *["-only-testing:" + s for s in chosen]], log, STANDS_S)
         text = open(log, errors="replace").read()
         said = RAN.findall(text)
         ran = int(said[-1]) if said else None
+        # Nothing ran, so nothing is kept; the second time it is not measured.
+        if unstarted is not None and rc and not ran and NO_START in text and not NAMED.search(text):
+            print(f"verteilt: Teil {name}: der Simulator startete die App nicht, danach einmal einzeln neu", flush=True)
+            unstarted.append((name, runtime, udid, chosen, hung))
+            return "nicht gestartet"
         # Suites are told apart by the name of their type; one with a title of
         # its own is not found and runs again.
         ends = {}
@@ -214,12 +248,15 @@ def main():
             chosen = split(left, len(free), known.get(runtime, {}))
             if sorted(s for p in chosen for s in p) != sorted(left):
                 print("verteilt: nicht gemessen, die Teile decken die Suite nicht"); return 3
-            hung, states, threads = [], [], []
+            hung, unstarted, states, threads = [], [], [], []
             for udid, own in zip(free, chosen):
                 number += 1
-                threads.append(threading.Thread(target=lambda *a: states.append(part(*a)), args=(f"{runtime}-{number}", runtime, udid, own, hung)))
+                threads.append(threading.Thread(target=lambda *a: states.append(part(*a)), args=(f"{runtime}-{number}", runtime, udid, own, hung, unstarted)))
             for thread in threads: thread.start()
             for thread in threads: thread.join()
+            for again in unstarted:
+                boot_anew(again[2])
+                states.append(part(*again))
             saw_red = saw_red or "rot" in states
             # Only a part that hung is given out again; a red stays a red.
             if saw_red or not hung: break
@@ -228,6 +265,7 @@ def main():
         print(f"verteilt: Laufzeit {runtime}: {green} von {len(cases)} Faellen", flush=True)
         if saw_red: result = 1 if result == 0 else result
         elif green != len(cases): result = 3
+    if gone and result == 0: result = 3
     for runtime, seconds in measured.items():
         known.setdefault(runtime, {}).update(seconds)
     with open(kept, "w") as out:

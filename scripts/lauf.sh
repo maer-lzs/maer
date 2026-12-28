@@ -70,6 +70,10 @@
 # removed afterwards (green, red or aborted), the build state kept. The full
 # and the final run wait for a quiet machine: at least 50 % CPU free over
 # 120 s and at least 20 % memory free; the load stands in the note only.
+# A suite asked for by name that did not run is named and the run is not
+# green: a wrong name, or a suite inside another one, runs nothing without a
+# word. A simulator that does not boot, or does not start the app, gets one
+# more try on its own; the second failure ends the run as before.
 #
 # Limits, named: the pre-push hook knows this script by LAUF_PUSH=1, and a
 # note under refs/notes/lauf can be written by hand with git notes add. Both
@@ -244,12 +248,24 @@ except ValueError: sys.exit(1)
 for key in sorted(apps):
     if key.startswith(sys.argv[1]): print(key)" "$APP_PREFIX"
 }
-# An uninstall can answer 0 and leave the bundle (iOS 18.6 right after the
-# boot), so the list is asked again after each round.
+# Boots a simulator of this run, one try; the run shuts it down at its end.
+boot_sim() { # <udid>
+    case " $BOOTED_SIM " in *" $1 "*) ;; *) BOOTED_SIM="$BOOTED_SIM $1";; esac
+    $SIMCTL bootstatus "$1" -b >/dev/null 2>&1
+}
+# On a busy Mac a boot can fail: the simulator is shut down and booted once
+# more, on its own, before the run ends for it.
+boot_again() { # <udid> <name>
+    say "$2 startete nicht, einmal einzeln neu"
+    $SIMCTL shutdown "$1" >/dev/null 2>&1
+    boot_sim "$1" || stop "$2 liess sich nicht booten, auch einzeln nicht" 2
+}
+
+# The app goes from a booted simulator. An uninstall can answer 0 and leave
+# the bundle (iOS 18.6 right after the boot), so the list is asked again
+# after each round.
 reset_app() {
     local udid="$1" name="$2" id dir ids round
-    BOOTED_SIM="$BOOTED_SIM $udid"
-    $SIMCTL bootstatus "$udid" -b >/dev/null 2>&1 || stop "$name liess sich nicht booten" 2
     ids="$(app_bundles "$udid")" || stop "die Liste der Apps auf $name liess sich nicht lesen" 2
     ids="$(printf '%s\n' "$APP_ID" $ids | sort -u)"
     for round in 1 2 3; do
@@ -536,20 +552,40 @@ packages_or_stop() {
     packages_first || stop "Stufe 1 rot (tools/fences, tools/rules): kein Simulator gestartet, kein Vermerk" 1
 }
 
+# Whether every suite the arguments ask for left a trace in the log. Names
+# those that did not and counts both; the whole suite asks for none by name.
+suites_ran() { # <log> <arguments of xcodebuild>...
+    local log="$1" names said rc; shift
+    names="$(printf '%s\n' "$@" | sed -n 's|^-only-testing:MaerTests/||p')"
+    [ -n "$names" ] || return 0
+    said="$(echo "$names" | $ROTE ausgelassen "$log" 2>&1)"; rc=$?
+    say "verlangte Suiten: $said"
+    return $rc
+}
+
 # Runs MaerTests on one simulator. Arguments after the udid go to xcodebuild.
+# A simulator that did not start the app (a busy Mac; no case began) is shut
+# down, and the run begins once more.
 run_tests() {
-    local udid="$1"; shift
+    local udid="$1" try rc; shift
     mkdir -p "$ABLAGE_ROOT" "$BAU_ROOT/${udid:0:8}"
-    STORE="$(mktemp -d "$ABLAGE_ROOT/lauf.XXXXXX")"
-    nice -n 10 env -u MAER_SERVER_ACCESS_FILE -u TEST_RUNNER_MAER_SERVER_ACCESS \
-        $XB test -scheme MaerTests -destination "id=$udid" -derivedDataPath "$BAU_ROOT/${udid:0:8}" \
-        -resultBundlePath "$STORE/lauf.xcresult" -parallel-testing-enabled NO "$@" > "$STORE/lauf.log" 2>&1 &
-    CHILD=$!
-    lower_simulator "$udid" "$CHILD" &
-    LOWER=$!
-    wait "$CHILD"; local rc=$?
-    kill "$LOWER" 2>/dev/null; wait "$LOWER" 2>/dev/null
-    CHILD=""; LOWER=""
+    for try in 1 2; do
+        STORE="$(mktemp -d "$ABLAGE_ROOT/lauf.XXXXXX")"
+        nice -n 10 env -u MAER_SERVER_ACCESS_FILE -u TEST_RUNNER_MAER_SERVER_ACCESS \
+            $XB test -scheme MaerTests -destination "id=$udid" -derivedDataPath "$BAU_ROOT/${udid:0:8}" \
+            -resultBundlePath "$STORE/lauf.xcresult" -parallel-testing-enabled NO "$@" > "$STORE/lauf.log" 2>&1 &
+        CHILD=$!
+        lower_simulator "$udid" "$CHILD" &
+        LOWER=$!
+        wait "$CHILD"; rc=$?
+        kill "$LOWER" 2>/dev/null; wait "$LOWER" 2>/dev/null
+        CHILD=""; LOWER=""
+        if [ $try = 2 ] || [ $rc = 0 ] || ! grep -q 'Simulator device failed to launch' "$STORE/lauf.log" \
+            || grep -qE '[◇✔✘➜] Test ' "$STORE/lauf.log"; then break; fi
+        say "der Simulator startete die App nicht: er faehrt herunter, und der Lauf beginnt einmal neu"
+        $SIMCTL shutdown "$udid" >/dev/null 2>&1
+        rm -rf -- "$STORE"; STORE=""
+    done
     grep -E 'Test run with|\*\* TEST' "$STORE/lauf.log" | tail -2
     if ! secret_in_string "$STORE/lauf.log" "$BAU_ROOT/${udid:0:8}"; then
         say "ein Geheimnis in einer Zeichenkette der App: rot"; rc=1
@@ -557,11 +593,17 @@ run_tests() {
     # A run in which no case ran measured nothing: a selection that names
     # no suite ends with passed and 0, silently. The cases of Swift Testing
     # and of XCTest together, each by the line its runner writes.
-    local ran
+    # A suite that was asked for and did not run is named, and never green; a
+    # run that ended red before its first case says why itself.
+    local ran missing=""
     ran="$(cases_in "$STORE/lauf.log")"
+    if [ $rc -eq 0 ] || [ "$ran" -gt 0 ]; then
+        suites_ran "$STORE/lauf.log" "$@" || missing=1
+    fi
     if [ $rc -eq 0 ] && [ "$ran" -eq 0 ]; then
         say "kein Fall gelaufen: rot"; rc=1
     fi
+    if [ $rc -eq 0 ] && [ -n "$missing" ]; then rc=1; fi
     # For a red note: whether the build went through (no line of the
     # compiler's errors) and how many cases ran.
     RAN="$ran"
@@ -1486,6 +1528,7 @@ abschluss)
         # when it boots.
         if [ "$(cat "$mark" 2>/dev/null)" = "$want" ]; then
             silence "$udid"
+            boot_sim "$udid" || boot_again "$udid" "$name"
             reset_app "$udid" "$name"
         else
             say "$name ist neu oder hat eine andere Laufzeit: ganz geloescht"
@@ -1493,8 +1536,7 @@ abschluss)
             $SIMCTL erase "$udid" >/dev/null 2>&1 || stop "$name liess sich nicht loeschen" 2
             mkdir -p "${mark%/*}" && echo "$want" > "$mark"
             silence "$udid"
-            BOOTED_SIM="$udid"
-            $SIMCTL bootstatus "$udid" -b >/dev/null 2>&1 || stop "$name liess sich nicht booten" 2
+            boot_sim "$udid" || boot_again "$udid" "$name"
         fi
         # The boot drives the load far up for minutes, and a start of the app
         # in that window can fail; xcodebuild starts the app only once it is
@@ -1619,13 +1661,20 @@ verteilt)
     CHILD=$!
     # One after the other, while the build runs: several boots at once drove
     # the load to a thousand and every part waited minutes for its start.
+    # One that does not start beside the build waits for its end.
+    late=""
     for udid in $ids_27 $ids_18; do
         silence "$udid"
-        reset_app "$udid" "$udid"
+        if boot_sim "$udid"; then reset_app "$udid" "$udid"
+        else say "$udid startete neben dem Bau nicht und wartet auf sein Ende"; late="$late $udid"; fi
     done
     wait "$CHILD"; rc=$?; CHILD=""
     [ $rc = 0 ] || { grep 'error:' "$STORE/bau.log" | sort -u | head -10; stop "der Bau ist rot: kein Vermerk" 1; }
     secret_in_string "$STORE/bau.log" "$BAU_ROOT/verteilt" || stop "ein Geheimnis in einer Zeichenkette der App: kein Vermerk" 1
+    for udid in $late; do
+        boot_again "$udid" "$udid"
+        reset_app "$udid" "$udid"
+    done
     say "gebaut und $(echo $BOOTED_SIM | wc -w | tr -d ' ') Simulatoren bereit nach $SECONDS s"
     # The boots drive the load for a while; under it cases fail and the
     # system's own services do not answer.
@@ -1658,7 +1707,7 @@ verteilt)
     elif [ $rc = 3 ] || { [ $rc != 0 ] && ! note_split_red "$STORE/teile.txt" "$STORE"/27-*.log "$STORE"/18.6-*.log; }; then
         block_ground "$STORE"/27-*.log "$STORE"/18.6-*.log
     fi
-    [ $rc = 3 ] && stop "ein Teil ist nicht gemessen: kein gruener Vermerk" 3
+    [ $rc = 3 ] && stop "ein Teil oder eine verlangte Suite ist nicht gemessen: kein gruener Vermerk" 3
     if [ $rc != 0 ]; then
         stop "rot: kein gruener Vermerk" 1
     fi
