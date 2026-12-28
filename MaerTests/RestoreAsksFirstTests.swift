@@ -27,6 +27,8 @@ struct RestoreAsksFirstTests {
         var finished = false
         var offline = false
         var writes: [Double] = []
+        /// The detail is answered only once a witness opens this.
+        var gate: BulkImportTests.Gate?
         /// The title comes, its progress does not read.
         var progressIsUnread = false
         /// What the player asked: the whole detail, or only the moment.
@@ -68,6 +70,7 @@ struct RestoreAsksFirstTests {
         func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
             try reach()
             detailReads += 1
+            await gate?.pass() // may be nil: most cases answer at once
             let known = detail(position: position, lastUpdate: lastUpdate, finished: finished)
             guard progressIsUnread else { return known }
             return LibraryItemDetail(id: id, media: known.media, userMediaProgress: nil, progressIsUnread: true)

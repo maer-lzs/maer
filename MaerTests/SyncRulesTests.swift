@@ -48,6 +48,19 @@ struct SyncRulesTests {
                                            flushedTime: 965, queuedTime: nil))
     }
 
+    /// An entry at `server`, after a claim led the player to `claimed`.
+    private static func repeats(_ server: Double, claimed: Double?) -> Bool {
+        SyncRules.isOwnServerEcho(serverTime: server, lastSyncedTime: 10)
+    }
+
+    @Test("an entry within five seconds of the place a claim led to is no news, every other one is", arguments: [
+        (server: 100.0, claimed: 100.0, own: true), (104.9, 100, true), (95.1, 100, true),
+        (105.1, 100, false), (94.9, 100, false), (400, 100, false), (100, nil, false),
+    ] as [(server: Double, claimed: Double?, own: Bool)])
+    func theClaimedPlaceIsNoNews(row: (server: Double, claimed: Double?, own: Bool)) {
+        #expect(Self.repeats(row.server, claimed: row.claimed) == row.own)
+    }
+
     // MARK: - Device reconcile (shouldAdoptServerState)
 
     @Test func adoptsNewerServerEntryForward() {
