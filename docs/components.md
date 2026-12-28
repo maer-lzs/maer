@@ -1186,7 +1186,9 @@ nicht betroffen (nach `PlaylistItemId`, `stillAt` je Position). Der Stand eines
 gefalteten Buchs (`JellyfinBookFold.position`) nimmt in einer Spur ohne Laenge
 die Position, wie sie ist; die Grenze am Ende der Spur gilt nur bei bekannter
 Laenge (13.12.2026, Zeuge `aPositionWithoutALengthCounts`; vorher stand er am
-Anfang der Spur). Zeugen
+Anfang der Spur). Ist jede Datei als gehoert markiert, steht das Buch an der
+Position, die seine Dateien noch halten, sonst am Ende: so findet eine
+zurueckgenommene Markierung die Stelle wieder (Zeuge `aPlayedBookKeepsItsPlace`). Zeugen
 `JellyfinIdentifiedListTests`.
 Auch die ganze Albenliste kommt geblaettert (`JellyfinClient.wholeAlbumList`).
 Fragen, die zugleich eine Anmeldung brauchen, teilen sich eine (`signInOnce`),

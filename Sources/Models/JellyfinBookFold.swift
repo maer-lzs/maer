@@ -159,29 +159,29 @@ nonisolated enum JellyfinBookFold {
     /// any element speaks for. A played element counts as its whole length,
     /// an element with a position as the track start plus that position
     /// (never past the track's end). Nil when no element says anything.
-    /// Finished when every element is played.
+    /// Finished when every element is played; such a book stands at the
+    /// position its elements still hold, so a mark taken back finds it, and
+    /// at its end where none holds one.
     static func position(elements: [JFItem], tracks: [ABSAudioTrack], total: Double)
         -> (currentTime: Double, isFinished: Bool)? {
-        var furthest: Double?
+        let finished = !elements.isEmpty && elements.allSatisfy { $0.userData?.played == true }
+        var held: Double?
+        var played: Double?
         for (index, element) in elements.enumerated() where index < tracks.count {
             let start = TrackMath.trackStart(index: index, tracks: tracks, bookDuration: total)
             let length = tracks[index].duration ?? 0
-            let point: Double
-            if element.userData?.played == true {
-                point = start + length
-            } else if let ticks = element.userData?.playbackPositionTicks, ticks > 0 {
+            if element.userData?.played == true { played = max(played ?? 0, start + length) }
+            if finished || element.userData?.played != true,
+               let ticks = element.userData?.playbackPositionTicks, ticks > 0 {
                 // The cap at the track's end holds only where the end is
                 // known; a track without a length keeps its offset.
                 let offset = ticks / 10_000_000
-                point = start + (length > 0 ? min(offset, length) : offset)
-            } else {
-                continue
+                held = max(held ?? 0, start + (length > 0 ? min(offset, length) : offset))
             }
-            furthest = max(furthest ?? 0, point)
         }
-        guard let currentTime = furthest else { return nil }
-        let finished = !elements.isEmpty && elements.allSatisfy { $0.userData?.played == true }
-        return (currentTime, finished)
+        if finished { return (held ?? played).map { ($0, true) } }
+        guard let currentTime = [held, played].compactMap(\.self).max() else { return nil }
+        return (currentTime, false)
     }
 
     /// Where a book time lands: the running track and the position inside it.

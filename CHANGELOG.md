@@ -134,8 +134,9 @@ you paused twice in the last seconds of a book or episode, or began a finished
 one again in the middle and stopped soon after, your server could end up at the
 beginning. Now it keeps your place. Taking "finished" back in the middle of a
 book keeps the place there too, and just before the end it marks the book as
-unheard. And when another of your devices reports a place at the very moment
-this one does, Mär no longer passes over it.
+unheard. An audiobook on Jellyfin keeps its place the same way, also one in
+several files and without a network. And when another of your devices reports a
+place at the very moment this one does, Mär no longer passes over it.
 
 **A jump stays where you put it when you press play at once.** If you moved a
 paused title and pressed play right away, it could go back to the place from
