@@ -291,6 +291,66 @@ struct AccountChangeEndsThePlayerTests {
         }
     }
 
+    /// Who is signed in at the first start after an update.
+    nonisolated enum AtTheUpdate: CaseIterable, Sendable {
+        /// One person with one account: the ordinary update.
+        case theSamePerson
+        /// Another account at the same service, under the same key.
+        case anotherAccount
+    }
+
+    @Test("the first start after an update finds the stock under the address of the service and the account under its key: for the same person nothing moves, another account is a change",
+          arguments: AtTheUpdate.allCases)
+    func theStartAfterAnUpdate(_ who: AtTheUpdate) async throws {
+        let (address, key) = ("address:https://sync.example.test", "AAAA-BBBB")
+        let before = MaerSyncIdentity(service: address, owner: "anna").scope
+        try await Self.with(before) { rig in
+            let settings = AppStorageKeys.store, shelf = RestingShelf(directory: rig.folder.url)
+            func owner() -> String? { StockOwner.owner(in: settings, shelf: .absent) }
+            func holders() throws -> [String?] { try ["stands", "choices"].map { try shelf.holding(of: $0)?.owner } }
+            func resting() throws -> [String] { try ["stands", "choices"].flatMap { try shelf.owners(of: $0) } }
+            await rig.coordinator.open(item: Rig.title(rig.id), autoplay: false)
+            try rig.hears(to: 30)
+            try await rig.pauses()
+            settings.set("title", forKey: "librarySortOption")
+            rig.choices.noteScalar(key: "librarySortOption", value: "title")
+
+            // The key was met before this start, and noted as
+            // `ServiceKeyPin.hold` notes the first one.
+            try #require(StockService.note(key, succeeds: address, onlyIfStanding: true, owner: "anna", in: settings, shelf: .absent,
+                                           stands: { $0 == owner() }))
+            let table = try JSONDecoder().decode([String: String].self, from: Data((settings.string(forKey: StockService.key) ?? "").utf8))
+            let account = MaerSyncIdentity(service: key, owner: who == .theSamePerson ? "anna" : "bert")
+            try #require(table == [key: address] && owner() == before && account.scope != before,
+                         "the precondition: the owner goes by the address, the account by its key, the table names the first name")
+            // The name the app's register is given (`AccessFollowers.identity`).
+            let now = try #require(StockService.name(of: account, in: settings, shelf: .absent), "the precondition: the account has a name")
+            rig.scope = now
+            let model = try #require(rig.coordinator.viewModel, "the precondition: a title stands in the bar")
+            #expect(try holders() == [before, before] && resting().isEmpty, "the precondition: the stock is the one of before")
+            var handedOver = 0
+            let ears = rig.register.enroll(HandOverOnly("ears") { _ in handedOver += 1 })
+            defer { withExtendedLifetime(ears) {} }
+
+            Self.whatTheStartDoes(at: rig.register)
+            rig.places.reconcile()
+            let sort = settings.string(forKey: "librarySortOption")
+            switch who {
+            case .theSamePerson:
+                #expect(handedOver == 0, "the update is taken for a change")
+                #expect(rig.coordinator.viewModel === model && rig.coordinator.activeItem?.id == rig.id && !model.isStopped, "the title left the bar")
+                #expect(rig.place == 30, "the place is \(String(describing: rig.place))")
+                #expect(sort == "title", "a choice is out of sight")
+                #expect(try owner() == before && holders() == [before, before] && resting().isEmpty, "the stock changed hands")
+            case .anotherAccount:
+                #expect(handedOver == 1, "another account is no change")
+                #expect(rig.coordinator.viewModel == nil && rig.coordinator.activeItem == nil, "the title of the person before stands in the bar")
+                #expect(rig.place == nil && sort == nil, "the next person has the place or the choice of the one before")
+                #expect(try owner() == now && holders() == [now, now] && resting() == [before, before], "the stock did not change hands")
+            }
+        }
+    }
+
     /// What a start finds that says nothing of another person.
     nonisolated enum Unsure: CaseIterable, Sendable {
         /// The access or its account does not read yet.
