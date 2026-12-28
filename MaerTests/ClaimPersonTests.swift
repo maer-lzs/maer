@@ -196,10 +196,11 @@ struct ClaimPersonTests {
         #expect((sync.hint != nil) == counts && (sync.current != nil) == counts)
     }
 
-    @Test("a book begins at the place of the claim that names its person, never at one that names another or nobody",
-          arguments: [(annasNumber, annasNumber, true), (nil, annasNumber, false), (nil, nil, false),
-                      (bensNumber, annasNumber, false), (annasNumber, nil, false)] as [(Double?, Double?, Bool)])
-    func whoseBookPlaceAStartTakes(named: Double?, own: Double?, taken: Bool) {
+    /// What a claim that names nobody gives hangs on the server of the title
+    /// (`theBookStaysAtItsPlace`, `ClaimAndServerPlaceTests`).
+    @Test("a book begins at the place of the claim that names its person, never at one that names another",
+          arguments: [(annasNumber, annasNumber, true), (bensNumber, annasNumber, false), (annasNumber, nil, false)] as [(Double, Double?, Bool)])
+    func whoseBookPlaceAStartTakes(named: Double, own: Double?, taken: Bool) {
         let place = PlaybackClaimRules.takeoverPosition(claim: claim("other", book, person: named), itemId: book,
                                                         ownDeviceId: "own", nowMs: Self.now, ownPerson: own)
         #expect(place == (taken ? 700 : nil))

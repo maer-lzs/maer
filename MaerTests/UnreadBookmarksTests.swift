@@ -77,7 +77,22 @@ struct UnreadBookmarksTests {
         let client = try #require(SubsonicClient(serverURL: stand.server.url().absoluteString, username: "hoerer", password: "geheim-42"))
         let restarted = SubsonicProvider(client: client)
         #expect(try await unread(restarted))
+        #expect(restarted.serverPlace(itemId: Self.album) == .unknown, "one refusal says that there is no place to lose")
         #expect(try await unread(restarted, later: 60), "a locked database reads as no bookmarks")
+    }
+
+    /// The general error above is forgotten at such a user as a fault of the
+    /// moment; a clear refusal is kept, and one alone still says nothing.
+    @Test("one clear refusal of a server that gave this user bookmarks does not say that nobody has a place there")
+    func oneClearRefusalAfterBookmarks() async throws {
+        let stand = try await stand(["getBookmarks": Self.elsewhere])
+        defer { stand.stop() }
+        #expect(try await !unread(stand.provider), "the precondition: they read once")
+        stand.refuse("getBookmarks", code: 70)
+        let client = try #require(SubsonicClient(serverURL: stand.server.url().absoluteString, username: "hoerer", password: "geheim-42"))
+        let restarted = SubsonicProvider(client: client)
+        #expect(try await unread(restarted))
+        #expect(restarted.serverPlace(itemId: Self.album) == .unknown, "one refusal says that there is no place to lose")
     }
 
     @Test("bookmarks unread at the open and read at the write: a place of another device in them is compared first, one of this device or none is not")

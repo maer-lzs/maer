@@ -41,7 +41,7 @@ struct ServerPlaceTests {
 
     @Test("a place nobody can speak for is asked like a kept one")
     func theUnknownIsAsked() {
-        #expect(ServerPlace.allCases.filter(\.isAsked) == [.kept, .unknown])
+        #expect(ServerPlace.allCases.filter { !$0.isAsked } == [.notKept])
     }
 }
 #endif
