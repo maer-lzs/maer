@@ -43,7 +43,7 @@ extension SourceFences {
         }
 
         static let wires: [Wire] = [
-            Wire(path: "Sources/Views/ResumeMessageBanner.swift", form: ".accessibilityHint(Text(LocalizedStringKey(Self.tapHint(leadsToDecision: hint.leadsToDecision, canDecide: onDecision != nil))))",
+            Wire(path: "Sources/Views/ResumeMessageBanner.swift", form: ".accessibilityHint(Text(LocalizedStringKey(Self.tapHint(leadsToDecision: hint.leadsToDecision, leadsToSources: hint.leadsToSources, canDecide: onDecision != nil))))",
                  promise: "the pill reads out what its tap does"),
             Wire(path: "Sources/ViewModels/PlayerCoordinator.swift", form: "self.notices = Self.appNotices() } followNetwork()",
                  promise: "the app's coordinator builds its channel and hears the network"),

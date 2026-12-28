@@ -31,9 +31,9 @@ extension SourceFences {
             Wire(ask: "NoticePlacement.linesUnderControls(shown: notices.shown, held: notices.held, pillHasRoom: pillHasRoom, error: error)",
                  places: ["ResumeMessageBanner.swift": 1]),
             Wire(ask: "ControlsNoticeLines(notices: coordinator.notices, error: viewModel.errorMessage)", places: ["PlayerView.swift": 1]),
-            // The pill takes only its own capsule; its tap opens the question
-            // or the log, and the log hangs on what stays when the pill goes.
-            Wire(ask: ".contentShape(shape) .onTapGesture { if Self.opensQuestion(hint, canDecide: onDecision != nil) { onDecision?() } else { showsLog = true } }",
+            // The pill takes only its own capsule; its tap opens the question,
+            // the switches of the sources or the log, and the log hangs on what stays when the pill goes.
+            Wire(ask: ".contentShape(shape) .onTapGesture { if Self.opensQuestion(hint, canDecide: onDecision != nil) { onDecision?() } else if hint.leadsToSources { SourcesLink.open() } else { showsLog = true } }",
                  places: ["ResumeMessageBanner.swift": 1]),
             Wire(ask: ".animation(.easeInOut(duration: 0.5), value: notices.shown) .sheet(isPresented: $showsLog)", places: ["ResumeMessageBanner.swift": 1]),
             // In the full player the pill takes the height of its sentence and
