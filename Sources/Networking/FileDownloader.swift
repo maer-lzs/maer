@@ -245,6 +245,15 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         !error.isCancellation && !(error is DownloadCancelledError)
     }
 
+    /// `ServerHeaders.end`, with time in the background until it is known:
+    /// between two tracks no transfer keeps the app awake.
+    @MainActor
+    private func endUnderTime(of request: URLRequest, server: ServerHeaderRule.Entry?) async throws -> URLRequest? {
+        let time = backgroundWork.begin("the end of a download's redirects") {}
+        defer { backgroundWork.end(time) }
+        return try await ServerHeaders.end(of: request, server: server)
+    }
+
     private func downloadOnce(
         request: URLRequest,
         to destination: URL,
@@ -271,7 +280,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         let rides = identified.url.map(SignInReach.rides) == true
         var movedOn = false
         if server != nil || rides {
-            guard let end = try await ServerHeaders.end(of: identified, server: server) else {
+            guard let end = try await endUnderTime(of: identified, server: server) else {
                 throw URLError(.cannotConnectToHost)
             }
             movedOn = end.url != identified.url

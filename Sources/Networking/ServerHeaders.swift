@@ -513,7 +513,8 @@ nonisolated enum ServerHeaders {
     /// came or it is no end, and its status. A GET asks for one byte. The
     /// length is not read: Jellyfin 10.7.7 names none to a HEAD. A song whose
     /// address carries the sign-in and whose own server answers in words has
-    /// its end there: the player asks it and fails as for any lost song.
+    /// its end at `url`, also where the words stand on a page the server led
+    /// to: the player and the download ask the song and refuse the words.
     private static func answeredEnd(of request: URLRequest, at url: URL, method: String,
                                     within limit: TimeInterval) async throws(SubsonicClient.SubsonicError) -> (end: URL?, status: Int?) {
         var probe = request
@@ -546,7 +547,7 @@ nonisolated enum ServerHeaders {
         let end = response.url ?? url
         guard !SubsonicSoundAnswer.counts(type: response.mimeType, asked: url) else { return (end, status) }
         Logger.library.notice("SERVERHEADERS end is no sound host=\(end.host ?? "-", privacy: .public)")
-        if rides, SignInReach.mayCarry(own: url, target: end) { return (end, status) }
+        if rides, SignInReach.mayCarry(own: url, target: end) { return (url, status) }
         // A page elsewhere, asked without the sign-in, stands in for the song.
         if let foreign { throw .redirected(foreign) }
         return (nil, status)

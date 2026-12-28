@@ -425,10 +425,11 @@ struct PlannedQueueTests {
         #expect(model.currentTime == 1, "playback stopped at \(model.currentTime) s, not at the start of the track it waited for")
         #expect(!model.isFinished, "the title was marked finished at a track it could not ask")
         // A later play asks the plan anew, and stops again while it cannot be had.
+        let before = Self.asks(origin, "/start-1.")
         model.sourceHint = nil
         model.play()
-        await waitFor { Self.asks(origin, "/start-1.") == 2 }
-        #expect(Self.asks(origin, "/start-1.") == 2, "the later play did not ask the plan anew")
+        await waitFor { Self.asks(origin, "/start-1.") > before }
+        #expect(Self.asks(origin, "/start-1.") > before, "the later play did not ask the plan anew")
         await waitFor { !model.isPlaying && model.sourceHint != nil }
         #expect(!model.isPlaying, "the later play stands at playing without a queue")
         #expect(model.sourceHint?.kind == .cannotPlay)

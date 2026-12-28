@@ -1489,12 +1489,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// Asks the plans of the track at `index` and the next ones
     /// (`StreamPlanner.window`): what playback needs soon, never all tracks
-    /// of a title at once. Each joins the queue as its plan lands.
+    /// of a title at once. Each joins the queue as its plan lands. An ask
+    /// that brought none, in a tunnel for one, is made again here: every new
+    /// track and a queue that ran out come by, and the track is not lost.
     private func planWindow(from index: Int) {
         guard let planner = streamPlanner else { return }
         let urls = StreamPlanner.window(from: index, count: tracks.count)
             .compactMap { resolveTrackURL(index: $0) }
             .filter { needsPlan($0) }
+        urls.forEach(planner.askAgainIfUnplanned)
         planner.planAhead(urls) { [weak self] in self?.appendPlannedTracks() }
     }
 
@@ -1640,6 +1643,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // A stream whose server has headers waits for its plan; it and
             // the tracks after it join the queue as plans land
             // (`appendPlannedTracks`).
+            // Behind the first one an ask that brought no plan is made again.
+            if index > startIndex, let url = resolveTrackURL(index: index) { streamPlanner?.askAgainIfUnplanned(url) }
             if let url = resolveTrackURL(index: index), awaitsPlan(url) {
                 queueAppendIndex = index
                 break

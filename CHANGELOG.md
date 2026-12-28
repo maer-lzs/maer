@@ -228,7 +228,8 @@ device. Now it does so on your other devices too.
 
 **A song that cannot be reached no longer stops the music.** Mär goes on with
 the next one and says so in a short notice. It stops, and says why, when there
-is no network or three songs in a row cannot be reached, also in Up Next.
+is no network or three songs in a row cannot be reached, also in Up Next. A song
+that was out of reach for a moment is tried again before its turn.
 
 **A chapter that cannot be loaded no longer plays another place.** When a chapter
 in Up Next, or the beginning of a book you start over, could not be loaded, the
