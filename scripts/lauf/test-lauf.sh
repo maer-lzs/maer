@@ -3664,10 +3664,14 @@ change MaerTests/SoundCurveTests.swift "// fourth" "A change over a gap"
 rm -f "$STUB/xcodebuild.log"; out_gap="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_gap=$?; ran_gap="$(part_suites)"; note_gap="$(notes_of HEAD)"
 git notes --ref=lauf remove "$full_at" >/dev/null 2>&1
 change MaerTests/SoundCurveTests.swift "// fifth" "A change without a full run"
-rm -f "$STUB/xcodebuild.log"; out_none="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_none=$?
+# An older full run of the cases above is a ground too: without any note
+# there is none, and the others come back for the cases below.
+notes_kept="$(git rev-parse refs/notes/lauf)"; git update-ref -d refs/notes/lauf
+rm -f "$STUB/xcodebuild.log"; out_none="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_none=$?; none_note="$(notes_of HEAD)"
+git update-ref refs/notes/lauf "$notes_kept"
 if [ $rc_gap = 0 ] && [ "$ran_gap" = FenceTests,FourButtonsTests,PlaybackSkipTests,PlayerToolsTests,SoundCurveTests ] \
     && echo "$note_gap" | grep -q " seit=$full_at voll=$full_at " \
-    && [ $rc_none != 0 ] && echo "$out_none" | grep -q "voller Lauf verlangt" && [ -z "$(notes_of HEAD)" ] && [ ! -e "$STUB/xcodebuild.log" ]; then
+    && [ $rc_none != 0 ] && echo "$out_none" | grep -q "voller Lauf verlangt" && [ -z "$none_note" ] && [ ! -e "$STUB/xcodebuild.log" ]; then
     ok "233 a chain counts only without a gap down to its full run"
 else fail "233 a chain counts only without a gap down to its full run" "rc=$rc_gap/$rc_none ran=$ran_gap note=$note_gap $out_gap $out_none"; fi
 # 234. A nachlauf that was cut short, or in which a suite it chose did not
