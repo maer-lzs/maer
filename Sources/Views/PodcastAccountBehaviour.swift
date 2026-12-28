@@ -46,7 +46,7 @@ struct PodcastAccountBehaviour: View {
             } header: {
                 Text(verbatim: "Audiobookshelf")
             } footer: {
-                Text("New subscriptions are created on your Audiobookshelf server and sync across devices. Off = local only, this device. Auto-save stores a streamed feed episode on the server after ~30 s so its progress syncs there too.")
+                Text("New podcasts go to your Audiobookshelf server. When this is off, Mär loads them itself, and iCloud or Mär Sync keeps them the same on your devices. Auto-save lets the server download an episode it does not have after about 30 seconds of play, so your progress counts there too.")
             }
         }
         if gpodderEnabled {

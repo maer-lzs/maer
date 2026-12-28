@@ -5797,7 +5797,7 @@
         }
       }
     },
-    "An audiobook you start and the books in Continue Listening download in full on Wi-Fi. When the space is full, the book you have not listened to for longest is removed. A book is removed a day after you finish it. With less than 2 GB free, Mär downloads nothing. Books you downloaded yourself never count and stay." : {
+    "An audiobook you start and the books in Keep Listening download in full on Wi-Fi. When the space is full, the book you have not listened to for longest is removed. A book is removed a day after you finish it. With less than 2 GB free, Mär downloads nothing. Books you downloaded yourself never count and stay." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -5807,19 +5807,19 @@
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "Un audiolibro que empiezas y los libros de Seguir escuchando se descargan completos con Wi-Fi. Cuando el espacio se llena, se elimina el libro que llevas más tiempo sin escuchar. Un libro se elimina un día después de terminarlo. Con menos de 2 GB libres, Mär no descarga nada. Los libros que has descargado tú nunca cuentan y se quedan."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "new",
             "value" : "Un livre audio que vous commencez et les livres de Reprendre l’écoute sont téléchargés en entier en Wi-Fi. Quand l’espace est plein, le livre que vous n’avez pas écouté depuis le plus longtemps est supprimé. Un livre est supprimé un jour après que vous l’avez terminé. Avec moins de 2 Go libres, Mär ne télécharge rien. Les livres que vous avez téléchargés vous-même ne comptent jamais et restent."
           }
         },
         "it" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "Un audiolibro che inizi e i libri in Continua ad ascoltare vengono scaricati per intero tramite Wi-Fi. Quando lo spazio è pieno, viene rimosso il libro che non ascolti da più tempo. Un libro viene rimosso un giorno dopo che l'hai finito. Con meno di 2 GB liberi, Mär non scarica nulla. I libri che hai scaricato tu non contano mai e restano."
           }
         }
@@ -21639,6 +21639,34 @@
         }
       }
     },
+    "New podcasts go to your Audiobookshelf server. When this is off, Mär loads them itself, and iCloud or Mär Sync keeps them the same on your devices. Auto-save lets the server download an episode it does not have after about 30 seconds of play, so your progress counts there too." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Podcasts kommen auf deinen Audiobookshelf-Server. Ist das aus, lädt Mär sie selbst, und iCloud oder Mär Sync hält sie auf deinen Geräten gleich. Beim Sichern lädt der Server eine Folge, die er noch nicht hat, nach etwa 30 Sekunden Hören, und dein Hörstand gilt auch dort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "New podcasts go to your Audiobookshelf server. When this is off, Mär loads them itself, and iCloud or Mär Sync keeps them the same on your devices. Auto-save lets the server download an episode it does not have after about 30 seconds of play, so your progress counts there too."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "New podcasts go to your Audiobookshelf server. When this is off, Mär loads them itself, and iCloud or Mär Sync keeps them the same on your devices. Auto-save lets the server download an episode it does not have after about 30 seconds of play, so your progress counts there too."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "New podcasts go to your Audiobookshelf server. When this is off, Mär loads them itself, and iCloud or Mär Sync keeps them the same on your devices. Auto-save lets the server download an episode it does not have after about 30 seconds of play, so your progress counts there too."
+          }
+        }
+      }
+    },
     "New service key · tap to decide" : {
       "localizations" : {
         "de" : {
@@ -21747,34 +21775,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Nuovi dall'ultimo ascolto"
-          }
-        }
-      }
-    },
-    "New subscriptions are created on your Audiobookshelf server and sync across devices. Off = local only, this device. Auto-save stores a streamed feed episode on the server after ~30 s so its progress syncs there too." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue Abos werden auf deinem Audiobookshelf-Server angelegt und über alle Geräte synchronisiert. Aus = nur lokal, dieses Gerät. Auto-Sichern legt eine gestreamte Feed-Folge nach ~30 s am Server ab, damit ihr Fortschritt auch dort synct."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Las suscripciones nuevas se crean en tu servidor Audiobookshelf y se sincronizan entre dispositivos. Desactivado = solo local, en este dispositivo. El guardado automático almacena en el servidor un episodio de feed reproducido en streaming tras unos 30 s, para que su progreso también se sincronice allí."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les nouveaux abonnements sont créés sur votre serveur Audiobookshelf et se synchronisent entre appareils. Désactivé = local uniquement, cet appareil. L’enregistrement automatique stocke un épisode de flux diffusé en streaming sur le serveur après environ 30 s pour que sa progression s’y synchronise aussi."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Le nuove iscrizioni vengono create sul tuo server Audiobookshelf e si sincronizzano tra i dispositivi. Disattivato = solo in locale, su questo dispositivo. Il salvataggio automatico salva sul server un episodio del feed in streaming dopo circa 30 s, così anche i suoi progressi si sincronizzano lì."
           }
         }
       }
@@ -47066,30 +47066,30 @@
         }
       }
     },
-    "Your playlists are full (%lld entries). They share the iCloud space with your podcast progress. Remove something first." : {
+    "Your playlists are full (%lld entries). Remove something first." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deine Playlists sind voll (%lld Einträge). Sie teilen sich den iCloud-Platz mit deinem Podcast-Fortschritt. Nimm zuerst etwas heraus."
+            "value" : "Deine Playlists sind voll (%lld Einträge). Nimm zuerst etwas heraus."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tus listas están llenas (%lld entradas). Comparten el espacio de iCloud con el progreso de tus podcasts. Elimina algo primero."
+            "state" : "new",
+            "value" : "Your playlists are full (%lld entries). Remove something first."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vos playlists sont pleines (%lld éléments). Elles partagent l’espace iCloud avec la progression de vos podcasts. Retirez d’abord quelque chose."
+            "state" : "new",
+            "value" : "Your playlists are full (%lld entries). Remove something first."
           }
         },
         "it" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Le tue playlist sono piene (%lld voci). Condividono lo spazio iCloud con il progresso dei tuoi podcast. Prima rimuovi qualcosa."
+            "state" : "new",
+            "value" : "Your playlists are full (%lld entries). Remove something first."
           }
         }
       }

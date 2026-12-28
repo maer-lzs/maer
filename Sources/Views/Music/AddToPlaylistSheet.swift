@@ -386,10 +386,9 @@ final class PlaylistPresenter: ObservableObject {
         case .added:         return nil
         case .alreadyThere:  return String(localized: "Already in “\(listName)”.")
         case .limitReached(let limit):
-            // The limit is not a private quota: playlists and podcast progress
-            // share ONE iCloud budget, so the message must not suggest the
-            // playlists had a compartment of their own.
-            return String(localized: "Your playlists are full (\(limit) entries). They share the iCloud space with your podcast progress. Remove something first.")
+            // The limit is Mär's own and the same on every way between the
+            // devices (`MaerPlaylists.entryLimit`), so no way is named.
+            return String(localized: "Your playlists are full (\(limit) entries). Remove something first.")
         case .notQueueable:  return String(localized: "This cannot be added to a playlist.")
         // The title could go in; the list is what is missing.
         case .listGone:      return String(localized: "“\(listName)” no longer exists.")

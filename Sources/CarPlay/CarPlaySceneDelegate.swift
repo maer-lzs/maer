@@ -380,10 +380,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let continuedIds = await SharedRows.continueIds(limit: 10)
         let continued = await tiles(continuedIds.compactMap { session.playableItem(forId: $0) })
         if !continued.isEmpty {
-            rows.append(coverRow(String(localized: "Continue Listening"), continued) { [weak self] in
+            rows.append(coverRow(String(localized: "Keep Listening"), continued) { [weak self] in
                 let all = await SharedRows.continueIds(limit: reads.items())
                     .compactMap { session.playableItem(forId: $0) }
-                await self?.pushList(String(localized: "Continue Listening"), all, empty: .continueListening)
+                await self?.pushList(String(localized: "Keep Listening"), all, empty: .continueListening)
             })
         }
         let lists = SharedRows.playlists(at: .start)
@@ -789,7 +789,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var sections: [CPListSection] = []
         let continued = library.continueListening.map(\.item)
         if !continued.isEmpty {
-            sections.append(await section(String(localized: "Continue Listening"),
+            sections.append(await section(String(localized: "Keep Listening"),
                                           continued.prefix(CarPlayLayout.sectionLimit)))
         }
         sections += await listSections(at: .library)
@@ -804,7 +804,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let continued = await SharedRows.continueEpisodeIds(limit: CarPlayLayout.sectionLimit)
             .compactMap { session.playableItem(forId: $0) }
         if !continued.isEmpty {
-            sections.append(await section(String(localized: "Continue Listening"), continued[...]))
+            sections.append(await section(String(localized: "Keep Listening"), continued[...]))
         }
         sections += await listSections(at: .podcasts)
         let queue = upNextItems()

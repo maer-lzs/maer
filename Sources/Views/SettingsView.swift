@@ -846,7 +846,7 @@ struct SettingsView: View {
         } header: {
             Text("Download Automatically")
         } footer: {
-            Text("An audiobook you start and the books in Continue Listening download in full on Wi-Fi. When the space is full, the book you have not listened to for longest is removed. A book is removed a day after you finish it. With less than 2 GB free, Mär downloads nothing. Books you downloaded yourself never count and stay.")
+            Text("An audiobook you start and the books in Keep Listening download in full on Wi-Fi. When the space is full, the book you have not listened to for longest is removed. A book is removed a day after you finish it. With less than 2 GB free, Mär downloads nothing. Books you downloaded yourself never count and stay.")
         }
     }
 
