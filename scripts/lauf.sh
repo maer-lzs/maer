@@ -52,10 +52,22 @@
 #                                         the one way to a tag and to main:
 #                                         the commit is the GitSHA of the
 #                                         uploaded build, on origin/dev, with
-#                                         the note of the final run (a commit
-#                                         from before this script needs none),
+#                                         the notes of the final run and of
+#                                         the documents (a commit from before
+#                                         this script needs none),
 #                                         the tag new, main only forward to it;
 #                                         origin only, never another remote
+#   dokumente bogen [commit] [--nach OLD] the sheet of the check of every
+#                                         document at the commit: one line per
+#                                         file of docs/documents.txt with its
+#                                         version and an open verdict; --nach
+#                                         takes over what an older sheet says
+#                                         about files that are unchanged
+#   dokumente vermerk <sheet> [commit]    sets the note of the documents from
+#                                         a sheet without a gap; for whoever
+#                                         takes the work off, not for whoever
+#                                         built it
+#   dokumente senden                      sends the notes of the documents
 #   aufraeumen [Zweig ...]                deletes branches on the server that
 #                                         dev holds whole and no worktree
 #                                         holds; without a name shows them
@@ -78,7 +90,9 @@
 # Limits, named: the pre-push hook knows this script by LAUF_PUSH=1, and a
 # note under refs/notes/lauf can be written by hand with git notes add. Both
 # can be faked; the hook keeps the habit, not a will. The notes are pushed,
-# so whoever reviews reads them.
+# so whoever reviews reads them. The note of the documents proves that every
+# file was given a verdict, not that its text is right, and nothing here tells
+# who set it: all work under one git identity.
 # A ground of nachlauf that lies far back stays one, as long as the selection
 # finds everything in between; what it misses, the full run of the night finds.
 # A green commit in between needs no note under a head with that of a full run
@@ -118,6 +132,10 @@ NM="${LAUF_NM:-xcrun nm}"
 DEMANGLE="${LAUF_DEMANGLE:-xcrun swift-demangle --simplified}"
 STRINGS="${LAUF_STRINGS:-strings}"
 NOTES=refs/notes/lauf
+DOC_NOTES=refs/notes/dokumente
+DOC_LIST=docs/documents.txt
+# The one file of the project a version stamp changes beside documents.
+STAMPED=Maer.xcodeproj/project.pbxproj
 AUSWAHL="python3 -I $ROOT/scripts/lauf/auswahl.py"
 ROTE="python3 -I $ROOT_OF_SCRIPT/lauf/rote.py"
 
@@ -1217,9 +1235,17 @@ write_note() {
 # A note line at the commit whose kind is one of the given and whose tree is
 # the commit's tree. Prints why when there is none. Returns 2 when git did
 # not say: a commit without a note ends git notes show with 1, a failure
-# with more.
+# with more. The kind dokumente asks for the note of the documents instead,
+# which lies under a name of its own.
 note_ok() {
     local commit="$1" kinds="$2" runtimes="${3:-}" notes tree rc
+    if [ "$kinds" = dokumente ]; then
+        notes="$(git notes --ref=dokumente show "$commit" 2>/dev/null)"; rc=$?
+        [ $rc -le 1 ] || { unmeasured "notes show"; return 2; }
+        [ -n "$notes" ] || { echo "kein Vermerk der Dokumente am Commit $(short "$commit")"; return 1; }
+        documents_judged "$commit" "$notes"
+        return
+    fi
     notes="$(git notes --ref=lauf show "$commit" 2>/dev/null)"; rc=$?
     [ $rc -le 1 ] || { unmeasured "notes show"; return 2; }
     [ -n "$notes" ] || { echo "kein Vermerk am Commit $(short "$commit")"; return 1; }
@@ -1246,6 +1272,99 @@ note_ok() {
     if [ -n "$unstaged" ]; then echo "der Vermerk am Commit $(short "$commit") nennt keine Zaeune und Regeln (zaeune=, regeln=): sein Lauf hat sie nicht gefragt"; return 1; fi
     echo "kein Vermerk der Art ($kinds${runtimes:+, $runtimes}) am Commit $(short "$commit")"
     return 1
+}
+
+# The documents of a commit as its own list names them, one line each:
+# <version> <kind> <path>. Returns 1 with the reason for a commit without the
+# list, an empty list and an entry without a file, 2 not measured.
+documents_at() { # <commit>
+    local tree list listed
+    tree="$(git ls-tree -r "$1")" || { unmeasured ls-tree; return 2; }
+    echo "$tree" | grep -q "[[:space:]]$DOC_LIST\$" || { echo "der Commit $(short "$1") hat kein Verzeichnis $DOC_LIST"; return 1; }
+    list="$(git show "$1:$DOC_LIST")" || { unmeasured show; return 2; }
+    listed="$(awk 'NR == FNR { split($0, half, "\t"); split(half[1], part, " "); version[half[2]] = part[3]; next }
+        /^[ \t]*(#|$)/ { next }
+        { kind = $1; path = $0; sub(/^[^ ]+ +/, "", path); print (path in version ? version[path] : "-"), kind, path }' \
+        <(echo "$tree") <(echo "$list"))"
+    [ -n "$listed" ] || { echo "das Verzeichnis $DOC_LIST am Commit $(short "$1") ist leer"; return 1; }
+    if echo "$listed" | grep -q '^- '; then
+        echo "$DOC_LIST nennt am Commit $(short "$1") Dateien, die es nicht gibt: $(echo "$listed" | sed -n 's/^- [^ ]* //p' | paste -sd ',' -)"; return 1
+    fi
+    echo "$listed"
+}
+# Whether the project file differs between two commits in nothing but the
+# numbers of the version stamp.
+only_stamped() { # <commit> <commit>
+    local one other
+    one="$(git show "$1:$STAMPED")" || return 1
+    other="$(git show "$2:$STAMPED")" || return 1
+    unstamped() { sed -E 's/^([[:space:]]*(MARKETING_VERSION|CURRENT_PROJECT_VERSION) = )[0-9.]+;$/\1;/' <<< "$1"; }
+    [ "$(unstamped "$one")" = "$(unstamped "$other")" ]
+}
+# The paths of code that differ between two commits: every path that is no
+# document of the list at the second one, tests and tools included. Left out
+# are a document that went and the version stamp. Returns 2 not measured.
+code_between() { # <commit> <commit> <documents of the second>
+    local changed before path rc
+    changed="$(git diff --no-renames --name-status "$1" "$2")" || { unmeasured diff; return 2; }
+    before="$(documents_at "$1")"; rc=$?
+    case $rc in 1) before="";; 2) echo "$before"; return 2;; esac
+    awk '{ mark = $1; path = $0; sub(/^[^ ]+ [^ ]+ /, "", path) }
+        FILENAME == ARGV[1] { now[path] = 1; next }
+        FILENAME == ARGV[2] { before[path] = 1; next }
+        { path = $0; sub(/^[^\t]*\t/, "", path) }
+        path != "" && !(path in now) && !(mark == "D" && path in before) { print path }' \
+        <(echo "$3") <(echo "$before") <(echo "$changed") | while read -r path; do
+        if [ "$path" = "$STAMPED" ] && only_stamped "$1" "$2"; then continue; fi
+        echo "$path"
+    done
+}
+# The judgement of the text of a note of the documents at a commit: its first
+# line says up to which commit the code was read, since which one, and the
+# tree; below it one line per document with verdict and version. It holds when
+# every document of the list stands in it with the version the commit has and
+# no code came after the commit that was read. Prints why not.
+documents_judged() { # <commit> <text>
+    local commit="$1" head rest tree listed gaps read code rc
+    head="$(sed -n 1p <<< "$2")"; rest="$(sed 1d <<< "$2" | grep .)"
+    if ! echo "$head" | grep -qE '^dokumente gelesen=[0-9a-f]{40} seit=([0-9a-f]{40}|anfang) baum=[0-9a-f]{40} datum=[0-9T:-]+$' \
+        || echo "$rest" | grep -qvE '^(stimmt|berichtigt) [0-9a-f]{40} .'; then
+        echo "der Vermerk der Dokumente am Commit $(short "$commit") ist nicht lesbar"; return 1
+    fi
+    tree="$(git rev-parse "$commit^{tree}")" || { unmeasured rev-parse; return 2; }
+    listed="$(documents_at "$commit")"; rc=$?
+    [ $rc = 0 ] || { echo "$listed"; return $rc; }
+    gaps="$(awk '{ version = $1; path = $0; sub(/^[^ ]+ [^ ]+ /, "", path) }
+        FILENAME == ARGV[1] { checked[path] = $2; next }
+        !(path in checked) { missing = missing (missing ? ", " : "") path; next }
+        checked[path] != version { changed = changed (changed ? ", " : "") path }
+        END { if (missing) print "nicht geprueft: " missing; if (changed) print "nach der Pruefung geaendert: " changed }' \
+        <(echo "$rest") <(echo "$listed"))"
+    [ -z "$gaps" ] || { echo "$gaps"; return 1; }
+    echo "$head" | grep -q "baum=$tree" || { echo "der Vermerk der Dokumente gehoert zu einem anderen Inhalt als dem des Commits $(short "$commit")"; return 1; }
+    read="$(echo "$head" | sed -E 's/.*gelesen=([0-9a-f]+).*/\1/')"
+    git merge-base --is-ancestor "$read" "$commit" 2>/dev/null; rc=$?
+    [ $rc -le 1 ] || { unmeasured "merge-base am gelesenen Commit $read"; return 2; }
+    [ $rc = 0 ] || { echo "der gelesene Commit $(short "$read") liegt nicht vor $(short "$commit")"; return 1; }
+    code="$(code_between "$read" "$commit" "$listed")"; rc=$?
+    [ $rc = 0 ] || { echo "$code"; return 2; }
+    [ -z "$code" ] || { echo "nach dem gelesenen Commit $(short "$read") kam Code dazu: $(echo "$code" | head -5 | paste -sd ',' - | sed 's/,/, /g')$([ "$(echo "$code" | wc -l)" -le 5 ] || echo " und $(($(echo "$code" | wc -l) - 5)) weitere")"; return 1; }
+}
+# Up to which commit the code was read at the last check: that of the nearest
+# commit behind this one whose note of the documents holds, or anfang.
+documents_since() { # <commit>
+    local noted behind text c rc
+    noted="$(git notes --ref=dokumente list)" || { unmeasured "notes list"; return 2; }
+    behind="$(git rev-list "$1")" || { unmeasured rev-list; return 2; }
+    for c in $(echo "$behind" | sed 1d | grep -Fxf <(echo "$noted" | sed -n 's/.* //p')); do
+        note_ok "$c" dokumente >/dev/null; rc=$?
+        [ $rc -ne 2 ] || { unmeasured "am Vermerk der Dokumente von $(short "$c")"; return 2; }
+        [ $rc = 0 ] || continue
+        text="$(git notes --ref=dokumente show "$c")" || { unmeasured "notes show"; return 2; }
+        sed -nE '1s/.*gelesen=([0-9a-f]+).*/\1/p' <<< "$text"
+        return 0
+    done
+    echo anfang
 }
 
 # A red note at the commit's tree that proves a red at the behaviour: it
@@ -1902,10 +2021,75 @@ vor-dem-skript)
     ;;
 vermerk)
     # For the pre-push hook: the judgement of note_ok, the one judge of a
-    # note, with its reason. vermerk <commit> <kinds> [runtimes]
+    # note, with its reason. vermerk <commit> <kinds> [runtimes], or
+    # vermerk <commit> dokumente for the note of the documents.
     [ -n "${1:-}" ] && [ -n "${2:-}" ] || stop "vermerk <commit> <arten> [laufzeiten]" 2
     commit="$(git rev-parse --verify -q "$1^{commit}")" || answer 1 "kein Commit: $1" vermerk "$@"
     why="$(note_ok "$commit" "$2" "${3:-}")"; answer $? "$why" vermerk "$@"
+    ;;
+dokumente)
+    what="${1:-}"; shift || true
+    case "$what" in
+    bogen)
+        at=HEAD; old=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --nach) old="${2:-}"; [ -f "$old" ] || stop "kein Bogen: $old" 2; shift;;
+                *) at="$1";;
+            esac
+            shift
+        done
+        commit="$(git rev-parse --verify -q "$at^{commit}")" || stop "kein Commit: $at" 2
+        listed="$(documents_at "$commit")" || stop "$listed"
+        since="$(documents_since "$commit")" || stop "$since" 2
+        echo "# Bogen der Dokumente am Commit $commit"
+        echo "# Je Zeile: Urteil (stimmt, berichtigt; offen ist keines), Fassung, Art, Datei."
+        echo "# gelesen: der Commit, bis zu dem der Code gelesen ist."
+        if [ "$since" = anfang ]; then
+            echo "# Seit: anfang, es gibt noch keine geprueften Dokumente. Alles ist zu lesen."
+        else
+            code="$(code_between "$since" "$commit" "$listed")" || stop "$code" 2
+            changed="$(git diff --no-renames --name-only "$since" "$commit")" || stop "$(unmeasured diff)" 2
+            changed="$(echo "$changed" | grep -Fxf <(echo "$listed" | cut -d' ' -f3-))"
+            # git: the words of the sheet, no call.
+            echo "# Seit: $since, der bei der letzten Pruefung gelesene Commit. Zu lesen: git diff $(short "$since") $(short "$commit")"
+            echo "# Code seither: $(echo "$code" | grep -c .) Dateien. Dokumente geaendert: $(echo "${changed:-keines}" | paste -sd ' ' -)"
+        fi
+        read=""; [ -z "$old" ] || read="$(sed -n 's/^gelesen //p' "$old")"
+        echo "gelesen ${read:-offen}"
+        awk 'FILENAME == ARGV[1] { if ($1 == "stimmt" || $1 == "berichtigt") { line = $0; sub(/^[^ ]+ /, "", line); said[line] = $1 }; next }
+            { print ($0 in said ? said[$0] : "offen"), $0 }' "${old:-/dev/null}" <(echo "$listed")
+        ;;
+    vermerk)
+        sheet="${1:-}"; at="${2:-HEAD}"
+        [ -f "$sheet" ] || stop "dokumente vermerk <bogen> [commit]" 2
+        clean_tree || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
+        commit="$(git rev-parse --verify -q "$at^{commit}")" || stop "kein Commit: $at" 2
+        lines="$(grep -vE '^[[:space:]]*(#|$)' "$sheet")"
+        read="$(echo "$lines" | sed -n 's/^gelesen //p')"
+        [ "$(echo "$read" | grep -c .)" = 1 ] && [ "$read" != offen ] || stop "der Bogen nennt nicht, bis zu welchem Commit der Code gelesen ist (Zeile gelesen)"
+        read="$(git rev-parse --verify -q "$read^{commit}")" || stop "der Bogen nennt keinen Commit, bis zu dem der Code gelesen ist"
+        lines="$(echo "$lines" | grep -v '^gelesen ')"
+        open="$(echo "$lines" | sed -nE 's/^offen [0-9a-f]+ [a-z]+ //p' | paste -sd ',' - | sed 's/,/, /g')"
+        [ -z "$open" ] || stop "ohne Urteil: $open"
+        odd="$(echo "$lines" | grep -vE '^(stimmt|berichtigt) [0-9a-f]{40} [a-z]+ .' | head -1)"
+        [ -z "$odd" ] || stop "Zeile des Bogens nicht lesbar: $odd"
+        since="$(documents_since "$commit")" || stop "$since" 2
+        tree="$(git rev-parse "$commit^{tree}")" || stop "git rev-parse scheiterte: kein Vermerk ohne den Baum des Commits" 2
+        text="dokumente gelesen=$read seit=$since baum=$tree datum=$(date +%Y-%m-%dT%H:%M:%S)
+$(echo "$lines" | sed -E 's/^([a-z]+ [0-9a-f]+) [a-z]+ /\1 /')"
+        why="$(documents_judged "$commit" "$text")" || stop "kein Vermerk der Dokumente: $why"
+        # A second check of the same commit takes the place of the first,
+        # which stays in the history of the notes.
+        git notes --ref=dokumente add -f -F - "$commit" <<< "$text" 2>/dev/null || stop "git notes scheiterte: kein Vermerk" 2
+        say "Vermerk der Dokumente an $(short "$commit"): $(echo "$lines" | wc -l | tr -d ' ') Dateien, $(echo "$lines" | grep -c '^berichtigt ') berichtigt, Code gelesen bis $(short "$read"), seit $(short "$since")"
+        ;;
+    senden)
+        LAUF_PUSH=1 git push -q origin "$DOC_NOTES:$DOC_NOTES" || stop "der Vermerk der Dokumente ging nicht zum Server"
+        say "der Vermerk der Dokumente ist am Server"
+        ;;
+    *) stop "dokumente bogen [Commit] [--nach Bogen] | vermerk <Bogen> [Commit] | senden" 2;;
+    esac
     ;;
 release)
     tag="${1:-}"; build="${2:-}"; shift 2 2>/dev/null || stop "release <tag> <build> [--sha S] [--main]" 2
@@ -1940,6 +2124,9 @@ release)
     git merge-base --is-ancestor "$commit" origin/dev || stop "$(short "$commit") liegt nicht auf origin/dev"
     if ! before_the_script "$commit"; then
         why="$(note_ok "$commit" abschluss 27,18.6)" || stop "release verlangt den Vermerk des vollen Laufs auf 27 und 18.6: $why"
+        # git: a server without these notes leaves the ones here to be judged.
+        git fetch -q origin "$DOC_NOTES:$DOC_NOTES" 2>/dev/null
+        why="$(note_ok "$commit" dokumente)" || stop "release verlangt den Vermerk der Dokumente: $why"
     fi
     # git: a failure goes on to git tag below, which refuses a tag that is there.
     git rev-parse -q --verify "refs/tags/$tag" >/dev/null && stop "der Tag $tag ist hier schon da"
@@ -1958,5 +2145,5 @@ release)
     say "$tag an $(short "$commit")${main:+, main ebenso}, nur nach origin"
     ;;
 *)
-    stop "lauf.sh auswahl | voll | abschluss | verteilt | nachlauf [Commit] | grundlage <Protokoll> [Log ...] | nacht | texte | zwischen | rotbeweis [Commit] | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
+    stop "lauf.sh auswahl | voll | abschluss | verteilt | nachlauf [Commit] | grundlage <Protokoll> [Log ...] | nacht | texte | zwischen | rotbeweis [Commit] | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | dokumente <bogen|vermerk|senden> | aufraeumen [Zweig ...]" 2;;
 esac

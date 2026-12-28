@@ -1,0 +1,37 @@
+# Every document of this repository and its kind, one per line: <kind> <path>.
+# Kinds: nutzer (for people who use the app), technik (how it is built),
+# recht (licences and rights), haus (instructions for the work here).
+# What a document is, says the rule in DocumentListFenceTests (tools/fences).
+# A page stands beside its translations. main and a tag go out only when each
+# of these files is checked: scripts/lauf.sh dokumente.
+nutzer README.md
+nutzer README.de.md
+nutzer CHANGELOG.md
+nutzer docs/features.md
+nutzer docs/features.de.md
+nutzer docs/home-and-away.md
+nutzer docs/home-and-away.de.md
+nutzer docs/home-and-away.fr.md
+nutzer docs/privacy.md
+nutzer docs/privacy.de.md
+nutzer docs/sync-and-sign-in.md
+nutzer docs/sync-and-sign-in.de.md
+nutzer site/l/index.html
+nutzer site/l/l.js
+technik docs/architecture.md
+technik docs/architecture.de.md
+technik docs/endpoints.md
+technik docs/endpoints.de.md
+technik docs/components.md
+technik docs/maer-sync-contract.md
+technik docs/playlist-migration.md
+technik LiveActivityWidget/ANLEITUNG.md
+technik tools/nullstart-messung/README.md
+technik tools/watch-probe/README.md
+recht LICENSE
+recht LICENSE-ADDITIONAL-TERMS
+recht docs/EULA.md
+recht docs/katalog-rechtelage.md
+haus docs/app-keys.md
+haus docs/appstore.md
+haus docs/documents.txt
