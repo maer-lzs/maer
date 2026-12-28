@@ -109,6 +109,36 @@ struct CustomHeadersTests {
         return draft
     }
 
+    /// A tap arrives outside every task. A task-local value bound there ends
+    /// the app on iOS 18 as soon as an object of the main actor is freed
+    /// inside, as the sign-in frees the state of the account before: this
+    /// case then ends with the whole run.
+    @Test("The button of a sheet pressed outside a task runs inside one, with the headers on the screen, and may free an account's state")
+    @MainActor
+    func aPressOutsideATaskRunsInOne() async {
+        let keys = Keys()
+        let sheet = ServerHeaders.$witness.withValue(keys.keys()) {
+            Self.sheet(opened: "", saved: "", types: ["https://first.example"], entering: [Self.row("X-Gate", "mine")])
+        }
+        let seen: (pressedInATask: Bool, runsInATask: Bool, headers: [ServerHeaderRule.Header]?) = await withCheckedContinuation { done in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let pressed = withUnsafeCurrentTask { $0 != nil }
+                    var draft = sheet
+                    var before: SubsonicAccountState? = SubsonicAccountState(account: "one")
+                    draft.trying(at: "https://first.example") {
+                        #expect(before != nil)
+                        before = nil
+                        done.resume(returning: (pressed, withUnsafeCurrentTask { $0 != nil }, ServerHeaders.attempt?.headers))
+                    }
+                }
+            }
+        }
+        #expect(!seen.pressedInATask, "the press must come from outside, as a tap does")
+        #expect(seen.runsInATask, "the button ran outside a task")
+        #expect(seen.headers == [.init(name: "X-Gate", value: "mine")], "the attempt carries other headers than the screen shows")
+    }
+
     /// The sheet's button at `address`, and the server took the sign-in.
     @MainActor
     private static func signIn(_ draft: inout CustomHeadersDraft, at address: String) {
