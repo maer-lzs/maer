@@ -216,7 +216,7 @@ struct SubsonicClient {
         self.keyTransportIsSafe = keyTransportIsSafe
     }
 
-    enum SubsonicError: LocalizedError, Equatable, ReportedStatus, SaysForeignRedirect {
+    nonisolated enum SubsonicError: LocalizedError, Equatable, ReportedStatus, SaysForeignRedirect {
         case badURL
         case network
         /// A write the server applies each time it arrives, and which

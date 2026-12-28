@@ -438,11 +438,11 @@ struct ServerHeadersWayTests {
         let keys = headers(port: port)
         let track = try #require(URL(string: "http://127.0.0.1:\(port)/track"))
         let base = try #require(URL(string: "http://127.0.0.1:\(port)"))
-        let (plan, end) = await ServerHeaders.$witness.withValue(keys.keys()) { () async -> (ServerHeaders.Stream, URLRequest?) in
+        let (plan, end) = try await ServerHeaders.$witness.withValue(keys.keys()) { () async throws -> (ServerHeaders.Stream, URLRequest?) in
             let plan = await ServerHeaders.stream(for: track, sourceHeaders: [:])
             let entries = ServerHeaders.entries() ?? []
             guard let server = ServerHeaderRule.entry(for: base, in: entries) else { return (plan, URLRequest(url: base)) }
-            return (plan, await ServerHeaders.end(of: ServerHeaderRule.applied(URLRequest(url: track), entries: entries), server: server))
+            return (plan, try await ServerHeaders.end(of: ServerHeaderRule.applied(URLRequest(url: track), entries: entries), server: server))
         }
         #expect(plan == .unanswered, "an end that cannot be asked planned the stream: \(plan)")
         #expect(end == nil, "an end that cannot be asked gave a request: \(String(describing: end))")

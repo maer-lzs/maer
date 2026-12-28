@@ -153,7 +153,7 @@ struct JellyfinHeadTests {
         let server = try await LoopbackServer.start { _ in .answer(.file(Self.sound, type: "audio/mpeg")) }
         defer { server.stop() }
         let url = server.url(path)
-        #expect(await ServerHeaders.endAddress(of: URLRequest(url: url)) == url)
+        #expect(try await ServerHeaders.endAddress(of: URLRequest(url: url)) == url)
         #expect(server.requests.map(\.method) == ["GET"] && server.requests.first?.header("Range") == "bytes=0-0")
     }
 }

@@ -39,6 +39,7 @@ struct AddressSignInRedirectTests {
                        "https://cdn.example/0A1B/1.mp3", "https://cdn.example/listener/1.mp3?x=0a1b", "https://salt@cdn.example/1.mp3",
                        "https://cdn.example/1.mp3?x=salty", "https://cdn.example/go?to=https%253A%252F%252Fa.example%252F%253Ft%253D0a1b"] {
             #expect(SignInReach.next(from: token, to: try Self.url(handed)) == nil, "\(handed) carries a part of the sign-in")
+            #expect(SignInReach.handsOn(from: token, to: try Self.url(handed)))
         }
         #expect(SignInReach.next(from: key, to: try Self.url("https://cdn.example/1.mp3?token=key7")) == nil)
         #expect(SignInReach.next(from: key, to: try Self.url("https://cdn.example/key7/1.mp3")) == nil)
@@ -51,13 +52,16 @@ struct AddressSignInRedirectTests {
         // The part of the sign-in itself goes, and nothing beside it.
         #expect(SignInReach.next(from: token, to: try Self.url("https://cdn.example/listener/1.mp3?u=Listener&s=9&signature=ff"))
                 == URL(string: "https://cdn.example/listener/1.mp3?s=9&signature=ff"))
+        let sent = try Self.url("https://cdn.example/rest/stream.view?id=1&\(Self.signedIn)")
+        #expect(SignInReach.handsOn(from: token, to: sent), "a song is not asked there, not even without it")
+        #expect(SignInReach.server(of: token) == URL(string: "https://music.example/base"))
         let plain = try Self.url("http://music.example/rest/stream.view?id=1&\(Self.signedIn)"), up = try Self.url("https://music.example/rest/stream.view")
         #expect(SignInReach.next(from: plain, to: up) == up, "the way up to https")
         for foreign in ["https://pod.example/e.mp3?t=1&s=2&u=3", "https://pod.example/rest/e.mp3?token=1",
                         "https://music.example/rest/stream.view?id=1"] {
             let address = try Self.url(foreign), target = try Self.url("https://cdn.example/e.mp3?t=1")
             #expect(!SignInReach.rides(in: address), "\(foreign) carries no sign-in of ours")
-            #expect(SignInReach.next(from: address, to: target) == target)
+            #expect(SignInReach.next(from: address, to: target) == target && !SignInReach.handsOn(from: address, to: target))
         }
     }
 
@@ -329,7 +333,7 @@ struct AddressSignInRedirectTests {
         let asked = request
         let end = try await ServerHeaders.$witness.withValue(GateHeader.headers(port: Int(server.port)).keys()) {
             let entry = try #require(ServerHeaders.outgoing().flatMap { ServerHeaderRule.entry(for: server.url(), in: $0) })
-            return await ServerHeaders.end(of: asked, server: entry)
+            return try await ServerHeaders.end(of: asked, server: entry)
         }
         let found = try #require(end)
         #expect(found.url?.path == "/elsewhere" && found.url?.host == host)

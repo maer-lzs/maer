@@ -12,7 +12,8 @@ import OSLog
 /// an ALBUM becomes one multi-track `LibraryItem`. Its songs are `tracks` and
 /// each song also gets a `chapter`, so the existing player treats "next chapter"
 /// as "next song" without any change. Auth rides in the stream/cover URLs
-/// (query params), so `streamAuthHeaders` stays empty.
+/// (query params), so `streamAuthHeaders` stays empty; a redirect of a song
+/// is asked for ahead, so they reach no other host (`SignInReach.rides`).
 @MainActor
 final class SubsonicProvider: AudioProvider, MusicProvider {
     static let shared = SubsonicProvider()

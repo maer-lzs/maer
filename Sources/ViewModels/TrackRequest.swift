@@ -24,6 +24,8 @@ nonisolated enum TrackRequest: Equatable, Sendable {
     /// The plan was asked and is not there, or the end of the stream could
     /// not be asked (`unanswered`).
     case waitsForPlan(unanswered: Bool, signInReadable: Bool)
+    /// The server sends the track where its sign-in may not go.
+    case refused(SubsonicClient.SubsonicError)
     /// A sign-in the address needs cannot be read now.
     case waitsForSignIn
 
@@ -35,9 +37,9 @@ nonisolated enum TrackRequest: Equatable, Sendable {
         guard let url else { return .noAddress }
         if url.isFileURL { return .local(url) }
         let readable = headers != nil
-        // A stream with server headers or a sign-in is asked as its plan
-        // says; every other stream at its address.
-        let needsPlan = serverNeedsPlan || headers?.isEmpty == false
+        // A stream with server headers or a sign-in, also one in its
+        // address, is asked as its plan says; every other at its address.
+        let needsPlan = serverNeedsPlan || headers?.isEmpty == false || SignInReach.rides(in: url)
         guard needsPlan else { return headers.map { .stream(url, headers: $0) } ?? .waitsForSignIn }
         switch plan {
         case nil:
@@ -46,6 +48,8 @@ nonisolated enum TrackRequest: Equatable, Sendable {
             return .waitsForPlan(unanswered: false, signInReadable: readable)
         case .unanswered:
             return .waitsForPlan(unanswered: true, signInReadable: readable)
+        case .refused(let error):
+            return .refused(error)
         case .plain:
             return headers.map { .stream(url, headers: $0) } ?? .waitsForSignIn
         case .resolved(let end, let planned):

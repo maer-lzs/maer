@@ -110,11 +110,12 @@ final class StreamPlanner {
     func forget(_ url: URL) { plans[url] = nil }
 
     /// An ask that brought no plan (nobody answered, or the sign-in could
-    /// not be read) holds nothing for the next one who needs the address:
-    /// it is asked again.
+    /// not be read, or the server sends it where the sign-in may not go)
+    /// holds nothing for the next one who needs the address: it is asked
+    /// again.
     func askAgainIfUnplanned(_ url: URL) {
         switch plans[url] {
-        case .unanswered, .waiting: plans[url] = nil
+        case .unanswered, .waiting, .refused: plans[url] = nil
         default: break
         }
     }

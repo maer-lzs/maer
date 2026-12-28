@@ -434,8 +434,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         firstProgress.send(id)
     }
     /// The last queue left out a track because the sign-in its stream needs
-    /// cannot be read now (before the first unlock): a start that ends
-    /// without a track says so in its own sentence.
+    /// cannot be read now (before the first unlock) or would leave its
+    /// server: a start that ends without a track says so in its own
+    /// sentence (`holdSentence`), and no song counts as lost.
     private var queueWaitedForSignIn = false
     /// How the streams of the title's tracks on a server with headers are
     /// asked (`StreamPlanner`); nil when no server has headers.
@@ -1183,8 +1184,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // sign-in that cannot be read now makes the plan wait: the track is
         // then not asked, like every stream of the source. A server with
         // headers plans the stream first (`ServerHeaders.stream`); a stream
-        // it leaves plain and whose source attaches a sign-in is planned by
-        // the end of its redirects (`SignInStream.plan`).
+        // it leaves plain and whose source attaches a sign-in, or whose
+        // address carries one, is planned by the end of its redirects
+        // (`SignInStream.plan`).
         let provider = self.provider
         let itemId = item.id
         let planner = StreamPlanner { [weak self] url in
@@ -1196,7 +1198,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 if self?.item?.id == itemId { self?.plannedSignIn[url] = sourceHeaders }
             }
             let byServer = await ServerHeaders.stream(for: url, sourceHeaders: sourceHeaders)
-            guard byServer == .plain, !sourceHeaders.isEmpty else { return byServer }
+            guard byServer == .plain, !sourceHeaders.isEmpty || SignInReach.rides(in: url) else { return byServer }
             return await SignInStream.plan(for: url, sourceHeaders: sourceHeaders, signIn: signIn)
         }
         streamPlanner = planner
@@ -1213,7 +1215,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             unbuiltLoad = (isOfflineFallback, restart, startIndex)
             failedBeforeProgress.send(item.id)
             cannotPlay(queueWaitedForSignIn
-                       ? unlockSentence
+                       ? holdSentence(at: startIndex)
                        : String(localized: "Audiobook could not be loaded."))
             return
         }
@@ -1413,12 +1415,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Whether the stream at this address is planned before it is built:
     /// its server has headers, or its source attaches a sign-in to it. Both
     /// would travel with a stream asset to wherever the address redirects.
-    /// An address that carries the sign-in itself is not asked ahead: the
-    /// player follows its redirects on its own, and the app sees none of
-    /// them (`SignInReach.next` holds only where the app follows).
+    /// So does the sign-in an address carries itself, as every address of a
+    /// Subsonic server does (`SignInReach.rides`).
     private func needsPlan(_ url: URL) -> Bool {
         guard !url.isFileURL else { return false }
-        if ServerHeaders.needsPlan(url) { return true }
+        if ServerHeaders.needsPlan(url) || SignInReach.rides(in: url) { return true }
         return provider.streamAuthHeaders(forItemId: self.item?.id ?? "", to: url)?.isEmpty == false
     }
 
@@ -1465,7 +1466,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// `unanswered`: the end of the track's stream could not be asked; the
     /// next play rebuilds through `rebuildAfterLoadFailure`, which asks it
     /// again.
-    private func stopWaitingForPlan(at index: Int, unanswered: Bool = false) {
+    /// `asked`: the track that holds it, where that is another one.
+    private func stopWaitingForPlan(at index: Int, asked: Int? = nil, unanswered: Bool = false) {
         waitsForPlannedTrack = false
         if unanswered, goesPastTheSong(at: index, cause: .unknown) { return }
         loadFailureNoted = true
@@ -1478,7 +1480,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if unanswered {
             cannotPlay(String(localized: "Could not load. Tap play to try again."))
         } else {
-            cannotPlay(unlockSentence)
+            cannotPlay(holdSentence(at: asked ?? index))
         }
     }
 
@@ -1525,11 +1527,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 // this pass plays first, and its end asks again.
                 if waitsForPlannedTrack, last == nil { stopWaitingForPlan(at: waitedFor, unanswered: unanswered) }
                 break queue
-            case .waitsForSignIn:
-                // A track whose sign-in cannot be read now is not skipped:
-                // the queue waits before it, a queue that ran out stops
-                // there, and the book does not end at the track before it.
-                if waitsForPlannedTrack, last == nil { stopWaitingForPlan(at: waitedFor) }
+            case .waitsForSignIn, .refused:
+                // A track whose sign-in cannot be read now, or is not to go
+                // where the server sends it, is not skipped: the queue
+                // waits before it, a queue that ran out stops there, and
+                // the book does not end at the track before it.
+                if waitsForPlannedTrack, last == nil { stopWaitingForPlan(at: waitedFor, asked: index) }
                 break queue
             case .noAddress, .local, .stream:
                 break
@@ -1724,6 +1727,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // Not built at an address whose redirects are unknown; the
             // rebuild after the failure asks the end again.
             Logger.player.notice("PLAY not requested, the end of the stream could not be asked: track=\(index)")
+            return nil
+        case .refused(let error):
+            // No lost song: the ones behind it end the same way. Playback
+            // holds before it as before a sign-in that cannot be read.
+            Logger.player.notice("PLAY not requested, the sign-in would leave its server: \(SubsonicClient.logName(error), privacy: .public)")
+            queueWaitedForSignIn = true
             return nil
         case .planNotAsked(signInReadable: false), .waitsForPlan(_, signInReadable: false), .waitsForSignIn:
             Logger.player.notice("PLAY not requested, the sign-in cannot be read now: track=\(index)")
@@ -2954,7 +2963,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func canBuild(trackAt index: Int) -> Bool {
         switch trackRequest(index: index) {
         case .local, .stream: return true
-        case .noAddress, .planNotAsked, .waitsForPlan, .waitsForSignIn: return false
+        case .noAddress, .planNotAsked, .waitsForPlan, .refused, .waitsForSignIn: return false
         }
     }
 
@@ -2962,9 +2971,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// read, else that the target could not be loaded.
     private func refusedJumpSentence(at index: Int) -> String {
         switch trackRequest(index: index) {
-        case .waitsForSignIn, .waitsForPlan(unanswered: false, signInReadable: _): return unlockSentence
+        case .refused, .waitsForSignIn, .waitsForPlan(unanswered: false, signInReadable: _): return holdSentence(at: index)
         default: return String(localized: "Could not load. Tap play to try again.")
         }
+    }
+
+    /// Why playback holds before a track that is not asked now: the server
+    /// sends it where its sign-in may not go, or the sign-in cannot be read
+    /// before the device was unlocked.
+    private func holdSentence(at index: Int) -> String {
+        if case .refused(let error) = trackRequest(index: index) { return ErrorSentence.of(error) }
+        return unlockSentence
     }
 
     /// Counts from the target of a skip still on its way: the time is set
@@ -4176,7 +4193,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         player?.pause()
         endPlaying()
         if queueWaitedForSignIn {
-            cannotPlay(unlockSentence)
+            cannotPlay(holdSentence(at: trackIndex(for: currentTime)))
         } else {
             let lost = stopsAfterLostSongs(at: trackIndex(for: currentTime))
             showSourceHint(isOnline() ? (lost ? .loadFailed(.lostSongs) : .trackFailed) : .loadFailed(.network))

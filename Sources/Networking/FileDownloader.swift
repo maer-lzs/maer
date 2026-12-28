@@ -261,21 +261,28 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         }
         // The background session follows a redirect without asking its
         // delegate and carries the headers along (measured), so a server
-        // with headers is asked at the end of its redirects; an end that
-        // cannot be asked fails the download, which can be tried again.
-        if let server {
-            guard let end = await ServerHeaders.end(of: identified, server: server) else {
+        // with headers is asked at the end of its redirects, and so is an
+        // address that carries the sign-in itself; an end that cannot be
+        // asked fails the download, which can be tried again, and one that
+        // would get the sign-in fails it with the reason.
+        let rides = identified.url.map(SignInReach.rides) == true
+        var movedOn = false
+        if server != nil || rides {
+            guard let end = try await ServerHeaders.end(of: identified, server: server) else {
                 throw URLError(.cannotConnectToHost)
             }
+            movedOn = end.url != identified.url
             identified = end
         }
         AppUserAgent.applyIfMissing(to: &identified)
         let request = identified
         // Resume data carries the request it was paused with, headers and
-        // all; a server with headers starts its file anew with today's.
+        // all; a server with headers starts its file anew with today's. So
+        // does an address with a sign-in that is sent on: the address in
+        // the resume data may lead somewhere else than the end just asked.
         var resumeData = resumeData
-        if resumeData != nil, server != nil {
-            Logger.library.notice("DOWNLOAD starts anew host=\(request.url?.host ?? "-", privacy: .public): resume data would carry old server headers")
+        if resumeData != nil, server != nil || (rides && movedOn) {
+            Logger.library.notice("DOWNLOAD starts anew host=\(request.url?.host ?? "-", privacy: .public): resume data would carry old server headers or an old end")
             resumeData = nil
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

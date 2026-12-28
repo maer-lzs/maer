@@ -674,11 +674,12 @@ signed in long ago to a server at an address with http, Mär could stop
 reaching it after an update, without a word. The server you are signed in to
 now goes on. A new or changed address still asks first.
 
-**Your sign-in for music stays with your server.** The password for Jellyfin no
-longer follows a redirect to another server or to an address without encryption.
-Neither does the sign-in for Navidrome, Subsonic and other servers of that kind
-when Mär asks for lists and covers. A cover kept at another server is fetched
-there without the sign-in.
+**Your sign-in for music stays with your server.** The password for
+Jellyfin and the sign-in for Navidrome, Subsonic and other servers of that kind
+no longer follow a redirect to another server or to an address without
+encryption, neither for lists and covers nor for songs and downloads. A cover or
+a song kept at another server is fetched there without the sign-in. Where the
+other server would get the sign-in, the song does not play, and Mär says why.
 
 **The token of your Pinchflat server stays with it.** When the server
 redirected to another host, Mär followed and handed the token in the address

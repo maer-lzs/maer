@@ -327,6 +327,10 @@ nonisolated enum ServerHeaders {
         /// unknown. Playback holds there with a sentence, and the next play
         /// asks again.
         case unanswered
+        /// The server sends the track to another host, or down to http, with
+        /// the sign-in its address carries: it is asked nowhere. The error
+        /// is the one its lists end with there.
+        case refused(SubsonicClient.SubsonicError)
     }
 
     /// The stream of a track on a server with headers is asked at the end
@@ -345,10 +349,14 @@ nonisolated enum ServerHeaders {
         guard let server = ServerHeaderRule.entry(for: url, in: entries) else { return .plain }
         var request = URLRequest(url: url)
         for (name, value) in sourceHeaders { request.setValue(value, forHTTPHeaderField: name) }
-        guard let end = await self.end(of: ServerHeaderRule.applied(request, entries: entries), server: server) else {
-            return .unanswered
+        do {
+            guard let end = try await self.end(of: ServerHeaderRule.applied(request, entries: entries), server: server) else {
+                return .unanswered
+            }
+            return .resolved(end.url ?? url, headers: end.allHTTPHeaderFields ?? [:])
+        } catch {
+            return .refused(error)
         }
-        return .resolved(end.url ?? url, headers: end.allHTTPHeaderFields ?? [:])
     }
 
     /// The request to the end of a server's redirects, for the two ways
@@ -364,14 +372,17 @@ nonisolated enum ServerHeaders {
     /// is asked bare). A later redirect of that end by the server itself
     /// still carries the headers: the way follows it without asking.
     /// Nil when the end cannot be asked: the way is not built, since its
-    /// own address could redirect anywhere with the headers.
-    static func end(of request: URLRequest, server: ServerHeaderRule.Entry) async -> URLRequest? {
+    /// own address could redirect anywhere with the headers. Without a
+    /// `server` with headers it is asked for a sign-in in the address
+    /// (`SignInReach.rides`); it throws where the redirect would hand that on.
+    static func end(of request: URLRequest, server: ServerHeaderRule.Entry?) async throws(SubsonicClient.SubsonicError) -> URLRequest? {
         guard let url = request.url else { return request }
-        guard let end = await endAddress(of: request) else {
+        guard let end = try await endAddress(of: request) else {
             Logger.library.notice("SERVERHEADERS not asked host=\(url.host ?? "-", privacy: .public): the end of its redirects is unknown")
             return nil
         }
-        guard let entries = outgoing(), ServerHeaderRule.entry(for: end, in: entries) == server else {
+        guard let entries = outgoing(), ServerHeaderRule.entry(for: end, in: entries) == server,
+              server != nil || SignInReach.mayCarry(own: url, target: end) else {
             var bare = URLRequest(url: end)
             bare.timeoutInterval = request.timeoutInterval
             // A download for Wi-Fi only stays one at the other host.
@@ -411,19 +422,23 @@ nonisolated enum ServerHeaders {
     /// only the head of the answer is read, because a
     /// server that ignores the range sends the whole file, or a transcoded
     /// stream without end. The door drops `Authorization` at a redirect, so
-    /// the question itself carries a sign-in to no other host.
+    /// the question itself carries a sign-in to no other host. One in the
+    /// address ends it: a redirect that would hand it on is not followed,
+    /// and the error says where it led, as a list of that server says it.
     ///
     /// A slow answer is no refusal: past `endAskLimit` a host that is there
     /// (`isThere`) is waited for, up to `slowEndLimit`; any other is let go.
-    static func endAddress(of request: URLRequest) async -> URL? {
+    static func endAddress(of request: URLRequest) async throws(SubsonicClient.SubsonicError) -> URL? {
         guard let url = request.url else { return nil }
         #if DEBUG
         let limit = _testEndAskLimit ?? endAskLimit
         #else
         let limit = endAskLimit
         #endif
-        return await withTaskGroup(of: EndNews.self) { group in
-            group.addTask { .end(await askedEnd(of: request, at: url)) }
+        let asked: Result<URL?, SubsonicClient.SubsonicError> = await withTaskGroup(of: EndNews.self) { group in
+            group.addTask {
+                do throws(SubsonicClient.SubsonicError) { return .end(.success(try await askedEnd(of: request, at: url))) } catch { return .end(.failure(error)) }
+            }
             group.addTask { await isThere(url, within: limit) ? .slow : .silent }
             for await news in group {
                 switch news {
@@ -434,16 +449,17 @@ nonisolated enum ServerHeaders {
                     Logger.library.notice("SERVERHEADERS end still asked, the host is there and slow with it: host=\(url.host ?? "-", privacy: .public)")
                 case .silent:
                     group.cancelAll()
-                    return nil
+                    return .success(nil)
                 }
             }
-            return nil
+            return .success(nil)
         }
+        return try asked.get()
     }
 
     /// What the wait for an end learns.
     private enum EndNews: Sendable {
-        case end(URL?)
+        case end(Result<URL?, SubsonicClient.SubsonicError>)
         case slow, silent
     }
 
@@ -480,48 +496,60 @@ nonisolated enum ServerHeaders {
     /// be. After every other answer, and after none, the range is asked as
     /// everywhere else, in the time that is left: something in front of the
     /// server may take GET alone, and that says nothing about a redirect.
-    private static func askedEnd(of request: URLRequest, at url: URL) async -> URL? {
+    private static func askedEnd(of request: URLRequest, at url: URL) async throws(SubsonicClient.SubsonicError) -> URL? {
         guard SubsonicSoundAnswer.isAtJellyfin(url) else {
-            return await answeredEnd(of: request, at: url, method: "GET", within: slowEndLimit).end
+            return try await answeredEnd(of: request, at: url, method: "GET", within: slowEndLimit).end
         }
         let began = ContinuousClock.now
-        let head = await answeredEnd(of: request, at: url, method: "HEAD", within: slowEndLimit)
+        let head = try await answeredEnd(of: request, at: url, method: "HEAD", within: slowEndLimit)
         if let status = head.status, status == 401 || (status < 400 && head.end != nil) { return head.end }
         let left = slowEndLimit - began.duration(to: .now) / .seconds(1)
         guard !Task.isCancelled, left >= 1 else { return nil }
         Logger.library.notice("SERVERHEADERS end asked again with a range host=\(url.host ?? "-", privacy: .public) headStatus=\(head.status ?? 0)")
-        return await answeredEnd(of: request, at: url, method: "GET", within: left).end
+        return try await answeredEnd(of: request, at: url, method: "GET", within: left).end
     }
 
     /// One question for the end: where the answer came from, nil when none
     /// came or it is no end, and its status. A GET asks for one byte. The
-    /// length is not read: Jellyfin 10.7.7 names none to a HEAD.
+    /// length is not read: Jellyfin 10.7.7 names none to a HEAD. A song whose
+    /// address carries the sign-in and whose own server answers in words has
+    /// its end there: the player asks it and fails as for any lost song.
     private static func answeredEnd(of request: URLRequest, at url: URL, method: String,
-                                    within limit: TimeInterval) async -> (end: URL?, status: Int?) {
+                                    within limit: TimeInterval) async throws(SubsonicClient.SubsonicError) -> (end: URL?, status: Int?) {
         var probe = request
         probe.httpMethod = method
         if method == "GET" { probe.setValue("bytes=0-0", forHTTPHeaderField: "Range") }
         probe.timeoutInterval = limit
+        let redirects = RedirectGuard { !SignInReach.handsOn(from: url, to: $0) }
+        let rides = SignInReach.rides(in: url)
+        let response: URLResponse
         do {
-            let (bytes, response) = try await HTTP.bytes(for: probe)
+            let (bytes, answer) = try await HTTP.bytes(for: probe, redirects: redirects)
             bytes.task.cancel()
-            let status = (response as? HTTPURLResponse)?.statusCode
-            // An answer that still names a `Location` is a redirect the door
-            // did not follow: it would hand the sign-in in the address to
-            // another host (`SignInReach.next`).
-            if (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location") != nil {
-                Logger.library.notice("SERVERHEADERS end not followed host=\(url.host ?? "-", privacy: .public)")
-                return (nil, status)
-            }
-            guard SubsonicSoundAnswer.counts(type: response.mimeType, asked: url) else {
-                Logger.library.notice("SERVERHEADERS end is no sound host=\(response.url?.host ?? "-", privacy: .public)")
-                return (nil, status)
-            }
-            return (response.url ?? url, status)
+            response = answer
         } catch {
             Logger.library.notice("SERVERHEADERS end unknown host=\(url.host ?? "-", privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
             return (nil, nil)
         }
+        let status = (response as? HTTPURLResponse)?.statusCode
+        let foreign = rides ? redirects.foreignRedirect(of: SignInReach.server(of: url)) : nil
+        if redirects.refused {
+            Logger.library.error("SERVERHEADERS end refused, it would get the sign-in: host=\(url.host ?? "-", privacy: .public)")
+            throw foreign.map { .redirected($0) } ?? SubsonicClient.failure(forStatus: status ?? 0)
+        }
+        // An answer that still names a `Location` is a redirect the door
+        // did not follow.
+        if (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location") != nil {
+            Logger.library.notice("SERVERHEADERS end not followed host=\(url.host ?? "-", privacy: .public)")
+            return (nil, status)
+        }
+        let end = response.url ?? url
+        guard !SubsonicSoundAnswer.counts(type: response.mimeType, asked: url) else { return (end, status) }
+        Logger.library.notice("SERVERHEADERS end is no sound host=\(end.host ?? "-", privacy: .public)")
+        if rides, SignInReach.mayCarry(own: url, target: end) { return (end, status) }
+        // A page elsewhere, asked without the sign-in, stands in for the song.
+        if let foreign { throw .redirected(foreign) }
+        return (nil, status)
     }
 
     // MARK: The table itself

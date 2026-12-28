@@ -82,6 +82,7 @@ struct TrackRequestTests {
         let song = URL(string: "https://host.example/rest/stream.view?id=1&u=a&t=b&s=c")!
         #expect(TrackRequest.of(url: song, headers: [:], serverNeedsPlan: false, plan: nil) == .planNotAsked(signInReadable: true),
                 "a sign-in in the address needs a plan")
+        #expect(TrackRequest.of(url: song, headers: [:], serverNeedsPlan: false, plan: .refused(.http(302))) == .refused(.http(302)))
         #expect(TrackRequest.of(url: stream, headers: signIn, serverNeedsPlan: false, plan: .waiting)
                 == .waitsForPlan(unanswered: false, signInReadable: true))
         #expect(TrackRequest.of(url: stream, headers: nil, serverNeedsPlan: true, plan: .unanswered)

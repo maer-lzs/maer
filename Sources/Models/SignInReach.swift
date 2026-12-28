@@ -55,12 +55,28 @@ nonisolated enum SignInReach {
     /// It holds where the app follows a redirect itself (`RedirectGuard`:
     /// the covers and every request of its own sessions). The player and
     /// the background session of the downloads follow on their own and ask
-    /// nobody, so there a server can hand the sign-in on.
+    /// nobody: the end of a song is asked for before they get an address
+    /// (`ServerHeaders.endAddress`), and a redirect that would hand the
+    /// sign-in on (`handsOn`) ends the song there.
     static func next(from asked: URL?, to target: URL) -> URL? {
         guard let asked, rides(in: asked), !mayCarry(own: asked, target: target) else { return target }
-        guard holds(target, signInOf: asked) else { return without(target) { isName($0, of: asked) } }
+        guard handsOn(from: asked, to: target) else { return without(target) { isName($0, of: asked) } }
         guard asked.scheme?.lowercased() != "https" || target.scheme?.lowercased() == "https" else { return nil }
         return without(target) { signInNames.contains($0.name) }.flatMap { holds($0, signInOf: asked) ? nil : $0 }
+    }
+
+    /// Whether a redirect from `asked` to `target` would take the sign-in in
+    /// the address to another host, or from https down to http.
+    static func handsOn(from asked: URL, to target: URL) -> Bool {
+        rides(in: asked) && !mayCarry(own: asked, target: target) && holds(target, signInOf: asked)
+    }
+
+    /// The server a Subsonic address belongs to: what stands before `/rest/`.
+    static func server(of url: URL) -> URL {
+        guard isSubsonic(url), var bare = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        bare.query = nil
+        bare.path = "/" + url.pathComponents.dropFirst().dropLast(2).joined(separator: "/")
+        return bare.url ?? url
     }
 
     /// `target` without the items of its query that `leaves` names; as it is

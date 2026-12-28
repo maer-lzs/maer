@@ -114,13 +114,14 @@ nonisolated enum HTTP {
     }
 
     /// A stream opened for its headers (the radio check): no retry, and
-    /// the caller cancels the task once it has what it wanted.
-    static func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+    /// the caller cancels the task once it has what it wanted. `redirects`
+    /// as in `data`.
+    static func bytes(for request: URLRequest, redirects: RedirectGuard? = nil) async throws -> (URLSession.AsyncBytes, URLResponse) {
         let prepared = prepare(request, lane: .stream)
         do {
             try ServerHeaders.admit(prepared)
             return try await courteously(prepared) {
-                try await session(.stream).bytes(for: prepared, delegate: RedirectGuard.following())
+                try await session(.stream).bytes(for: prepared, delegate: redirects ?? RedirectGuard.following())
             }
         } catch {
             log(failure: error, request: prepared, lane: .stream)
