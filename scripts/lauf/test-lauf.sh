@@ -3797,6 +3797,27 @@ for fails in 1 2; do
     git notes --ref=lauf remove HEAD >/dev/null 2>&1
 done
 if [ -z "$wrong" ]; then ok "241 a part whose app did not start runs once more alone"; else fail "241 a part whose app did not start runs once more alone" "$wrong"; fi
+# 242. A case that ends itself with Test.cancel counts as run in the closing
+# line, like one that is skipped: every part says how many there were, with
+# the reason or that none was given. A title that holds the word itself
+# hides no reason, and the run stays green.
+fresh_branch beendet-sich; two_suites; wrong=""
+change Sources/Models/PlaybackSkip.swift "// cancelled" "A change for cases that end themselves"
+clear_stub; afresh; cat > "$STUB/warnings" <<'EOF'
+➜ Test "a row that needs sound" skipped: "no sound here"
+➜ Test auditRun() skipped.
+➜ Test "a jump in a silent stream" was cancelled after 1.764 seconds: "the player gave the jump back"
+➜ Test "a second jump" was cancelled after 0.020 seconds: "the player gave the jump back"
+➜ Test laterJump() was cancelled after 1.002 seconds.
+➜ Test "a skipped row stays" was cancelled after 0.500 seconds: "no row here"
+EOF
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_way=$?
+for line in "1 ausgelassen: no sound here" "2 ausgelassen: the player gave the jump back" "2 ausgelassen: ohne Grund" "1 ausgelassen: no row here"; do
+    times="$(echo "$said" | grep -cE "^verteilt: Teil [^ ]+: $line\$")"
+    [ "$times" = 3 ] || wrong="$wrong [$line]($times of 3 parts)"
+done
+if [ $rc_way = 0 ] && split_note | grep -q "ergebnis=gruen" && [ -z "$wrong" ]; then ok "242 a case that ends itself is said with its reason"
+else fail "242 a case that ends itself is said with its reason" "rc=$rc_way$wrong $said"; fi
 clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
 unset LAUF_SIMS_27 LAUF_SIMS_18
 git checkout -q dev; git branch -q -D split; reset_base
