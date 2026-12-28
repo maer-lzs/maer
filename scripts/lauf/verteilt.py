@@ -40,7 +40,9 @@ DEFAULT_SECONDS = 0.05
 STANDS_S = float(os.environ.get("LAUF_STEHT_S", "240"))
 NAMED = re.compile(r'[◇✔✘➜] Test ')
 LAST = re.compile(r'◇ Test (.+) started\.')
-SKIPPED = re.compile(r'➜ Test .+? skipped(?:: "(.*?)")?')
+# A case left out, or ended by itself with Test.cancel. The name ends with a
+# quote or a bracket, so a title that holds one of the words is read whole.
+LEFT_OUT = re.compile(r'➜ Test .+?[")] (?:skipped|was cancelled after \S+ seconds?)(?:: "(.*?)")?')
 # A case that is red, also in a suite that never came to its end.
 RED_CASE = re.compile(r'✘ Test (?!run with )(.+?) (?:recorded an issue|failed after)')
 SUITE = re.compile(r'([✔✘]) Suite "?([^"\n]+?)"? (?:passed|failed) after')
@@ -219,9 +221,9 @@ def main():
             last = LAST.findall(text)
             print(f"verteilt: Teil {name}: steht seit {STANDS_S:.0f} s, zuletzt begonnen: {last[-1] if last else '-'}", flush=True)
             hung.append(udid)
-        # A case the runtime or a condition leaves out counts as run in the
-        # closing line; it is said apart, with its reason.
-        left_out = SKIPPED.findall(text)
+        # A case the runtime or a condition leaves out, or that ends itself,
+        # counts as run in the closing line; it is said apart, with its reason.
+        left_out = LEFT_OUT.findall(text)
         for reason in sorted(set(left_out)):
             print(f"verteilt: Teil {name}: {left_out.count(reason)} ausgelassen: {reason or 'ohne Grund'}", flush=True)
         keep(runtime, green, red)
