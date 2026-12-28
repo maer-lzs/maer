@@ -126,6 +126,7 @@ suites = open(sys.argv[1]).read().split()
 json.dump({"values": [{"enabledTests": [{"identifier": f"MaerTests/{s}/{c}()"} for s in suites for c in "ab"]}]}, open(sys.argv[2], "w"))' "$LAUF_STUB_DIR/suites" "$list"
         exit 0
     fi
+    cat "$LAUF_STUB_DIR/warnings" 2>/dev/null
     [ "$udid" = "$(cat "$LAUF_STUB_DIR/part-short" 2>/dev/null)" ] && given=$((given - 1))
     [ "$udid" = "$(cat "$LAUF_STUB_DIR/part-cut" 2>/dev/null)" ] && exit 0
     meanwhile
@@ -598,11 +599,12 @@ change MaerTests/PlaybackSkipTests.swift "// the witness of the slice" "The witn
 clear_stub; touch "$STUB/red"; fixture red bash scripts/lauf.sh auswahl --basis "$BASE"
 change Sources/Models/PlaybackSkip.swift "// slice" "A change of the slice"
 clear_stub; forget_marks; touch "$STUB/red"
-before="$(git for-each-ref --format='%(refname) %(objectname)' | sort)"
+# The note that blocks an older ground is all a red one leaves.
+before="$(git for-each-ref --format='%(refname) %(objectname)' | grep -v '^refs/notes/lauf ' | sort)"
 remote_before="$(git ls-remote origin | sort)"
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc=$?
-red_note="$(git notes --ref=lauf show HEAD 2>/dev/null)"
-after="$(git for-each-ref --format='%(refname) %(objectname)' | sort)"
+red_note="$(git notes --ref=lauf show HEAD 2>/dev/null | grep -v '^lauf art=sperre ' | grep .)"
+after="$(git for-each-ref --format='%(refname) %(objectname)' | grep -v '^refs/notes/lauf ' | sort)"
 remote_after="$(git ls-remote origin | sort)"
 clear_stub; forget_marks
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc2=$?
@@ -901,7 +903,8 @@ full_ran=0; [ -s "$STUB/xcodebuild.log" ] && full_ran=1
 clear_stub; echo 10 > "$STUB/idle"
 git notes --ref=lauf remove HEAD >/dev/null 2>&1
 out_final="$(LAUF_WARTE_S=2 bash scripts/lauf.sh abschluss 2>&1)"; rc_final=$?
-final_touched=0; { [ -s "$STUB/xcodebuild.log" ] || grep -q erase "$STUB/simctl.log" 2>/dev/null; } && final_touched=1
+# The release build runs before; no test and no erase does.
+final_touched=0; { grep -q '^start' "$STUB/xcodebuild.log" 2>/dev/null || grep -q erase "$STUB/simctl.log" 2>/dev/null; } && final_touched=1
 final_note="$(git notes --ref=lauf show HEAD 2>/dev/null)"
 clear_stub; echo 10 > "$STUB/idle"; echo 1,50 > "$STUB/load"
 ( sleep 2; echo 80 > "$STUB/idle" ) &
@@ -980,7 +983,7 @@ fails=0
 for f in privacy-fails keychain-fails; do
     clear_stub; touch "$STUB/$f"; git notes --ref=lauf remove HEAD >/dev/null 2>&1
     bash scripts/lauf.sh abschluss >/dev/null 2>&1 && fails=$((fails + 1))
-    [ -s "$STUB/xcodebuild.log" ] && fails=$((fails + 1))
+    grep -q '^start' "$STUB/xcodebuild.log" 2>/dev/null && fails=$((fails + 1))
     git notes --ref=lauf show HEAD >/dev/null 2>&1 && fails=$((fails + 1))
 done
 if [ $fails = 0 ]; then ok "44 a failing reset stops the run"; else fail "44 a failing reset stops the run" "fails=$fails"; fi
@@ -1013,7 +1016,7 @@ twice="$(grep -cx "uninstall $S18 fm.maer.app" "$STUB/simctl.log")"
 ran="$(grep -c '^start' "$STUB/xcodebuild.log" 2>/dev/null)"
 clear_stub; touch "$STUB/stuck"; git notes --ref=lauf remove HEAD >/dev/null 2>&1
 out="$(bash scripts/lauf.sh abschluss 2>&1)"; rc_stuck=$?
-if [ $rc_sticky = 0 ] && [ "$twice" = 2 ] && [ "$ran" = 2 ] && [ $rc_stuck -ne 0 ] && [ ! -s "$STUB/xcodebuild.log" ] \
+if [ $rc_sticky = 0 ] && [ "$twice" = 2 ] && [ "$ran" = 2 ] && [ $rc_stuck -ne 0 ] && ! grep -q '^start' "$STUB/xcodebuild.log" 2>/dev/null \
     && ! git notes --ref=lauf show HEAD >/dev/null 2>&1 && echo "$out" | grep -q "fm.maer.app"; then
     ok "47 a bundle left after uninstall is caught"; else fail "47 a bundle left after uninstall is caught" "sticky rc=$rc_sticky twice=$twice ran=$ran / stuck rc=$rc_stuck $out"; fi
 
@@ -1021,7 +1024,7 @@ if [ $rc_sticky = 0 ] && [ "$twice" = 2 ] && [ "$ran" = 2 ] && [ $rc_stuck -ne 0
 # without tests or note.
 clear_stub; touch "$STUB/listapps-fails"; git notes --ref=lauf remove HEAD >/dev/null 2>&1
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc=$?
-if [ $rc -ne 0 ] && [ ! -s "$STUB/xcodebuild.log" ] && ! git notes --ref=lauf show HEAD >/dev/null 2>&1; then
+if [ $rc -ne 0 ] && ! grep -q '^start' "$STUB/xcodebuild.log" 2>/dev/null && ! git notes --ref=lauf show HEAD >/dev/null 2>&1; then
     ok "48 an unreadable list of apps stops the run"; else fail "48 an unreadable list of apps stops the run" "rc=$rc"; fi
 
 # The release: a tag, and main with it, only through lauf.sh release. An
@@ -1692,14 +1695,18 @@ two_unnoted() {
     clear_stub; fixture 0 bash scripts/lauf.sh abschluss
 }
 
-# 94. push dev stops at a commit of the package without a note, and names it.
+# 94. The head with the note of a full run covers the green commits between:
+# push dev takes them without a note of their own. Without the note of the
+# head it takes nothing.
 two_unnoted nachzug-halt-dev
-mid="$(git rev-parse --short HEAD~1)"
+kept_line="$(git notes --ref=lauf show HEAD)"; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+out_bare="$(bash scripts/lauf.sh push dev 2>&1)"; rc_bare=$?
+git notes --ref=lauf add -m "$kept_line" HEAD >/dev/null 2>&1
 out_mid="$(bash scripts/lauf.sh push dev 2>&1)"; rc_mid=$?
-if [ $rc_mid -ne 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$DEV_NOW" ] && echo "$out_mid" | grep -q "$mid"; then
-    ok "94 push dev stops at a commit of the package without a note"
+if [ $rc_bare -ne 0 ] && echo "$out_bare" | grep -q "verlangt den Vermerk" && [ $rc_mid = 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$(git rev-parse HEAD)" ]; then
+    ok "94 the head covers the green commits between, a head without its note does not go"
 else
-    fail "94 push dev stops at a commit of the package without a note" "rc=$rc_mid $(echo "$out_mid" | tail -3)"
+    fail "94 the head covers the green commits between, a head without its note does not go" "bare=$rc_bare rc=$rc_mid $(echo "$out_mid" | tail -3)"
 fi
 restore_dev
 
@@ -1715,14 +1722,25 @@ else
 fi
 restore_dev
 
-# 96. push zweig stops at a commit of the package without a note as well.
-two_unnoted nachzug-halt-zweig
-mid="$(git rev-parse --short HEAD~1)"
+# 96. A commit that says it is red proves it with the suites it changes: with
+# none red there it has no proof, and push zweig names it; with one it runs
+# only those, notes the red, and the push goes through.
+fresh_branch halt-beweis
+change MaerTests/SoundCurveTests.swift "// a red to prove" "Red: a curve that is not there"
+said_red="$(git rev-parse HEAD)"
+change Sources/Models/PlaybackSkip.swift "// the curve" "The curve"
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss
+clear_stub; out_none="$(bash scripts/lauf.sh rotbeweis "$said_red" 2>&1)"; rc_none=$?
 out_branch="$(bash scripts/lauf.sh push zweig 2>&1)"; rc_branch=$?
-if [ $rc_branch -ne 0 ] && [ -z "$(git ls-remote origin refs/heads/nachzug-halt-zweig)" ] && echo "$out_branch" | grep -q "$mid"; then
-    ok "96 push zweig stops at a commit of the package without a note"
+clear_stub; touch "$STUB/red"; out_proof="$(bash scripts/lauf.sh zwischen 2>&1)"; rc_proof=$?
+proof_ran="$(grep '^start ' "$STUB/xcodebuild.log" | grep -oE -- '-only-testing:[^ ]*' | tr '\n' ' ')"
+clear_stub; out_proven="$(bash scripts/lauf.sh push zweig 2>&1)"; rc_proven=$?
+if [ $rc_none != 0 ] && echo "$out_none" | grep -q "kein Rot in den eigenen Suiten" && [ $rc_branch != 0 ] \
+    && [ $rc_proof = 0 ] && [ "$proof_ran" = "-only-testing:MaerTests/SoundCurveTests " ] \
+    && git notes --ref=lauf show "$said_red" 2>/dev/null | grep -q "^lauf art=rot gebaut=ja " && [ $rc_proven = 0 ]; then
+    ok "96 a commit that says it is red proves it with its own suites alone"
 else
-    fail "96 push zweig stops at a commit of the package without a note" "rc=$rc_branch $(echo "$out_branch" | tail -3)"
+    fail "96 a commit that says it is red proves it with its own suites alone" "none=$rc_none push=$rc_branch proof=$rc_proof ran=$proof_ran proven=$rc_proven $(echo "$out_none" | tail -2) / $(echo "$out_branch" | tail -2) / $(echo "$out_proof" | tail -3) / $(echo "$out_proven" | tail -2)"
 fi
 
 # 97. A red note of the old form, without gebaut=ja, is no red.
@@ -1741,17 +1759,20 @@ fi
 restore_dev
 
 # 98. lauf.sh zwischen runs the selection of each commit without a note, on
-# the base of its parent, writes its note there and leaves red commits; after
-# it the same package goes through push dev.
+# the base of its parent, writes its note there and leaves red commits, as
+# long as the head has no note of a full run; under one that has it, nothing
+# runs.
 two_unnoted nachzug-halt-fill
 first="$(git rev-parse HEAD~2)"; second="$(git rev-parse HEAD~1)"
-before_fill="$(bash scripts/lauf.sh push dev 2>&1)"; rc_before=$?
-restore_dev
+clear_stub; bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_before=$?
+[ ! -e "$STUB/xcodebuild.log" ] || rc_before=ran
+kept_line="$(git notes --ref=lauf show HEAD)"; git notes --ref=lauf remove HEAD >/dev/null 2>&1
 clear_stub
 out_fill="$(bash scripts/lauf.sh zwischen 2>&1)"; rc_fill=$?
 n1="$(git notes --ref=lauf show "$first" 2>/dev/null)"; n2="$(git notes --ref=lauf show "$second" 2>/dev/null)"
+git notes --ref=lauf append -m "$kept_line" HEAD >/dev/null 2>&1
 out_after="$(bash scripts/lauf.sh push dev 2>&1)"; rc_after=$?
-if [ $rc_before -ne 0 ] && [ $rc_fill = 0 ] && echo "$n1" | grep -q "art=auswahl.*ergebnis=gruen.*baum=$(git rev-parse "$first^{tree}")" \
+if [ $rc_before = 0 ] && [ $rc_fill = 0 ] && echo "$n1" | grep -q "art=auswahl.*ergebnis=gruen.*baum=$(git rev-parse "$first^{tree}")" \
     && echo "$n2" | grep -q "art=auswahl.*ergebnis=gruen.*baum=$(git rev-parse "$second^{tree}")" \
     && [ $rc_after = 0 ] && [ "$(git ls-remote origin refs/heads/dev | cut -f1)" = "$(git rev-parse HEAD)" ]; then
     ok "98 zwischen notes each commit without a note, and the push goes through after it"
@@ -1761,7 +1782,7 @@ fi
 restore_dev
 
 # 99. A commit that turns red under zwischen stops it, named, with no green note.
-two_unnoted nachzug-halt-red
+two_unnoted nachzug-halt-red; git notes --ref=lauf remove HEAD >/dev/null 2>&1
 second="$(git rev-parse HEAD~1)"
 clear_stub; touch "$STUB/red"
 out_redfill="$(bash scripts/lauf.sh zwischen 2>&1)"; rc_redfill=$?
@@ -1774,8 +1795,8 @@ else
 fi
 clear_stub
 
-# 100. A merge in the package needs its green note like every commit; zwischen
-# runs it on the base of its first parent.
+# 100. A merge in the package is covered by the head like every commit; under
+# a head without its note zwischen runs it on the base of its first parent.
 fresh_branch halt-seite
 change Sources/Models/Lonely.swift "// side" "A change beside"
 side="$(git rev-parse HEAD)"
@@ -1788,14 +1809,14 @@ merge="$(git rev-parse HEAD)"
 change Sources/Models/PlaybackSkip.swift "// after the merge" "The head after the merge"
 clear_stub; fixture 0 bash scripts/lauf.sh abschluss
 out_merge="$(bash scripts/lauf.sh push dev 2>&1)"; rc_merge=$?
-restore_dev
+restore_dev; git notes --ref=lauf remove HEAD >/dev/null 2>&1
 clear_stub; bash scripts/lauf.sh zwischen >/dev/null 2>&1; rc_mfill=$?
 nm="$(git notes --ref=lauf show "$merge" 2>/dev/null)"
-if [ $rc_merge -ne 0 ] && echo "$out_merge" | grep -q "${merge:0:7}" && [ $rc_mfill = 0 ] \
+if [ $rc_merge = 0 ] && [ $rc_mfill = 0 ] \
     && echo "$nm" | grep -q "art=auswahl.*ergebnis=gruen.*baum=$(git rev-parse "$merge^{tree}")"; then
-    ok "100 a merge needs its green note, and zwischen runs it"
+    ok "100 a merge is covered by the head, and zwischen runs it without one"
 else
-    fail "100 a merge needs its green note, and zwischen runs it" "push=$rc_merge fill=$rc_mfill note=$nm $(echo "$out_merge" | tail -2)"
+    fail "100 a merge is covered by the head, and zwischen runs it without one" "push=$rc_merge fill=$rc_mfill note=$nm $(echo "$out_merge" | tail -2)"
 fi
 restore_dev
 
@@ -2428,18 +2449,21 @@ rm -f "$marks_b"
 restore_dev; clear_stub
 
 # 120. Every way to a note goes through the one entry `measured`: outside
-# it only wiederhole, which notes nothing, calls run_tests itself.
+# it only wiederhole, which notes nothing, and rotbeweis, which notes a red
+# and never a green, call run_tests themselves.
 direct_runs() {
     awk '/^[a-z_]+\(\) *\{/ { fn = $1 } /^[a-z|]+\)$/ { fn = $1 }
-         /(^|[^_a-z])run_tests / && !/run_tests\(\)/ && !/^[ \t]*#/ && fn != "measured()" && fn != "wiederhole)" { print NR }' "$1"
+         /(^|[^_a-z])run_tests / && !/run_tests\(\)/ && !/^[ \t]*#/ && fn != "measured()" && fn != "wiederhole)" && fn != "rotbeweis)" { print NR }' "$1"
 }
 direct="$(direct_runs "$REAL/scripts/lauf.sh")"
+proof_way="$(sed -n '/^rotbeweis)$/,/^    ;;$/p' "$REAL/scripts/lauf.sh")"
+green_there="$(echo "$proof_way" | grep -cE 'note_measured|write_note|ergebnis=gruen')"
 probe_runs="$WORK/direct-probe.sh"
 printf '%s\n' 'measured() {' '    run_tests "$@"' '}' 'auswahl)' '    run_tests "$SIM"' '    ;;' > "$probe_runs"
-if [ -z "$direct" ] && [ "$(direct_runs "$probe_runs" | paste -sd ',' -)" = "5" ]; then
+if [ -z "$direct" ] && [ -n "$proof_way" ] && [ "$green_there" = 0 ] && [ "$(direct_runs "$probe_runs" | paste -sd ',' -)" = "5" ]; then
     ok "120 every way to a note runs the suite through the one entry"
 else
-    fail "120 every way to a note runs the suite through the one entry" "direct at $(echo $direct | tr ' ' ','); probe: $(direct_runs "$probe_runs" | paste -sd ',' -)"
+    fail "120 every way to a note runs the suite through the one entry" "direct at $(echo $direct | tr ' ' ','); green in rotbeweis: $green_there; probe: $(direct_runs "$probe_runs" | paste -sd ',' -)"
 fi
 
 # The throwaway worktrees of lauf.sh: one that cannot be removed is said
@@ -3015,19 +3039,19 @@ with_git '^notes --ref=lauf show' bash scripts/lauf.sh vermerk "$order_c" abschl
 rules_verdict "156 a note git did not read is no answer"
 
 # 157. The package at push dev and push zweig: its list, and whether a
-# commit is a merge. dev does not move. Whole, both packages are refused for
-# the commit without its green note.
+# commit is a merge. dev does not move. Whole, the package is refused for the
+# commit without the proof of its red.
 pushed_nothing() { # <what>
     [ "$(server_state)" = "$server_before" ] || { wrong="$wrong [$1 moved the server]"
         git -c core.hooksPath=/dev/null push -q origin ":refs/heads/$(git branch --show-current)" 2>/dev/null; restore_dev; }
 }
 fresh_branch nachzug-git-list; clear_stub; wrong=""
-change Sources/Models/PlaybackSkip.swift "// first" "A first change without a note"
+change Sources/Models/PlaybackSkip.swift "// first" "Red: a first change without its proof"
 change Sources/Models/PlaybackSkip.swift "// second" "The head with a note"
 green_note abschluss; server_before="$(server_state)"
 for target in dev zweig; do
     with_git "" bash scripts/lauf.sh push $target
-    { [ $RC -ne 0 ] && echo "$SAID" | grep -q "ohne Vermerk im Paket"; } || wrong="$wrong whole-$target(rc=$RC)"
+    { [ $RC -ne 0 ] && echo "$SAID" | grep -q "ohne Beleg des Rots im Paket"; } || wrong="$wrong whole-$target(rc=$RC)"
     pushed_nothing "whole-$target"
     with_git '^rev-list --reverse' bash scripts/lauf.sh push $target; stopped "list-$target"; pushed_nothing "list-$target"
 done
@@ -3038,11 +3062,7 @@ change docs/a.md "the main side" "The main side of a merge"; green_note auswahl
 git merge -q --no-verify --no-ff -m "Merge the side" nachzug-git-side >/dev/null 2>&1
 git notes --ref=lauf add -f -m "lauf art=rot gebaut=ja gelaufen=5 rot=1 baum=$(git rev-parse 'HEAD^{tree}')" HEAD 2>/dev/null
 merge_c="$(git rev-parse HEAD)"
-change docs/a.md "the head" "The head after a merge"; green_note abschluss
-with_git "" bash scripts/lauf.sh push dev
-{ [ $RC -ne 0 ] && echo "$SAID" | grep -q "$(git rev-parse --short "$merge_c")"; } || wrong="$wrong whole-merge(rc=$RC)"
-pushed_nothing whole-merge
-with_git '(\^2$|^rev-list --parents)' bash scripts/lauf.sh push dev; stopped merge; pushed_nothing merge
+change docs/a.md "the head" "The head after a merge"; green_note auswahl
 rules_verdict "157 a package git did not read pushes nothing"
 
 # 158. The commit to push: an empty one would name a deletion at the server
@@ -3442,6 +3462,129 @@ if [ $rc_split_lost = 1 ] && [ -z "$(split_note)" ] && echo "$out_split_lost" | 
     ok "215 a red before a part hangs stays a red"
 else fail "215 a red before a part hangs stays a red" "rc=$rc_split_lost note=$(split_note) $out_split_lost"; fi
 rm -f "$LAUF_ABLAGE"/rot-*.log
+# 222 to 231. A full run that ended on both runtimes stays of use: the
+# correction runs its red case and what the change touches, and that is
+# enough for dev, never for a release.
+# The full runs know two suites; the corrected one those a selection names too.
+two_suites() { printf 'AlphaTests\nBetaTests\n' > "$STUB/suites"; }
+all_suites() { printf 'AlphaTests\nBetaTests\nFenceTests\nFourButtonsTests\nPlaybackSkipTests\nPlayerToolsTests\n' > "$STUB/suites"; }
+red_full() { # <branch> <file of the stub> ...: a commit whose full run is red
+    fresh_branch "$1"; shift
+    printf 'struct FourButtonsTests {\n    @Test("the row keeps four buttons") func four() {}\n}\n' > MaerTests/FourButtonsTests.swift
+    git add -A; git commit -q --no-verify -m "A commit without a note of its own"
+    clear_stub; afresh; echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/part-red"
+    [ $# -eq 0 ] || echo BBBB1860-0000-0000-0000-000000000000 > "$STUB/$1"
+    two_suites; fixture red-run bash scripts/lauf.sh verteilt
+    all_suites; clear_stub; echo '◇ Test "the row keeps four buttons" started.' > "$STUB/warnings"
+}
+notes_of() { git notes --ref=lauf show "$1" 2>/dev/null; }
+# 222. The case is corrected: only its suite and the fences run, on both
+# runtimes, split over the simulators, and dev takes the note; the commit
+# below it carries no green one.
+red_full nachlauf-gut; full_at="$(git rev-parse HEAD)"
+change MaerTests/FourButtonsTests.swift "// corrected" "The case is corrected"
+out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?; note_after="$(notes_of HEAD)"
+ran_after="$(grep '^part ' "$STUB/xcodebuild.log" | awk '{ print substr($2, 1, 8) }' | sort | uniq -c | awk '{ printf "%s=%s ", $2, $1 }')$(grep '^part ' "$STUB/xcodebuild.log" | sed 's/.* //' | sort | uniq -c | awk '{ printf "%s=%s ", $2, $1 }')"
+out_dev="$(bash scripts/lauf.sh push dev 2>&1)"; rc_dev=$?
+if [ $rc_after = 0 ] && [ $rc_dev = 0 ] && [ "$ran_after" = "AAAA2700=1 BBBB1860=2 C1F0240C=1 MaerTests/FenceTests=2 MaerTests/FourButtonsTests=2 " ] \
+    && notes_of "$full_at" | grep -q "^lauf art=grundlage laufzeiten=27,18.6 ergebnis=rot .*gelaufen=27:4,18.6:4 rot=1 rote=27:FourButtonsTests/four()$" \
+    && echo "$note_after" | grep -q "^lauf art=korrektur laufzeiten=27,18.6 ergebnis=gruen .*voll=$full_at rote=27:FourButtonsTests/four() auswahl=FenceTests,FourButtonsTests$"; then
+    ok "222 a corrected red case runs alone with the fences, and dev takes it"
+else fail "222 a corrected red case runs alone with the fences, and dev takes it" "rc=$rc_after push=$rc_dev ran=$ran_after full=$(notes_of "$full_at" | tail -1) note=$note_after $out_after $out_dev"; fi
+# 223. That note is on dev, and a release still asks for the full run.
+out_rel_after="$(bash scripts/lauf.sh release v9.99 999 --sha "$(git rev-parse HEAD)" 2>&1)"; rc_rel_after=$?
+if [ $rc_dev = 0 ] && [ $rc_rel_after != 0 ] && echo "$out_rel_after" | grep -q "release verlangt den Vermerk des vollen Laufs" && [ -z "$(remote_ref refs/tags/v9.99)" ]; then
+    ok "223 a release refuses the note of a correction"; else fail "223 a release refuses the note of a correction" "rc=$rc_rel_after $out_rel_after"; fi
+restore_dev; git fetch -q origin
+# 224. The case is red still: no push, and what was red joins the full run.
+red_full nachlauf-rot; full_at="$(git rev-parse HEAD)"
+change MaerTests/FourButtonsTests.swift "// not corrected" "The case is red still"
+echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/part-red"
+out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?
+out_dev="$(bash scripts/lauf.sh push dev 2>&1)"; rc_dev=$?
+if [ $rc_after != 0 ] && [ $rc_dev != 0 ] && [ -z "$(notes_of HEAD)" ] \
+    && notes_of "$full_at" | grep -q "^lauf art=grundlage .*nachlauf=$(git rev-parse HEAD) rote=27:FourButtonsTests/four()$"; then
+    ok "224 a red case that is not corrected gets no push"
+else fail "224 a red case that is not corrected gets no push" "rc=$rc_after push=$rc_dev note=$(notes_of HEAD) $out_after $out_dev"; fi
+# 225. A full run that did not end on both runtimes is no ground. It is
+# named, since a green one may stand further back.
+red_full nachlauf-halb part-cut; full_at="$(git rev-parse HEAD)"
+change MaerTests/FourButtonsTests.swift "// corrected" "The case is corrected"
+out_after="$(bash scripts/lauf.sh nachlauf "$full_at" 2>&1)"; rc_after=$?
+out_dev="$(bash scripts/lauf.sh push dev 2>&1)"; rc_dev=$?
+if [ $rc_after != 0 ] && [ $rc_dev != 0 ] && echo "$out_after" | grep -q "zu Ende lief: voller Lauf verlangt" \
+    && ! notes_of "$full_at" | grep -q "art=grundlage" && [ ! -e "$STUB/xcodebuild.log" ]; then
+    ok "225 a full run that was cut short is no ground"
+else fail "225 a full run that was cut short is no ground" "rc=$rc_after push=$rc_dev $(notes_of "$full_at") $out_after"; fi
+# 226. A path nobody assigned demands the full run, and nothing starts.
+red_full nachlauf-fremd
+mkdir -p Neu; change Neu/unbekannt.txt "new" "A file of no known group"
+out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?
+if [ $rc_after != 0 ] && echo "$out_after" | grep -q "voller Lauf verlangt.*Neu/unbekannt.txt" && [ -z "$(notes_of HEAD)" ] && [ ! -e "$STUB/xcodebuild.log" ]; then
+    ok "226 a path of no known group demands the full run"
+else fail "226 a path of no known group demands the full run" "rc=$rc_after $out_after"; fi
+# 227. A full run whose cases were all green and that stopped afterwards is a
+# ground too: the correction runs the selection alone.
+fresh_branch nachlauf-gruen
+for suite in AlphaTests BetaTests; do printf 'struct %s {\n    @Test func a() {}\n    @Test func b() {}\n}\n' $suite > MaerTests/$suite.swift; done
+git add -A; git commit -q --no-verify -m "Two suites the full run finds green"
+two_suites; clear_stub; afresh; bash scripts/lauf.sh verteilt > "$WORK/protokoll" 2>&1; rc_full=$?
+git notes --ref=lauf remove HEAD >/dev/null 2>&1; full_at="$(git rev-parse HEAD)"
+out_ground="$(bash scripts/lauf.sh grundlage "$WORK/protokoll" 2>&1)"; rc_ground=$?
+change Sources/Models/PlaybackSkip.swift "// after a green run" "A correction after a green full run"
+all_suites; clear_stub; out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?
+if [ $rc_full = 0 ] && [ $rc_ground = 0 ] && [ $rc_after = 0 ] \
+    && notes_of "$full_at" | grep -q "^lauf art=grundlage .*ergebnis=offen .*gelaufen=27:4,18.6:4 rot=0 rote=keine$" \
+    && notes_of HEAD | grep -q "^lauf art=korrektur .*voll=$full_at rote=keine auswahl=FenceTests,PlaybackSkipTests,PlayerToolsTests$"; then
+    ok "227 a green full run that stopped afterwards is a ground"
+else fail "227 a green full run that stopped afterwards is a ground" "rc=$rc_full/$rc_ground/$rc_after $(notes_of "$full_at") $(notes_of HEAD) $out_ground $out_after"; fi
+# 228. The release build comes first and from an empty folder: a warning
+# there stops the run before a simulator starts.
+wrong=""
+for way in abschluss verteilt nachlauf; do
+    clear_stub; afresh; mkdir -p "$LAUF_BAU/release"; touch "$LAUF_BAU/release/left"
+    echo "/w/A.swift:1:1: warning: main actor-isolated property" > "$STUB/warnings-release"
+    said="$(bash scripts/lauf.sh $way 2>&1)"; rc_way=$?
+    { [ $rc_way != 0 ] && echo "$said" | grep -q "actor-isolated im Release-Bau" && [ ! -e "$LAUF_BAU/release/left" ] \
+        && ! grep -qE '^(start|split)' "$STUB/xcodebuild.log" && ! grep -q '^bootstatus' "$STUB/simctl.log" 2>/dev/null; } || wrong="$wrong $way(rc=$rc_way) $said"
+done
+if [ -z "$wrong" ]; then ok "228 the release build comes first, from an empty folder"; else fail "228 the release build comes first, from an empty folder" "$wrong"; fi
+# 229. The logs of an own simulator are emptied before the run; those of a
+# booted one stay, and it is named.
+clear_stub
+for udid in AAAA2700-0000-0000-0000-000000000000 BBBB1860-0000-0000-0000-000000000000; do
+    mkdir -p "$LAUF_SIM_DEVICES/$udid/data/var/db/diagnostics/Persist"; touch "$LAUF_SIM_DEVICES/$udid/data/var/db/diagnostics/Persist/old"
+done
+echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/booted"
+said="$(bash scripts/lauf.sh abschluss 2>&1)"; rc_logs=$?
+if [ $rc_logs = 0 ] && [ -e "$LAUF_SIM_DEVICES/AAAA2700-0000-0000-0000-000000000000/data/var/db/diagnostics/Persist/old" ] \
+    && [ -z "$(ls -A "$LAUF_SIM_DEVICES/BBBB1860-0000-0000-0000-000000000000/data/var/db/diagnostics")" ] \
+    && echo "$said" | grep -q "Protokolle von AAAA2700.* bleiben: Booted"; then
+    ok "229 the logs of an own simulator are emptied, a booted one keeps them"
+else fail "229 the logs of an own simulator are emptied, a booted one keeps them" "rc=$rc_logs $said"; fi
+# 230. The green note of a final run is a ground as it stands.
+fresh_branch nachlauf-abschluss
+change Sources/Models/PlaybackSkip.swift "// a final run" "A commit with a green final run"
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss; full_at="$(git rev-parse HEAD)"
+change Sources/Models/PlaybackSkip.swift "// one word" "One word after the review"
+clear_stub; out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?
+if [ $rc_after = 0 ] && ! notes_of "$full_at" | grep -q "art=grundlage" \
+    && notes_of HEAD | grep -q "^lauf art=korrektur .*voll=$full_at rote=keine auswahl=FenceTests,PlaybackSkipTests,PlayerToolsTests$"; then
+    ok "230 the green note of a final run is a ground"
+else fail "230 the green note of a final run is a ground" "rc=$rc_after $(notes_of HEAD) $out_after"; fi
+# 231. A red full run that was cut short blocks the older green one behind
+# it, until a whole run at its commit lifts that.
+red_full nachlauf-sperre part-cut; full_at="$(git rev-parse HEAD)"
+git notes --ref=lauf append -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse 'HEAD~1^{tree}') datum=2026-12-23T10:00:00" HEAD~1 2>/dev/null
+change MaerTests/FourButtonsTests.swift "// corrected" "The case is corrected"
+out_block="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_block=$?; block_note="$(notes_of "$full_at" | grep '^lauf art=sperre ')"
+git checkout -q --detach "$full_at"; clear_stub; afresh; fixture 0 bash scripts/lauf.sh verteilt
+git checkout -q nachlauf-sperre; clear_stub; out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?
+if [ $rc_block != 0 ] && echo "$out_block" | grep -q "gesperrt.*voller Lauf verlangt" && [ -n "$block_note" ] \
+    && [ $rc_after = 0 ] && notes_of HEAD | grep -q "^lauf art=korrektur .*voll=$full_at rote=keine "; then
+    ok "231 a red full run without a ground blocks an older one until a whole run"
+else fail "231 a red full run without a ground blocks an older one until a whole run" "rc=$rc_block/$rc_after block=$block_note $out_block $out_after"; fi
+clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
 unset LAUF_SIMS_27 LAUF_SIMS_18
 git checkout -q dev; git branch -q -D split; reset_base
 
