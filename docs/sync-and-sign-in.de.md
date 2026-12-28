@@ -10,6 +10,8 @@ Beim Gerätewechsel fragt die App vor jedem Wiedergabestart den Server und warte
 
 Startest du auf einem zweiten Gerät, pausiert das erste von selbst, solange beide über iCloud oder einen Mär-Sync-Dienst abgleichen.
 
+Hält dein Server deine Position, beginnt ein Titel dort, auch wenn eine andere Person am selben Konto von Mär Sync dasselbe hört. Was du im Webplayer von Audiobookshelf weitergehört hast, zählt mehr als eine ältere Meldung eines anderen deiner Geräte.
+
 Bringt iCloud oder Mär Sync einen weiter fortgeschrittenen Stand erst, wenn der Titel schon läuft, läuft er weiter, und der Stand bleibt erhalten: dort beginnt der Titel beim nächsten Mal. Ab zwei Minuten fragt Mär einmal, ob es dort weitergehen soll.
 
 Jede Fortschritts-Meldung sendet die aktuelle Zeit und den Gehört-Status zusammen, dazu Dauer und Fortschritt, wann immer die Dauer bekannt ist, statt einer Teil-Aktualisierung; eine Teil-Aktualisierung lässt den Server raten, was er mit den Feldern tun soll, die er nicht bekam, und das hat früher echten Fortschritt gekostet, als nur der Gehört-Status umgeschaltet wurde. Ohne bekannte Dauer (ein Mehrdatei-Buch, für das der Server keine nannte) lässt die App Dauer und Fortschritt weg, weil ein Fortschritt von 0 den des Servers überschreiben würde.
@@ -22,7 +24,7 @@ Bietet der Server eine **Einmalanmeldung** an (OpenID Connect, in Audiobookshelf
 
 Hinweis für Server mit der neuen JWT-Anmeldung (v2.26.0+): die Passwort-Anmeldung und die Einmalanmeldung können dort einen kurzlebigen Zugangs-Token bekommen (ab 3.0 immer) und dazu einen zweiten Token, der ihn erneuert. Die App erneuert den Zugang selbst, auch während ein Buch läuft. Ist der Server nicht erreichbar, bleibst du angemeldet, und die App fragt später erneut; erst wenn der Server die Erneuerung ablehnt, bietet die App eine neue Anmeldung an, vorausgefüllt, und löscht von sich aus nichts. Ein API-Schlüssel braucht keine Erneuerung.
 
-Leitet dein Server auf einen anderen Namen um, trag diesen ein; Mär nennt ihn dir.
+Leitet dein Server auf einen anderen Namen um, trag diesen ein; Mär nennt ihn dir. Bis dahin spielen Lieder von Navidrome und anderen Subsonic-Servern nicht, wenn die Umleitung deine Anmeldung zum anderen Namen mitnähme.
 
 So findest du deinen Token:
 

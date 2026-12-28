@@ -82,31 +82,34 @@ and then listen for a moment here with one, the later moment here wins.
 **Two people, one Audiobookshelf.** If two of you share a device, or one Mär
 Sync account on two devices, and each has a user of their own on the same
 Audiobookshelf server, each now keeps their own places in its podcasts and
-audiobooks. A title no longer jumps to the place of the other one, also when the
-account of Mär Sync or iCloud on the device changed in between, and when one of
-you starts an episode or a book from the server, it no longer pauses the one the
-other is hearing, moves the place there or shows its title on the other device.
+audiobooks. A title no longer jumps to the place of the other one, also when
+the account of Mär Sync or iCloud on the device changed in between, and when
+one of you starts an episode or a book from the server, it no longer pauses the
+one the other is hearing, moves the place there or shows its title on the other
+device. While your server has not said who is signed in, a place you reach in
+an episode waits on this device and goes out once it has; you hear on here as
+always, but what you start then still pauses the other device. What one of you
+heard on the server leaves the history and the page Notices when somebody else
+signs in, and is back, each title with its own date, when its owner signs in
+again. The most listened shows name a podcast of the server only when you have
+a place in it there or heard it on this device; until your server has answered
+once, the others stand together as "Podcasts on your server, not named yet".
+The time in total stays as it is, for Mär Sync counts it for the account and
+not for a person.
+
 This needs the new version on both devices. Places from a device with an older
 version say nothing about who heard them; they count once your server has
 answered and holds nothing later. A book started on such a device still pauses
-the one here, and this one goes on at the place your server holds for you. While
-your server has not said who is signed in, a place you reach in an episode waits
-on this device and goes out once it has; you hear on here as always, but what
-you start then still pauses the other device. What one of you heard on the
-server leaves the history and the page Notices when somebody else signs in, and
-is back, each title with its own date, when its owner signs in again. The most
-listened shows name a podcast of the server only when you have a place in it
-there or heard it on this device; until your server has answered once, the
-others stand together as "Podcasts on your server, not named yet". The time in
-total stays as it is, for Mär Sync counts it for the account and not for a
-person. Music, audiobooks from a music server, radio and podcasts you follow by
-their feed still belong to the account: started on one device, they pause the
-other. An audiobook on Jellyfin, and an album or a playlist on a server like
-Navidrome that keeps your place in it, begin at your own place there; every
-other of these titles begins on the other device, for ten minutes, where the
-first one stood. Free audiobooks and your own files stay for everybody on the
-device too. What was put away with another account of Mär Sync or iCloud before
-this version does not say whose it is, and shows once more as before.
+the one here, and this one goes on at the place your server holds for you. What
+was put away with another account of Mär Sync or iCloud before this version
+does not say whose it is, and shows once more as before.
+
+Music, audiobooks from a music server, radio and podcasts you follow by their
+feed still belong to the account: started on one device, they pause the other.
+An audiobook on Jellyfin, and an album or a playlist on a server like Navidrome
+that keeps your place in it, begin at your own place there; every other of
+these titles begins on the other device, for ten minutes, where the first one
+stood. Free audiobooks and your own files stay for everybody on the device too.
 
 **What you heard on the web page of Audiobookshelf counts.** You stopped a title
 on one device, heard on in the web page of your server and then pressed play on
@@ -819,8 +822,8 @@ the switch, and the page loads by itself once the source is on. A row in the
 settings that stands without a source leads there too. When a podcast, a file or
 a song could not be added, it says what to try, and when your listening history
 cannot be read, that nothing was deleted. Before Mär removes places from an
-earlier sign-in, it says that they cannot be brought back. French is there
-too, Spanish and Italian follow.
+earlier sign-in, it says that they cannot be brought back. French says all of
+this too, Spanish and Italian follow.
 
 **A longer notice shows more of its text.** The notice above the mini player
 and in the full player stood on one line, and on a small iPhone a longer

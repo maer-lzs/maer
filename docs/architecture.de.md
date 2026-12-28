@@ -118,6 +118,8 @@ Sources/
 │   ├── URLSession+Maer.swift       Gemeinsame Sitzung mit vernünftigen Fristen für Anfrage und Ressource
 │   ├── GPodderClient.swift         Client für die gpodder/mygpo-API (Anmeldung, Geräte, Abos, Folgen)
 │   ├── GPodderSync.swift           Dreiseitiger Abgleich der gpodder-Abos + Abspiel-Aktionen
+│   ├── NextcloudSignIn.swift, GPodderClient+Nextcloud.swift
+│   │                               Nextcloud mit GPodder Sync: Anmeldung im Browser, eigene Pfade
 │   ├── PodcastFeedAuth.swift       HTTP-Basic-Auth je Feed für Premium-Feeds (Schlüsselbund)
 │   ├── PodcastRefreshService.swift Hintergrund-Aktualisierung der Feeds + Benachrichtigungen über neue Folgen
 │   └── PodcastServerSave.swift     Verzögertes Speichern gestreamter Feed-Folgen auf dem Server

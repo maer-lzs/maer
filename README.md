@@ -58,7 +58,7 @@ One app, one player and one design for four kinds of audio. Every feature in det
 
 ### Podcasts
 
-- Subscribe by RSS, Audiobookshelf podcast libraries or a gpodder server, all reconciled into one list
+- Subscribe by RSS, Audiobookshelf podcast libraries, a gpodder server or a Nextcloud with the app GPodder Sync, all reconciled into one list
 - Import from Apple Podcasts, Overcast, AntennaPod, Pocket Casts and OPML, with your listening states; export them again
 - Up Next, routines, folders of shows (also suggested by topic), per-show settings, new-episode notifications, chapters, transcripts and premium feeds
 - Usage-driven recommendations from your own library and listening time, and similar shows under each show
@@ -92,7 +92,7 @@ Mär talks to servers through their standard APIs:
 
 - **Audiobookshelf** for audiobooks and podcasts
 - **Navidrome**, **gonic** and other Subsonic or OpenSubsonic servers, and **Jellyfin**, for music (Jellyfin also for audiobooks)
-- **oPodSync** and other gpodder servers for podcast subscriptions
+- **oPodSync** and other gpodder servers, or a **Nextcloud** with the app GPodder Sync, for podcast subscriptions
 - **Pinchflat** channel feeds, any **RSS** feed, the **PodcastIndex** directory and the **Radio Browser** catalog
 
 Which servers were verified from the app and which only by a protocol probe: [docs/features.md](docs/features.md#works-with).
@@ -112,7 +112,7 @@ The privacy policy: [maer.fm/privacy](https://maer.fm/privacy). What leaves the 
   - **Audiobookshelf** for audiobooks and podcasts, with your account credentials or an API token
   - and/or a **Subsonic/OpenSubsonic**-compatible music server (Navidrome, gonic, Airsonic) or **Jellyfin** for the Music tab (Jellyfin also for audiobooks)
   - **internet radio** needs no server: the public Radio Browser catalog, plus any of your own stream URLs
-  - podcast subscriptions can additionally sync through a self-hosted **gpodder/oPodSync** server (optional; iCloud, a Mär sync service and Audiobookshelf are the other backends)
+  - podcast subscriptions can additionally sync through a self-hosted **gpodder/oPodSync** server or a **Nextcloud** with the app GPodder Sync (optional; iCloud, a Mär sync service and Audiobookshelf are the other backends)
   - optionally a **Mär sync service** you host yourself ([maer-sync](https://github.com/maer-lzs/maer-sync), one SQLite file, one statically linked Rust binary, on your own host) so positions, statistics, playlists and choices travel between your devices without iCloud
 - An Apple ID for signing; with a free Apple ID, remove the capabilities a free team cannot sign first (see step 2 below)
 

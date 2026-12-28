@@ -10,6 +10,8 @@ When switching devices, the app checks the server before each playback start and
 
 When you start on a second device, the first one pauses by itself, as long as both sync over iCloud or a Mär sync service.
 
+Where your server keeps your position, a title begins there, even when another person on the same Mär Sync account hears the same one. What you heard on in the web player of Audiobookshelf counts more than an older report from another of your devices.
+
 If iCloud or Mär Sync brings the news of a further place while the title already plays, it goes on and the further place is kept: the title begins there the next time. Beyond two minutes Mär asks once whether to continue there.
 
 Every progress write sends the current time and the finished status together, and the duration and progress whenever the duration is known, rather than a partial update; a partial update leaves the server to guess what to do with the fields it wasn't given, which previously caused real progress loss when only the finished flag was toggled. Without a known duration (a multi-file book the server gave none for) the app leaves duration and progress out, because a progress of 0 would overwrite the server's.
@@ -22,7 +24,7 @@ When the server offers **single sign-on** (OpenID Connect, set up in Audiobooksh
 
 Note for servers on the new JWT authentication (v2.26.0+): the password login and single sign-on can receive a short-lived access token there (from 3.0 on always), and with it a second token that renews it. The app renews the access by itself, also while a book plays. When the server cannot be reached, the app keeps you signed in and asks again later; only when the server refuses the renewal does the app offer a new sign-in, prefilled, and it deletes nothing on its own. An API key needs no renewal.
 
-If your server redirects to another name, enter that name; Mär tells you which.
+If your server redirects to another name, enter that name; Mär tells you which. Until then, songs from Navidrome and other Subsonic servers do not play when the redirect would take your sign-in along to the other name.
 
 How to find your token:
 

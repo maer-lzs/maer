@@ -58,7 +58,7 @@ Eine App, ein Player und eine Gestaltung für vier Arten von Audio. Jede Funktio
 
 ### Podcasts
 
-- Abos über RSS, Podcast-Bibliotheken von Audiobookshelf oder einen gpodder-Server, abgeglichen in einer Liste
+- Abos über RSS, Podcast-Bibliotheken von Audiobookshelf, einen gpodder-Server oder eine Nextcloud mit der App GPodder Sync, abgeglichen in einer Liste
 - Import aus Apple Podcasts, Overcast, AntennaPod, Pocket Casts und OPML, mit deinen Hörständen; Export ebenso
 - Als Nächstes, Routinen, Ordner für Sendungen (auch nach Thema vorgeschlagen), Einstellungen je Sendung, Mitteilungen bei neuen Folgen, Kapitel, Transkripte und Premium-Feeds
 - Empfehlungen aus deiner eigenen Bibliothek und Hörzeit, und ähnliche Sendungen unter jeder Sendung
@@ -92,7 +92,7 @@ Mär spricht mit Servern über ihre Standard-Schnittstellen:
 
 - **Audiobookshelf** für Hörbücher und Podcasts
 - **Navidrome**, **gonic** und andere Subsonic- oder OpenSubsonic-Server sowie **Jellyfin** für Musik (Jellyfin auch für Hörbücher)
-- **oPodSync** und andere gpodder-Server für Podcast-Abos
+- **oPodSync** und andere gpodder-Server oder eine **Nextcloud** mit der App GPodder Sync für Podcast-Abos
 - Kanal-Feeds aus **Pinchflat**, jeder **RSS**-Feed, das Verzeichnis **PodcastIndex** und der Katalog von **Radio Browser**
 
 Welche Server aus der App geprüft sind und welche nur über eine Protokoll-Probe: [docs/features.de.md](docs/features.de.md#kompatibel-mit).
@@ -112,7 +112,7 @@ Die Datenschutzerklärung: [maer.fm/datenschutz](https://maer.fm/datenschutz). W
   - **Audiobookshelf** für Hörbücher und Podcasts, mit deinen Kontodaten oder einem API-Token
   - und/oder ein **Subsonic/OpenSubsonic**-kompatibler Musikserver (Navidrome, gonic, Airsonic) oder **Jellyfin** für den Musik-Tab (Jellyfin auch für Hörbücher)
   - **Internetradio** braucht keinen Server: der öffentliche Radio-Browser-Katalog, plus beliebige eigene Stream-URLs
-  - Podcast-Abos können zusätzlich über einen selbst gehosteten **gpodder/oPodSync**-Server abgeglichen werden (optional; iCloud, ein Mär-Sync-Dienst und Audiobookshelf sind die anderen Backends)
+  - Podcast-Abos können zusätzlich über einen selbst gehosteten **gpodder/oPodSync**-Server oder eine **Nextcloud** mit der App GPodder Sync abgeglichen werden (optional; iCloud, ein Mär-Sync-Dienst und Audiobookshelf sind die anderen Backends)
   - optional ein **Mär-Sync-Dienst**, den du selbst betreibst ([maer-sync](https://github.com/maer-lzs/maer-sync), eine SQLite-Datei, eine einzelne statisch gelinkte Rust-Datei, auf deinem eigenen Host), damit Stände, Statistik, Playlisten und Wahlen ohne iCloud zwischen deinen Geräten reisen
 - Eine Apple-ID zum Signieren; mit einer kostenlosen Apple-ID vorher die Fähigkeiten entfernen, die ein kostenloses Team nicht signieren kann (siehe Schritt 2 unten)
 
