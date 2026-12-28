@@ -190,6 +190,19 @@ struct JellyfinBookFoldTests {
         #expect(JellyfinBookFold.position(elements: over, tracks: t4, total: tot4)?.currentTime == 100)
     }
 
+    @Test("a book wholly played stands at the place its files hold, without one at its end", arguments: [
+        ([30], 30), ([0], 100), ([0, 30, 0], 130), ([0, 0, 100], 300), ([0, 0, 0], 300),
+    ] as [([Double], Double)])
+    func aPlayedBookKeepsItsPlace(places: [Double], stands: Double) {
+        let elements = places.enumerated().map { index, place in
+            file("f\(index)", parent: book, album: "B", index: index + 1, seconds: 100, positionSeconds: place, played: true)
+        }
+        let (tracks, total) = tracks(elements)
+        let read = JellyfinBookFold.position(elements: elements, tracks: tracks, total: total)
+        #expect(read?.isFinished == true)
+        #expect(read?.currentTime == stands, "a mark hides the place: \(String(describing: read))")
+    }
+
     /// A track whose length the server does not name still carries its
     /// position: the offset counts as it is, the cap at the track's end only
     /// where the end is known.
