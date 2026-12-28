@@ -108,6 +108,16 @@ final class PlayerSourceRouter {
         log("PLAYERSOURCE route target=\(target.logged) handler=\(handler != nil)")
         handler?(target)
     }
+
+    /// Opens "External Sources & Privacy" in the settings. The settings lie
+    /// over every tab, so this page is no target with a tab. Registered by
+    /// LibraryView, like `handler`.
+    var sourcesHandler: (() -> Void)?
+
+    func openSources() {
+        log("PLAYERSOURCE route sources handler=\(sourcesHandler != nil)")
+        sourcesHandler?()
+    }
 }
 
 /// Pure target derivation from the playing item's namespaced id (tested):

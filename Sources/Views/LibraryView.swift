@@ -154,6 +154,9 @@ struct LibraryView: View {
     /// the mini-player overlay lies over it and its media pills trigger a jump
     /// back to the library from within the settings.
     @State private var showSettings = false
+    /// The settings stand open at "External Sources & Privacy": where a
+    /// surface says that a source is off, a tap leads there (`SourcesLink`).
+    @State private var opensSources = false
     /// The tab on screen.
     @State private var selectedMediaType: MediaType = .home
     // Per-tab sort/filter, shared with the tab content via the same
@@ -939,6 +942,11 @@ struct LibraryView: View {
         PlayerSourceRouter.shared.handler = { target in
             Logger.library.notice("PLAYERSOURCE handling target in LibraryView")
             showPage(of: target)
+        }
+        // Over what asked for it: closing the settings leads back there.
+        PlayerSourceRouter.shared.sourcesHandler = {
+            opensSources = true
+            showSettings = true
         }
     }
 
@@ -1938,7 +1946,11 @@ struct LibraryView: View {
     private var settingsPage: some View {
         NavigationStack {
             SettingsView(coordinator: playerCoordinator, libraryViewModel: viewModel, onLogout: onLogout)
+                .navigationDestination(isPresented: $opensSources) { SourcesSettingsView() }
         }
+        // Closed, not turned with the device into its other form: the next
+        // opening begins at the top.
+        .onDisappear { if !showSettings { opensSources = false } }
         .softTopScrollEdge()
         // The list rows of the settings keep their title's edge at an
         // accessibility size (`RowLabelStyle`).

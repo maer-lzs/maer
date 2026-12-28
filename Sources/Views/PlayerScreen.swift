@@ -80,6 +80,7 @@ struct PlayerScreen: View {
             case .error(let error):
                 VStack(spacing: 12) {
                     Text(error).multilineTextAlignment(.center)
+                    if FreeCatalog.SourceSwitchedOff.isSaid(by: error) { SourcesLink() }
                 }
                 .padding()
                 .onAppear { shown = nil }

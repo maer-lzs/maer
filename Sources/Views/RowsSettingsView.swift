@@ -17,6 +17,10 @@ struct RowsSettingsView: View {
     /// How far the switches of a group of shares stand in under the
     /// group's title; it grows with the text like the rows it indents.
     @ScaledMetric(relativeTo: .body) private var groupIndent: CGFloat = 16
+    /// The page of the sources, pushed over this one from a row without one.
+    @State private var opensSources = false
+    /// Counts the ways back from there: every row reads its sources again.
+    @State private var returns = 0
 
     var body: some View {
         Form {
@@ -31,7 +35,8 @@ struct RowsSettingsView: View {
                             Text(verbatim: title).font(.subheadline.weight(.semibold))
                         }
                         RowToggleRow(row: row,
-                                     note: cleanupNotes[row.key]) { turnedOff in
+                                     note: cleanupNotes[row.key], returns: returns,
+                                     onSources: { opensSources = true }) { turnedOff in
                             cleanupNotes[row.key] = turnedOff.isEmpty ? nil : turnedOff
                         }
                         .padding(.leading, row.group == nil ? 0 : groupIndent)
@@ -41,6 +46,8 @@ struct RowsSettingsView: View {
                 }
             }
         }
+        .navigationDestination(isPresented: $opensSources) { SourcesSettingsView() }
+        .onChange(of: opensSources) { _, isOpen in if !isOpen { returns += 1 } }
         .navigationTitle(Text("Rows"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -62,6 +69,8 @@ struct RowsSettingsView: View {
 private struct RowToggleRow: View {
     let row: AppRow
     let note: [String]?
+    let returns: Int
+    let onSources: () -> Void
     let onCleanup: ([String]) -> Void
     /// Bumped after every write so the row reads the store again: the
     /// store is the truth, a mirror taken once at init showed the state
@@ -89,24 +98,29 @@ private struct RowToggleRow: View {
         if row.toggleable {
             // The lines under the title stand in the switch's label, so
             // they wrap before the switch instead of running under it.
-            AppSwitch(isOn: Binding(
-                get: { visible },
-                set: { newValue in
-                    // The ONE write path: hiding runs the cleanup rule
-                    // and hands back what went off with it.
-                    let turnedOff = AppRows.setVisible(row, newValue, note: { AppStorageKeys.noteChoice($0, key: $1) })
-                    generation += 1
-                    onCleanup(turnedOff.compactMap {
-                        ExternalSources.source(key: $0)?.title
-                    })
+            VStack(alignment: .leading, spacing: 8) {
+                AppSwitch(isOn: Binding(
+                    get: { visible },
+                    set: { newValue in
+                        // The ONE write path: hiding runs the cleanup rule
+                        // and hands back what went off with it.
+                        let turnedOff = AppRows.setVisible(row, newValue, note: { AppStorageKeys.noteChoice($0, key: $1) })
+                        generation += 1
+                        onCleanup(turnedOff.compactMap {
+                            ExternalSources.source(key: $0)?.title
+                        })
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: row.title)
+                        lines
+                    }
                 }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: row.title)
-                    lines
-                }
+                .accessibilityIdentifier("row-toggle-\(row.key)")
+                // Beside the switch, not in its label: a tap on the way
+                // never turns the row, and VoiceOver names the two apart.
+                if unsourcedLine != nil { SourcesLink(action: onSources) }
             }
-            .accessibilityIdentifier("row-toggle-\(row.key)")
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: row.title)

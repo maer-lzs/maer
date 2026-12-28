@@ -219,10 +219,10 @@ struct CatalogShelfRetryTests {
                 "the line under the titles is wrong with the source \(isOn ? "on" : "off")")
     }
 
-    @Test("the page of a source that is off says the one sentence and offers no button")
+    @Test("the page of a source that is off says the one sentence and offers the way to its switch, no retry")
     func theSourceOffPageSaysIt() throws {
         let body = SourceOffPage(title: Text(verbatim: "Musopen"), systemImage: "music.note").body
-        let said = try #require(ViewParts.parts(of: EmptyStateView<EmptyView>.self, in: body).first, "the page offers a button")
+        let said = try #require(ViewParts.parts(of: EmptyStateView<SourcesLink>.self, in: body).first, "the page offers something else")
         let sentence = try #require(FreeCatalog.SourceSwitchedOff().errorDescription)
         #expect(said.description.map(ViewParts.words(of:)) == sentence)
     }

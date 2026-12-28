@@ -438,7 +438,7 @@ struct BookDetailScreen: View {
         } else if isLoading {
             ProgressView().padding()
         } else if detailFailed {
-            TitleProblem(sourceIsOff: sourceIsOff,
+            TitleProblem(itemId: entry.id, sourceIsOff: sourceIsOff,
                          failure: LoadFailedView(form: .line) { Task { await loadDetail() } })
                 .padding(.horizontal)
         }

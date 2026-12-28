@@ -88,8 +88,12 @@ struct SharedLinkStationTests {
         let branches = body.components(separatedBy: "case .")
         let notLoaded = try #require(branches.first { $0.hasPrefix("notLoaded:") })
         #expect(notLoaded.contains("LoadFailedView(") && notLoaded.contains("askAgain()"), "a page without an answer offers no Retry")
+        // The switched off source asks once its switch is on; that is no Retry.
+        let onSwitch = ".asksAgain(whenOn: ExternalSources.radioBrowser) { Task { await askAgain() } }"
         for state in ["sourceOff:", "unknown:", "station("] {
-            let branch = try #require(branches.first { $0.hasPrefix(state) }, "the page has no branch \(state)")
+            let found = try #require(branches.first { $0.hasPrefix(state) }, "the page has no branch \(state)")
+            #expect(found.contains(onSwitch) == (state == "sourceOff:"), "the branch \(state) and the switch")
+            let branch = found.replacingOccurrences(of: onSwitch, with: "")
             #expect(!branch.contains("LoadFailedView(") && !branch.contains("RetryPill(") && !branch.contains("askAgain"),
                     "the branch \(state) offers Retry")
         }

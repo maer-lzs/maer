@@ -32,6 +32,31 @@ extension View {
     func loads(whileOn isOn: Bool, _ load: @escaping (_ turnedOn: Bool) async -> Void) -> some View {
         modifier(SourceLoad(isOn: isOn, load: load))
     }
+
+    /// Asks again once `source` is switched on. The settings lie over a page
+    /// that said its source is off: it does not appear anew when they close.
+    @ViewBuilder
+    func asksAgain(whenOn source: ExternalSource?, _ ask: @escaping () -> Void) -> some View {
+        if let source {
+            modifier(AskWhenOn(source: source, ask: ask))
+        } else {
+            self
+        }
+    }
+}
+
+private struct AskWhenOn: ViewModifier {
+    @AppStorage private var isOn: Bool
+    let ask: () -> Void
+
+    init(source: ExternalSource, ask: @escaping () -> Void) {
+        _isOn = AppStorage(wrappedValue: true, source.storageKey, store: AppStorageKeys.store)
+        self.ask = ask
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: isOn) { _, isOn in if isOn { ask() } }
+    }
 }
 
 private struct SourceLoad: ViewModifier {

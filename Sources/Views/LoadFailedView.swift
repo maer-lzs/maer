@@ -88,40 +88,74 @@ struct LoadFailedView: View {
 
 /// Why a title's page has no detail: the failure with its retry, or the one
 /// sentence when the title's source is switched off. Asking again cannot
-/// help then, so no button offers it; the page asks when it appears next.
+/// help then, so no button offers it: the way to the switch stands there
+/// instead, and the page asks again by itself once the source is on.
 struct TitleProblem: View {
+    let itemId: String
     let sourceIsOff: Bool
     let failure: LoadFailedView
 
     var body: some View {
         if sourceIsOff {
             Self.sourceOffLine
+                .asksAgain(whenOn: ExternalSources.catalog(ofItemId: itemId), failure.retry)
         } else {
             failure
         }
     }
 
-    /// The one sentence as a line, also under the titles of a page that
-    /// cannot load the rest of them.
+    /// The one sentence as a line with the way to the switch, also under
+    /// the titles of a page that cannot load the rest of them.
     static var sourceOffLine: some View {
-        Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? "")
-            .frame(maxWidth: .infinity)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? "")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            SourcesLink()
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
 /// The page of a catalogue whose source is switched off while it holds no
 /// title. Nobody was asked, so it says neither "nothing here" nor "failed",
-/// and offers no button; the page asks once the source is on again.
+/// and offers no retry but the way to the switch; the page asks once the
+/// source is on again.
 struct SourceOffPage: View {
     let title: Text
     let systemImage: String
 
     var body: some View {
         EmptyStateView(title: title, systemImage: systemImage,
-                       description: Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? ""))
+                       description: Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? "")) {
+            SourcesLink()
+        }
     }
+}
+
+/// The way from a sentence that says a source is off to its switch: one tap
+/// opens "External Sources & Privacy" in the settings, over the page, and
+/// closing them leads back. It carries the name and the sign of that page's
+/// row in the settings. Every surface that says the sentence and can lead there
+/// draws this part; a notice, which is one button itself, calls `open`.
+struct SourcesLink: View {
+    /// A page inside the settings pushes the page onto its own stack instead:
+    /// the settings opened over themselves would lose the way back.
+    var action: () -> Void = { SourcesLink.open() }
+
+    var body: some View {
+        Button(action: action) {
+            PillLabel(systemImage: "network.badge.shield.half.filled", title: Text("External Sources & Privacy"),
+                      foreground: AppTheme.accent, fill: Color.primary.opacity(0.08), wraps: true)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("External Sources & Privacy"))
+        .accessibilityIdentifier("open-external-sources")
+    }
+
+    static func open(through router: PlayerSourceRouter = .shared) { router.openSources() }
 }
 
 /// "Retry" as a pill: the card pills' `PillLabel`, in the accent on a light

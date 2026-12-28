@@ -1087,7 +1087,7 @@ struct ArchiveSeriesPage: View {
     var listProblem: some View {
         // The reason in plain words; the measured one (status, transport
         // error, decode) is in the log line (`CatalogPageFailure`).
-        TitleProblem(sourceIsOff: sourceIsOff,
+        TitleProblem(itemId: itemId, sourceIsOff: sourceIsOff,
                      failure: LoadFailedView(form: .line,
                                              sentence: Text(verbatim: Self.listProblemSentence(reason: failedReason))) {
             failed = false

@@ -27,9 +27,11 @@ struct ResumeMessageBanner: View {
 
     /// The catalog key of the pill's hint, for VoiceOver: what the tap does.
     /// The question only where the notice asks for it and this host can
-    /// open it; everywhere else the log.
-    static func tapHint(leadsToDecision: Bool, canDecide: Bool) -> String {
-        leadsToDecision && canDecide ? "Opens the question" : "Shows all notices"
+    /// open it, the page of the switches where a source is off; everywhere
+    /// else the log.
+    static func tapHint(leadsToDecision: Bool, leadsToSources: Bool = false, canDecide: Bool) -> String {
+        if leadsToDecision && canDecide { return "Opens the question" }
+        return leadsToSources ? "External Sources & Privacy" : "Shows all notices"
     }
 
     /// Whether a tap opens the question instead of the log.
@@ -53,16 +55,16 @@ struct ResumeMessageBanner: View {
                     .padding(.vertical, 10)
                     .modifier(AdaptiveGlassBackground(shape: shape))
                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-                    // A tap opens the log, or the decision a conflict asks
-                    // for. The pill takes exactly its own shape, nothing
+                    // A tap opens the log, the decision a conflict asks for,
+                    // or the switches when a source is off. The pill takes exactly its own shape, nothing
                     // beside or under it: the sort menu, sign-out, search,
                     // the mini player and the player controls keep every
                     // touch outside it. Reading the log does not end a
                     // stopping error; the next start does.
                     .contentShape(shape)
-                    .onTapGesture { if Self.opensQuestion(hint, canDecide: onDecision != nil) { onDecision?() } else { showsLog = true } }
+                    .onTapGesture { if Self.opensQuestion(hint, canDecide: onDecision != nil) { onDecision?() } else if hint.leadsToSources { SourcesLink.open() } else { showsLog = true } }
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityHint(Text(LocalizedStringKey(Self.tapHint(leadsToDecision: hint.leadsToDecision, canDecide: onDecision != nil))))
+                    .accessibilityHint(Text(LocalizedStringKey(Self.tapHint(leadsToDecision: hint.leadsToDecision, leadsToSources: hint.leadsToSources, canDecide: onDecision != nil))))
                     .accessibilityIdentifier("notice-pill")
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }

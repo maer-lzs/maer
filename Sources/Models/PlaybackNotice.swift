@@ -102,6 +102,13 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
     /// and the question stands in the full player.
     var leadsToDecision: Bool { self == .conflict }
 
+    /// Whether a tap on the pill leads to the switches of the sources: the
+    /// title did not open because its source is off.
+    var leadsToSources: Bool {
+        guard case .openFailed(let sentence, _) = self else { return false }
+        return FreeCatalog.SourceSwitchedOff.isSaid(by: sentence)
+    }
+
     /// The few words a held error says on the playback bar's second line,
     /// in place of the time, once its pill is gone. Nil for every notice
     /// that is no held error.

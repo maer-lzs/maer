@@ -17,6 +17,13 @@ struct PillLabel: View {
     var shade: Color? = nil
     /// The glyph behind the word ("Details ⓘ") instead of in front of it.
     var glyphAfterTitle = false
+    /// Around several lines or large text a capsule would cut into the
+    /// corners of the text: a title that may wrap takes a rounded rectangle.
+    var wraps = false
+
+    private var outline: AnyShape {
+        wraps ? AnyShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) : AnyShape(Capsule())
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -31,8 +38,8 @@ struct PillLabel: View {
         // is expensive per frame during horizontal scrolling.
         .background {
             ZStack {
-                if let shade { Capsule().fill(shade) }
-                Capsule().fill(fill)
+                if let shade { outline.fill(shade) }
+                outline.fill(fill)
             }
         }
     }

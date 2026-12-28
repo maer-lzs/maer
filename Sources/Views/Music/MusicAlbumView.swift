@@ -240,6 +240,7 @@ struct MusicAlbumView: View {
                     }
                 case .sourceOff:
                     Self.sourceOffPage
+                        .asksAgain(whenOn: ExternalSources.catalog(ofItemId: item.id)) { Task { await loadDetail() } }
                 case .offline:
                     // No network and nothing downloaded: said as such, never
                     // as a transport error (flight mode otherwise reads as a
@@ -573,10 +574,9 @@ struct MusicAlbumView: View {
 
     /// The title's source is switched off. Nobody was asked, so nothing
     /// failed, and asking again cannot help: no button offers it; the page
-    /// asks when it appears next.
-    static var sourceOffPage: some View {
-        EmptyStateView("No tracks", systemImage: "music.note",
-                       description: Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? ""))
+    /// asks once the source is on again.
+    static var sourceOffPage: SourceOffPage {
+        SourceOffPage(title: Text("No tracks"), systemImage: "music.note")
     }
 
     /// Plays the album and jumps to the song at `start` (its chapter offset).

@@ -53,7 +53,8 @@ struct SourceOffWayTests {
 
     /// What VoiceOver names as the end of a tap on the pill.
     private static func tap(on notice: PlaybackNotice, canDecide: Bool) -> String {
-        ResumeMessageBanner.tapHint(leadsToDecision: notice.leadsToDecision, canDecide: canDecide)
+        notice.leadsToSources ? ResumeMessageBanner.tapHint(leadsToDecision: false, leadsToSources: true, canDecide: canDecide)
+            : ResumeMessageBanner.tapHint(leadsToDecision: notice.leadsToDecision, canDecide: canDecide)
     }
 
     @Test("a tap on the notice of a source that is off leads to the switches, on every other notice where it led before", arguments: [true, false])
@@ -74,7 +75,7 @@ struct SourceOffWayTests {
         store.set(false, forKey: ExternalSources.jamendo.storageKey)
         var asked = 0
         let failure = LoadFailedView(form: .line) { asked += 1 }
-        let shown = ViewWindow(TitleProblem(sourceIsOff: true, failure: failure), size: CGSize(width: 390, height: 300))
+        let shown = ViewWindow(TitleProblem(itemId: "jam:1", sourceIsOff: true, failure: failure), size: CGSize(width: 390, height: 300))
         defer { shown.close() }
         for _ in 0..<50 { await Task.yield() }
         #expect(asked == 0, "the precondition: nothing is asked while the source is off")
@@ -131,6 +132,31 @@ struct SourceOffWayTests {
         #expect(Set(Self.rowsThatLead()) == Set(without))
         turn(true)
         #expect(Self.rowsThatLead().isEmpty, "a row that has its sources leads to their switches")
+    }
+
+    // MARK: The way itself
+
+    @Test("the way goes through the one navigation point, which says in the log whether the library hears it")
+    func theWayGoesThroughTheRouter() {
+        var steps: [String] = []
+        let router = PlayerSourceRouter(log: { steps.append($0) })
+        SourcesLink.open(through: router)
+        #expect(steps == ["PLAYERSOURCE route sources handler=false"], "a tap without a receiver leaves no trace")
+        router.sourcesHandler = { steps.append("opened") }
+        SourcesLink.open(through: router)
+        #expect(steps.suffix(2) == ["PLAYERSOURCE route sources handler=true", "opened"])
+    }
+
+    /// 288 points: the smallest iPhone without the margins of a page; 240: a
+    /// row of the settings there, indented under the title of its group.
+    @Test("at the largest text the way takes further lines instead of cutting its words", arguments: [288.0, 240])
+    func theWayWrapsAtTheLargestText(width: Double) {
+        func size(_ width: CGFloat?) -> CGSize {
+            DrawnSurface.size(SourcesLink().environment(\.dynamicTypeSize, .accessibility5), width: width)
+        }
+        let whole = size(nil), narrow = size(width)
+        #expect(whole.width > 288, "the precondition: the words do not fit on one line, \(whole)")
+        #expect(narrow.height > whole.height * 1.5, "the words are cut: \(narrow) beside \(whole)")
     }
 }
 #endif

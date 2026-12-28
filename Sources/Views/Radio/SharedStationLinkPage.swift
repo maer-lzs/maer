@@ -41,7 +41,8 @@ struct SharedStationLinkPage: View {
             }
         case .sourceOff:
             EmptyStateView(title: Text("Radio"), systemImage: "dot.radiowaves.left.and.right",
-                           description: Text(SharedLinkOpener.stationSourceOff)) { EmptyView() }
+                           description: Text(SharedLinkOpener.stationSourceOff)) { SourcesLink() }
+                .asksAgain(whenOn: ExternalSources.radioBrowser) { Task { await askAgain() } }
         case .unknown:
             EmptyStateView(title: Text("Radio"), systemImage: "dot.radiowaves.left.and.right",
                            description: Text(SharedLinkOpener.refusal)) { EmptyView() }

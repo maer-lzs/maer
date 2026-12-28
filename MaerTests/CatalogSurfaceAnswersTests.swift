@@ -356,8 +356,8 @@ struct CatalogSurfaceAnswersTests {
 
     @Test("the page of an album or a song whose source is switched off says so and offers no retry")
     func theAlbumPageOfASourceThatIsOffOffersNoRetry() throws {
-        let page = try #require(ViewParts.parts(of: EmptyStateView<EmptyView>.self, in: MusicAlbumView.sourceOffPage).first,
-                                "the page offers a button")
+        let page = try #require(ViewParts.parts(of: EmptyStateView<SourcesLink>.self, in: MusicAlbumView.sourceOffPage.body).first,
+                                "the page offers something else than the way to the switch")
         let sentence = try #require(FreeCatalog.SourceSwitchedOff().errorDescription)
         #expect(page.description.map(ViewParts.words(of:)) == sentence)
         #expect(ViewParts.words(of: page.title) == ViewParts.words(of: Text("No tracks")), "nobody was asked, and the page says that something failed")

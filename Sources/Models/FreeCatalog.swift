@@ -685,6 +685,10 @@ nonisolated enum FreeCatalog {
     /// is known about it, least of all that it is gone.
     struct SourceSwitchedOff: LocalizedError {
         var errorDescription: String? { String(localized: "This source is off. Turn it on in Settings, under External Sources & Privacy.") }
+
+        /// Whether `sentence` is this one: an open that failed hands it on
+        /// as text, to the notice and to the full player.
+        static func isSaid(by sentence: String) -> Bool { sentence == SourceSwitchedOff().errorDescription }
     }
 
     /// A 200-with-HTML answer must be tellable from transport.
