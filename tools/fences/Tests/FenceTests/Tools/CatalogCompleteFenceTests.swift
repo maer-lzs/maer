@@ -31,6 +31,21 @@ extension SourceFences {
         /// counted here, so none ships unseen.
         static let waitingTexts = 68
 
+        /// Spanish and Italian leave a Release build, French goes out with
+        /// every version (`scripts/store-languages.sh`).
+        @Test("no French text waits for its translation")
+        func frenchIsWhole() throws {
+            func waiting(in language: String, _ value: String) -> TreeFile {
+                .planted(#"{"strings": {"New": {"localizations": {"\#(language)": \#(value)}}}}"#, at: "Sources/Localizable.xcstrings")
+            }
+            let open = #"{"stringUnit": {"state": "new", "value": "New"}}"#
+            let plural = #"{"variations": {"plural": {"one": {"stringUnit": {"state": "new", "value": "New"}}}}}"#
+            try Fence.eachFile(Tree.shared.files(StringCatalog.paths), offenders: [waiting(in: "fr", open), waiting(in: "fr", plural)]) { file in
+                try StringCatalog.openKeys(of: file, in: "fr").map { "waits for its French: \($0.prefix(80))" }
+            }
+            #expect(try StringCatalog.openKeys(of: waiting(in: "es", open), in: "fr").isEmpty, "Spanish and Italian may wait")
+        }
+
         @Test("the texts that wait for their translation stand at their stock")
         func openTextsStandAtTheirStock() throws {
             func waiting(_ state: String, in language: String = "es") -> TreeFile {

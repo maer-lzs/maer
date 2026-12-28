@@ -39,14 +39,15 @@ public enum StringCatalog {
     }
 
     /// The keys with a text that waits for its translation: marked `new` in a
-    /// language other than English, whatever words stand there until then.
-    public static func openKeys(of file: TreeFile) throws -> [String] {
+    /// language other than English, whatever words stand there until then;
+    /// in one language alone where it is named.
+    public static func openKeys(of file: TreeFile, in language: String? = nil) throws -> [String] {
         func isOpen(_ value: Any?) -> Bool {
             let holder = object(value)
             return holder["state"] as? String == "new" || holder.values.contains { isOpen($0) }
         }
         return try strings(of: file).filter { _, entry in
-            object(object(entry)["localizations"]).contains { $0.key != "en" && isOpen($0.value) }
+            object(object(entry)["localizations"]).contains { $0.key != "en" && $0.key == language ?? $0.key && isOpen($0.value) }
         }.keys.sorted()
     }
 
