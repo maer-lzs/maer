@@ -11,7 +11,45 @@ set -u
 # property lists; without plutil this copy cannot ask those cases. Skipped
 # with the reason, not counted as failures.
 command -v plutil >/dev/null || { echo "skipped: no plutil in this copy, the witnesses read and write property lists"; exit 0; }
-LAUF="$(cd "$(dirname "$0")" && pwd)"
+LAUF="${BETT_ORT:-$(cd "$(dirname "$0")" && pwd)}"
+# The cases stand in parts, each below a line `#=== Teil <n>`, up to the next
+# such line. Without BETT_TEIL every part runs at the same time in a process
+# and a throwaway repository of its own, from a copy of this file in which
+# the lines of the other parts are empty, so a line keeps its number; the
+# head and every function at the left margin stay. The simulators of a part
+# have names of their own, since the lowering looks at the processes of the
+# whole Mac. `#=== Teil alle` belongs to each. With BETT_TEIL=<n> one runs.
+if [ -z "${BETT_KIND:-}" ]; then
+    place="$(mktemp -d "${TMPDIR:-/tmp}/lauf-teile.XXXXXX")" || exit 2
+    children=""
+    # The parts end first, each removes its own repository.
+    trap 'for c in $children; do kill -TERM "$c" 2>/dev/null; done; wait; rm -rf "$place"' EXIT
+    trap 'exit 130' INT TERM
+    numbers="${BETT_TEIL:-$(sed -n 's/^#=== Teil \([0-9 ]*\)$/\1/p' "$0" | tr ' ' '\n' | grep . | sort -un)}"
+    for n in $numbers; do
+        two="$(printf '%02d' "$n")"
+        awk -v part="$n" '
+            /^#=== Teil / { keep = ($0 ~ / alle$/); for (i = 3; i <= NF; i++) if ($i == part) keep = 1; seen = 1; print; next }
+            !seen || keep { print; next }
+            inside { print; if (/^\}/) inside = 0; next }
+            /^[a-z_0-9]+\(\) ?\{/ { print; if (!/\}[ \t]*(#.*)?$/) inside = 1; next }
+            { print "" }' "$0" \
+            | sed "s/AAAA2700/AAAA27$two/g; s/BBBB1860/BBBB18$two/g; s/C1F0240C/C1F024$two/g" > "$place/$n.sh"
+        BETT_KIND="$n" BETT_ORT="$LAUF" BETT_ZEIT="$place/$n.s" bash "$place/$n.sh" > "$place/$n.log" 2>&1 &
+        children="$children $!"
+    done
+    for c in $children; do wait "$c"; done
+    children=""; failures=0; spent=""
+    for n in $numbers; do
+        red="$(tail -1 "$place/$n.log" | sed -n 's/^failures: \([0-9][0-9]*\)$/\1/p')"
+        [ -n "$red" ] && sed '$d' "$place/$n.log" || { cat "$place/$n.log"; echo "FAIL part $n ended without its last line"; red=1; }
+        failures=$((failures + red)); spent="$spent $n:$(cat "$place/$n.s" 2>/dev/null)"
+    done
+    echo "seconds of each part:$spent"
+    echo "failures: $failures"
+    [ "$failures" -eq 0 ]
+    exit
+fi
 REAL="$(cd "$LAUF/../.." && pwd)"
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/lauf-witness.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
@@ -494,6 +532,19 @@ doc_text() { # <commit> [read up to]
 doc_note() { git notes --ref=dokumente add -f -m "$(doc_text "$@")" "$1" 2>/dev/null; }
 has() { echo "$1" | grep -qxF -- "$2"; }
 
+WORK_SIM=C1F0240C-E988-41D2-9081-4CFF0B8EA34B
+SIM27=AAAA2700-0000-0000-0000-000000000000
+SIM18=BBBB1860-0000-0000-0000-000000000000
+FAKES=""
+# The run script without a name of its own takes the simulator of this part.
+export LAUF_SIM="$WORK_SIM"
+LOUD_SAID='CPU frei 3 %, Speicher frei 4 %, Last 180.00'
+LOUD_NOTE='cpu_frei=3 speicher_frei=4 last_beginn=180.00 last_ende=180.00'
+marks="$(git rev-parse --git-common-dir)/lauf/texte"
+marks_p="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/pakete"
+DEV_NOW="$(git rev-parse origin/dev)"
+
+#=== Teil 1
 # 1. A source file selects every test file naming one of its types, and the fences.
 change Sources/Models/PlaybackSkip.swift "extension PlaybackSkip {}" "Change the skip"
 out="$(plan)"
@@ -835,7 +886,6 @@ if grep -q '^silent yes' "$STUB/xcodebuild.log"; then ok "33b the selection runs
 
 # The lowering of the simulator. A stand-in for launchd_sim of one udid is a
 # process named like it with two children; nice is read from the processes.
-FAKES=""
 fake_sim() {
     bash -c 'exec -a "launchd_sim /devices/'"$1"'/data/var/run/launchd_bootstrap.plist" bash -c "sleep 120 & sleep 120 & wait"' >/dev/null 2>&1 &
     local pid=$!
@@ -855,9 +905,6 @@ end_fakes() {
     FAKES=""
 }
 trap 'end_fakes; rm -rf "$WORK"' EXIT
-WORK_SIM=C1F0240C-E988-41D2-9081-4CFF0B8EA34B
-SIM27=AAAA2700-0000-0000-0000-000000000000
-SIM18=BBBB1860-0000-0000-0000-000000000000
 
 # 34. While a selection runs, launchd_sim of its udid and its children go to nice 10, as xcodebuild.
 clear_stub
@@ -893,6 +940,7 @@ if [ "$(nice_of "$own")" = 10 ] && all_at "$before" $(tree_of "$other"); then
     ok "37 a simulator of another udid stays"; else fail "37 a simulator of another udid stays" "own=$(nice_of "$own") other=$(nice_of "$other") before=$before"; fi
 end_fakes
 
+#=== Teil 2
 # 38. After the run, green, red or ended by TERM, no lowering goes on: a
 # simulator booting afterwards keeps its nice.
 after_run() {
@@ -938,8 +986,6 @@ end_fakes
 # once, and the note carries it (the split run: 193): free CPU, free memory and the load
 # at the start and at the end, with a dot.
 full_load() { echo 3 > "$STUB/idle"; echo 4 > "$STUB/mem"; echo 180,00 > "$STUB/load"; }
-LOUD_SAID='CPU frei 3 %, Speicher frei 4 %, Last 180.00'
-LOUD_NOTE='cpu_frei=3 speicher_frei=4 last_beginn=180.00 last_ende=180.00'
 loud=""
 for kind in voll abschluss; do
     clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
@@ -954,7 +1000,6 @@ if [ -z "$loud" ]; then
     ok "40 a run under full load begins at once and names the load"; else fail "40 a run under full load begins at once and names the load" "$loud"; fi
 
 # The final run resets the app instead of erasing the simulator.
-S27=AAAA2700-0000-0000-0000-000000000000; S18=BBBB1860-0000-0000-0000-000000000000
 group_dir() { echo "$LAUF_SIM_DEVICES/$1/data/Containers/Shared/AppGroup/$2"; }
 make_group() {
     local dir; dir="$(group_dir "$1" "$2")"; mkdir -p "$dir/Library/Preferences"
@@ -969,7 +1014,8 @@ pos = 0
 for want in sys.argv[2:]:
     while pos < len(log) and want not in log[pos]: pos += 1
     if pos == len(log): sys.exit(1)
-    pos += 1" "$@"; }
+    pos += 1" "$@"
+}
 
 # 41. A simulator the script knows: no erase; uninstall, privacy reset and
 # keychain reset in that order, then silent, then the tests; on 27 and on 18.6.
@@ -978,7 +1024,7 @@ fixture 0 bash scripts/lauf.sh abschluss
 clear_stub
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc=$?
 order=1
-for u in $S27 $S18; do
+for u in $SIM27 $SIM18; do
     in_order "$STUB/simctl.log" "uninstall $u fm.maer.app" "privacy $u reset all fm.maer.app" "keychain $u reset" || order=0
 done
 if [ $rc = 0 ] && ! grep -q "^erase" "$STUB/simctl.log" && [ $order = 1 ] \
@@ -993,7 +1039,7 @@ new_erased="$(grep -c '^erase' "$STUB/simctl.log")"
 marks="$(ls "$DEV"/bau/*/stand 2>/dev/null | wc -l | tr -d ' ')"
 clear_stub; touch "$STUB/moved"
 fixture 0 bash scripts/lauf.sh abschluss
-moved_27="$(grep -c "^erase $S27" "$STUB/simctl.log")"; moved_18="$(grep -c "^erase $S18" "$STUB/simctl.log")"
+moved_27="$(grep -c "^erase $SIM27" "$STUB/simctl.log")"; moved_18="$(grep -c "^erase $SIM18" "$STUB/simctl.log")"
 silent="$(grep -c '^silent yes' "$STUB/xcodebuild.log")"
 if [ "$new_erased" = 2 ] && [ "$marks" = 2 ] && [ "$moved_27" = 0 ] && [ "$moved_18" = 1 ] && [ "$silent" = 2 ]; then
     ok "42 erased only when new or moved to another runtime"; else fail "42 erased only when new or moved to another runtime" "new=$new_erased marks=$marks moved27=$moved_27 moved18=$moved_18 silent=$silent"; fi
@@ -1001,9 +1047,9 @@ if [ "$new_erased" = 2 ] && [ "$marks" = 2 ] && [ "$moved_27" = 0 ] && [ "$moved
 # 43. The container of the app group is emptied, its metadata stays, and the
 # container of another group stays as it is.
 clear_stub
-make_group $S27 G1 group.fm.maer.app; make_group $S27 G2 group.other.app
+make_group $SIM27 G1 group.fm.maer.app; make_group $SIM27 G2 group.other.app
 fixture 0 bash scripts/lauf.sh abschluss
-mine="$(group_dir $S27 G1)"; other="$(group_dir $S27 G2)"
+mine="$(group_dir $SIM27 G1)"; other="$(group_dir $SIM27 G2)"
 if [ -f "$mine/.com.apple.mobile_container_manager.metadata.plist" ] \
     && [ -z "$(find "$mine" -mindepth 1 ! -name .com.apple.mobile_container_manager.metadata.plist | head -1)" ] \
     && [ -f "$other/shared.json" ] && [ -f "$other/Library/Preferences/group.other.app.plist" ]; then
@@ -1031,7 +1077,7 @@ if ! grep -qE "^(uninstall|erase|keychain|privacy)" "$STUB/simctl.log"; then
 clear_stub
 fixture 0 bash scripts/lauf.sh abschluss
 gone=1
-for u in $S27 $S18; do
+for u in $SIM27 $SIM18; do
     grep -qx "uninstall $u fm.maer.app" "$STUB/simctl.log" || gone=0
     grep -qx "uninstall $u fm.maer.app.uitests.xctrunner" "$STUB/simctl.log" || gone=0
 done
@@ -1043,7 +1089,7 @@ if [ $gone = 1 ] && ! grep -q "uninstall .* com.apple" "$STUB/simctl.log"; then
 # stops the run without tests or note.
 clear_stub; touch "$STUB/sticky"
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc_sticky=$?
-twice="$(grep -cx "uninstall $S18 fm.maer.app" "$STUB/simctl.log")"
+twice="$(grep -cx "uninstall $SIM18 fm.maer.app" "$STUB/simctl.log")"
 ran="$(grep -c '^start' "$STUB/xcodebuild.log" 2>/dev/null)"
 clear_stub; touch "$STUB/stuck"; git notes --ref=lauf remove HEAD >/dev/null 2>&1
 out="$(bash scripts/lauf.sh abschluss 2>&1)"; rc_stuck=$?
@@ -1058,6 +1104,7 @@ bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc=$?
 if [ $rc -ne 0 ] && ! grep -q '^start' "$STUB/xcodebuild.log" 2>/dev/null && ! git notes --ref=lauf show HEAD >/dev/null 2>&1; then
     ok "48 an unreadable list of apps stops the run"; else fail "48 an unreadable list of apps stops the run" "rc=$rc"; fi
 
+#=== Teil 3
 # The release: a tag, and main with it, only through lauf.sh release. An
 # archive of the organizer is a folder with the version and build of the app
 # and the GitSHA in the plist of the app.
@@ -1073,6 +1120,14 @@ make_archive() {
     printf '%s\n' "${4:-0000 T _main}" > "$dir/Products/Applications/Maer.app/Maer"
 }
 remote_ref() { git ls-remote origin "$1" | cut -f1; }
+#=== Teil 3 4
+# The branch of the first cases, with its red witness and its final run.
+git checkout -q -b scheibe
+change MaerTests/PlaybackSkipTests.swift "// the witness of the slice" "The witness of the slice"
+clear_stub; touch "$STUB/red"; fixture red bash scripts/lauf.sh auswahl --basis "$BASE"
+change Sources/Models/PlaybackSkip.swift "// slice" "A change of the slice"
+clear_stub; forget_marks; fixture 0 bash scripts/lauf.sh abschluss
+#=== Teil 3 4 6
 # A commit on dev with the note of the final run, pushed; and one without a note.
 clear_stub; forget_marks; rm -rf "$LAUF_ARCHIVE"
 git checkout -q -B dev origin/dev
@@ -1087,17 +1142,21 @@ REL="$(git rev-parse HEAD)"; REL8="${REL:0:8}"
 doc_note "$REL"
 fixture_dev="$(remote_ref refs/heads/dev)"
 
+#=== Teil 3
 # 102. The fixture of the release pushes its noted commit through lauf.sh
 # push dev itself, not through the raw push after it.
 if [ $fixture_rc = 0 ] && [ "$fixture_dev" = "$REL" ]; then
     ok "102 the fixture of the release goes through push dev"; else fail "102 the fixture of the release goes through push dev" "rc=$fixture_rc dev=${fixture_dev:0:8} rel=$REL8 $fixture_out"; fi
+#=== Teil 3 4 6
 change Sources/Models/PlaybackSkip.swift "// unnoted" "A change without a final run"
 git push -q --no-verify origin HEAD:refs/heads/dev >/dev/null 2>&1
-BARE="$(git rev-parse HEAD)"
+BARE="$(git rev-parse HEAD)"; DEV_NOW="$BARE"
+#=== Teil 3 4
 git checkout -q scheibe
 main_before="$(remote_ref refs/heads/main)"
 on_dev=0; [ "$(remote_ref refs/heads/dev)" = "$BARE" ] && git notes --ref=lauf show "$REL" >/dev/null 2>&1 && on_dev=1
 
+#=== Teil 3
 # 49. Without an archive and without --sha the release stops.
 out="$(bash scripts/lauf.sh release v9.1 91 2>&1)"; rc=$?
 if [ $on_dev = 1 ] && [ $rc -ne 0 ] && echo "$out" | grep -q "Archiv" && [ -z "$(remote_ref refs/tags/v9.1)" ] && ! git rev-parse -q --verify refs/tags/v9.1 >/dev/null; then
@@ -1160,6 +1219,7 @@ git reset -q --hard HEAD~1
 if [ $rc -ne 0 ] && [ -z "$(remote_ref refs/tags/v9.5)" ] && echo "$out" | grep -q "origin/dev"; then
     ok "56 a commit not on origin/dev: no release"; else fail "56 a commit not on origin/dev: no release" "rc=$rc $out"; fi
 
+#=== Teil 3 6
 # 57. A commit from before the script (it does not hold scripts/lauf.sh, and
 # it lies before the commit of dev the script grew from) needs no note; the
 # GitSHA of its archive is still the rule. A separate throwaway repository:
@@ -1180,6 +1240,7 @@ git init -q -b dev "$OLDREPO"
     git config core.hooksPath "$OLDREPO/scripts/hooks"
 )
 OLD="$(git -C "$OLDREPO" rev-parse dev~1)"
+#=== Teil 3
 make_archive 9.6 96 "${OLD:0:8}"
 out="$(cd "$OLDREPO" && bash scripts/lauf.sh release v9.6 96 --main 2>&1)"; rc=$?
 make_archive 9.7 97 "$(git -C "$OLDREPO" rev-parse --short=8 dev)"
@@ -1334,6 +1395,7 @@ left="$(pgrep -f "$STUB/xcodebuild" | head -3)"
 rm -f "$STUB/stubborn"
 if [ -z "$left" ]; then ok "71 TERM ends the xcodebuild of the run"; else fail "71 TERM ends the xcodebuild of the run" "left: $left"; fi
 
+#=== Teil 4
 # 72. A stripped program keeps the names of its fields as text: the release
 # reads the text as well as the symbols.
 make_archive 9.9 99 "$REL8" $'0000 T _main\n_testFeedFetcher'
@@ -1643,6 +1705,7 @@ fresh_branch() { git checkout -q -B "$1" "$DEV_NOW"; }
 # Setup only: dev back where the cases began, past the hooks.
 restore_dev() { git -c core.hooksPath=/dev/null push -q -f origin "$DEV_NOW:refs/heads/dev" 2>/dev/null; }
 
+#=== Teil 5
 # 91. A red run of a commit of only tests notes that it built, how many cases
 # ran and how many were red.
 fresh_branch halt-rot
@@ -2097,7 +2160,7 @@ grep -q "scratch=$LAUF_BAU/pakete/[0-9]*/fences " "$STUB/swift.log" 2>/dev/null 
 grep -q "tree=$REPO scratch=" "$STUB/swift.log" 2>/dev/null || wrong="$wrong tree"
 [ $rc_way = 0 ] && [ ! -e "$LAUF_BAU/pakete/0815" ] || wrong="$wrong gone(rc=$rc_way)"
 if [ -z "$wrong" ]; then ok "209 the packages build outside the tree and leave no place of a tree that is gone"; else fail "209 the packages build outside the tree and leave no place of a tree that is gone" "$wrong $(cat "$STUB/swift.log" 2>/dev/null)"; fi
-git checkout -q texte; clear_stub
+fresh_branch texte; clear_stub
 
 # 212. Every suite of a selection reaches xcodebuild: a helper in a folder
 # below the tests cuts the list neither before nor after it, a suite in that
@@ -2148,6 +2211,7 @@ bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
 [ -z "$(git notes --ref=lauf show HEAD 2>/dev/null)" ] || wrong="$wrong back(rc=$rc_way)"
 if [ -z "$wrong" ]; then ok "213 a note goes only to the tree a run began at"; else fail "213 a note goes only to the tree a run began at" "$wrong"; fi
 
+#=== Teil 6
 # 216. A note without the cases of the packages, as a run script without the
 # first stage writes it, is taken at no commit that holds the fences; at one
 # from before them it is.
@@ -2243,7 +2307,7 @@ for way in auswahl zwischen; do
     [ -z "$(git notes --ref=lauf show HEAD 2>/dev/null)" ] || wrong="$wrong $way-note"
 done
 if [ -z "$wrong" ]; then ok "220 a run ended in its first stage leaves nothing behind"; else fail "220 a run ended in its first stage leaves nothing behind" "$wrong"; fi
-git checkout -q texte; clear_stub
+fresh_branch texte; clear_stub
 
 # 211. wiederhole runs the packages only when no green mark of them stands
 # for the same content: after a green selection they rest, after an open
@@ -2268,7 +2332,7 @@ rm -f Sources/Models/Fresh.swift; git checkout -q -- .
 again; [ "$ran_p" = 0 ] || wrong="$wrong back($ran_p)"
 rm -f "$LAUF_ABLAGE"/rot-*.log
 if [ -z "$wrong" ]; then ok "211 wiederhole runs the packages only without a green mark for the same content"; else fail "211 wiederhole runs the packages only without a green mark for the same content" "$wrong"; fi
-git checkout -q texte; clear_stub
+fresh_branch texte; clear_stub
 
 # 210. The lists of this tree name test files that are there, and the hooks
 # read their names and shapes from files that are there.
@@ -2442,22 +2506,28 @@ fi
 rm -f "$marks_b"
 restore_dev; clear_stub
 
-# 120. Every way to a note goes through the one entry `measured`: outside
-# it only wiederhole, which notes nothing, and rotbeweis, which notes a red
-# and never a green, call run_tests themselves.
+# 120. auswahl and voll run the suite through the one entry `measured`, whose
+# testbeds hold the note. Beside it stand wiederhole, which notes nothing,
+# rotbeweis, which notes a red and never a green, and the final runs: they
+# say the mark of a testbed before their note and ask the testbeds after it.
 direct_runs() {
     awk '/^[a-z_]+\(\) *\{/ { fn = $1 } /^[a-z|]+\)$/ { fn = $1 }
-         /(^|[^_a-z])run_tests / && !/run_tests\(\)/ && !/^[ \t]*#/ && fn != "measured()" && fn != "wiederhole)" && fn != "rotbeweis)" { print NR }' "$1"
+         /(^|[^_a-z])run_tests / && !/run_tests\(\)/ && !/^[ \t]*#/ && fn != "measured()" && fn != "wiederhole)" && fn != "rotbeweis)" && fn != "abschluss)" { print NR }' "$1"
 }
 direct="$(direct_runs "$REAL/scripts/lauf.sh")"
-proof_way="$(sed -n '/^rotbeweis)$/,/^    ;;$/p' "$REAL/scripts/lauf.sh")"
-green_there="$(echo "$proof_way" | grep -cE 'note_measured|write_note|ergebnis=gruen')"
+way_of() { sed -n "/^$1)\$/,/^    ;;\$/p" "$REAL/scripts/lauf.sh"; }
+green_there="$(way_of rotbeweis | grep -cE 'note_measured|write_note|ergebnis=gruen')"
 probe_runs="$WORK/direct-probe.sh"
 printf '%s\n' 'measured() {' '    run_tests "$@"' '}' 'auswahl)' '    run_tests "$SIM"' '    ;;' > "$probe_runs"
-if [ -z "$direct" ] && [ -n "$proof_way" ] && [ "$green_there" = 0 ] && [ "$(direct_runs "$probe_runs" | paste -sd ',' -)" = "5" ]; then
-    ok "120 every way to a note runs the suite through the one entry"
+final_order=""
+for way in abschluss verteilt; do
+    final_order="$final_order$(way_of $way | grep -oE '^    (benches_marked|note_measured|benches_own_note)' | tr -d '\n ') "
+done
+if [ -z "$direct" ] && [ -n "$(way_of rotbeweis)" ] && [ "$green_there" = 0 ] && [ "$(direct_runs "$probe_runs" | paste -sd ',' -)" = "5" ] \
+    && [ "$final_order" = "benches_markednote_measuredbenches_own_note benches_markednote_measuredbenches_own_note " ]; then
+    ok "120 every way to a note asks the testbeds: before it, or a final run after it"
 else
-    fail "120 every way to a note runs the suite through the one entry" "direct at $(echo $direct | tr ' ' ','); green in rotbeweis: $green_there; probe: $(direct_runs "$probe_runs" | paste -sd ',' -)"
+    fail "120 every way to a note asks the testbeds: before it, or a final run after it" "direct at $(echo $direct | tr ' ' ','); green in rotbeweis: $green_there; probe: $(direct_runs "$probe_runs" | paste -sd ',' -); final: $final_order"
 fi
 
 # The throwaway worktrees of lauf.sh: one that cannot be removed is said
@@ -2927,6 +2997,7 @@ restore_dev; clear_stub
 # line of the real answer, and is git otherwise. A hook git starts itself has
 # git's own folder first on the path and never meets the stand-in, so the
 # hook is started here as in the cases above.
+#=== Teil alle
 GIT_REAL="$(command -v git)"; export GIT_REAL
 mkdir -p "$WORK/fakegit"
 cat > "$WORK/fakegit/git" <<'EOF'
@@ -2941,6 +3012,7 @@ exec "$GIT_REAL" "$@"
 EOF
 chmod +x "$WORK/fakegit/git"
 export FAKE_GIT_LOG="$WORK/fakegit.log"
+#=== Teil 6
 # with_git <regex> <command...>: the command with git broken at that call,
 # whole with an empty one; RC, SAID, and HITS, the broken calls.
 with_git() {
@@ -3357,6 +3429,7 @@ rm -f MaerTests/BesideTests.swift
 if [ -z "$wrong" ]; then ok "217 a selection that does not read whole notes nothing"; else fail "217 a selection that does not read whole notes nothing" "$wrong $said"; fi
 fresh_branch auswahl-ende; clear_stub
 
+#=== Teil 7
 # 104. A fixture that wants red counts only a run that reached the tests and
 # was red there: a run that stops before them (here at the disk) ends with 1
 # as well, and is no red.
@@ -3372,8 +3445,11 @@ fi
 
 # 190. The split final run: one build, every suite in exactly one part per
 # runtime, a suite nobody listed included, and the note of a final run.
+#=== Teil 7 8 9 10 11
 git checkout -q -b split "$BASE"
 export LAUF_SIMS_27="Maer-Abschluss-27 Maer-Test-Bau" LAUF_SIMS_18="Maer-Abschluss-18"
+four_suites="FenceTests FourButtonsTests PlaybackSkipTests PlayerToolsTests"
+#=== Teil 7
 # What an earlier case measured at the same tree would count as well.
 afresh() { rm -f "$LAUF_BAU/gemessen.json"; }
 split_note() { git notes --ref=lauf show HEAD 2>/dev/null | grep "art=abschluss"; }
@@ -3409,8 +3485,8 @@ clear_stub; afresh; cp scripts/lauf/langsame-faelle.txt "$STUB/slow"
 said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_way=$?
 if [ $rc_way = 0 ] && [ "$(echo "$said" | grep '^verteilt: neu ueber 3 s: ' | sed 's/.* s: //' | tr '\n' '|')" = 'one of several 5.5 s (18.6, 27)|a case that \"waits\" long 4.2 s (18.6, 27)|' ] \
     && [ "$(echo "$said" | grep -cE '^verteilt: Teil [^ ]+: in den Faellen 22 s, im Lauf 0 s, im Aufruf [0-9]+ s$')" = 3 ]; then
-    ok "248 a new slow case is named at the end of a split run, and turns nothing red"
-else fail "248 a new slow case is named at the end of a split run, and turns nothing red" "rc=$rc_way $said"; fi
+    ok "251 a new slow case is named at the end of a split run, and turns nothing red"
+else fail "251 a new slow case is named at the end of a split run, and turns nothing red" "rc=$rc_way $said"; fi
 clear_stub; afresh; echo open > open.txt
 out_split_dirty="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_dirty=$?; rm -f open.txt
 : > "$STUB/suites"
@@ -3515,6 +3591,28 @@ if [ $rc_after != 0 ] && [ $rc_dev != 0 ] && [ -z "$(notes_of HEAD)" ] \
     && notes_of "$full_at" | grep -q "^lauf art=grundlage .*nachlauf=$(git rev-parse HEAD) rote=27:FourButtonsTests/four()$"; then
     ok "224 a red case that is not corrected gets no push"
 else fail "224 a red case that is not corrected gets no push" "rc=$rc_after push=$rc_dev note=$(notes_of HEAD) $out_after $out_dev"; fi
+# 259. A case with several arguments counts with the seconds of all of them:
+# the bundle gives the case their mean. A case without arguments, and one
+# whose arguments carry no seconds, count as they stand.
+mkdir -p "$WORK/bundle"
+cat > "$WORK/bundle/xcrun" <<'EOF'
+#!/bin/bash
+echo '{"testNodes": [{"nodeType": "Test Suite", "children": [
+ {"nodeType": "Test Case", "nodeIdentifier": "HeldTests/many(_:)", "durationInSeconds": 2.0,
+  "children": [{"nodeType": "Arguments", "durationInSeconds": 1.0}, {"nodeType": "Arguments", "durationInSeconds": 3.0}]},
+ {"nodeType": "Test Case", "nodeIdentifier": "HeldTests/one()", "durationInSeconds": 0.5},
+ {"nodeType": "Test Case", "nodeIdentifier": "FenceTests/unsaid(_:)", "durationInSeconds": 0.25, "children": [{"nodeType": "Arguments"}]}]}]}'
+EOF
+chmod +x "$WORK/bundle/xcrun"
+spent="$(PATH="$WORK/bundle:$PATH" python3 -I -c 'import sys
+sys.path.insert(0, sys.argv[1])
+sys.dont_write_bytecode = True
+import verteilt
+print(*(f"{suite}={seconds}" for suite, seconds in sorted(verteilt.durations("a bundle").items())))' "$REAL/scripts/lauf" 2>&1)"
+if [ "$spent" = "MaerTests/FenceTests=0.25 MaerTests/HeldTests=4.5" ]; then ok "259 a case with several arguments weighs as much as all of them"
+else fail "259 a case with several arguments weighs as much as all of them" "$spent"; fi
+
+#=== Teil 8
 # 225. A full run that did not end on both runtimes is no ground. It is
 # named, since a green one may stand further back.
 red_full nachlauf-halb part-cut; full_at="$(git rev-parse HEAD)"
@@ -3559,8 +3657,9 @@ for way in abschluss verteilt nachlauf; do
 done
 if [ -z "$wrong" ]; then ok "228 the release build comes first, from an empty folder"; else fail "228 the release build comes first, from an empty folder" "$wrong"; fi
 # 229. The logs of an own simulator are emptied before the run; those of a
-# booted one stay, and it is named.
-clear_stub
+# booted one stay, and it is named. A run before makes both simulators known.
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss
+git notes --ref=lauf remove HEAD >/dev/null 2>&1; clear_stub
 for udid in AAAA2700-0000-0000-0000-000000000000 BBBB1860-0000-0000-0000-000000000000; do
     mkdir -p "$LAUF_SIM_DEVICES/$udid/data/var/db/diagnostics/Persist"; touch "$LAUF_SIM_DEVICES/$udid/data/var/db/diagnostics/Persist/old"
 done
@@ -3618,7 +3717,7 @@ red_link() { # <branch> <file of the stub> <suites the built suite names>: a red
     clear_stub; printf '%s\n' $four_suites SoundCurveTests > "$STUB/suites"
     printf '◇ Test "%s" started.\n' "the row keeps four buttons" "the row keeps its buttons" > "$STUB/warnings"
 }
-four_suites="FenceTests FourButtonsTests PlaybackSkipTests PlayerToolsTests"
+#=== Teil 9
 # 232. The next one runs the red case of that nachlauf and what changed since
 # its tree, not the red one of the full run again; dev takes it, and it is
 # the ground of the one after it. The full run stays named.
@@ -3713,6 +3812,7 @@ done
 clear_stub; said="$(bash scripts/lauf.sh wiederhole OuterSuites/HeldTests 2 2>&1)"; rc_way=$?
 { [ $rc_way = 0 ] && echo "$said" | grep -q "verlangte Suiten: 1 von 1 gelaufen$"; } || wrong="$wrong whole(rc=$rc_way) $said"
 if [ -z "$wrong" ]; then ok "237 a name that runs nothing says where its suite stands"; else fail "237 a name that runs nothing says where its suite stands" "$wrong"; fi
+#=== Teil 10
 # 238. The same for the split run of chosen suites: one the built suite does
 # not hold is named and leaves no note; one inside a suite that runs as well
 # is not missing.
@@ -3843,6 +3943,104 @@ red_full nachtrag-rot; change docs/a.md "red" "A document after a red run"; add_
 git checkout -q -B nachtrag-nein "$full_at"; change docs/a.md "fence" "A document a fence refuses"; clear_stub; echo fences > "$STUB/swift-red"; add_refused fence "Stufe 1 rot"; clear_stub
 git checkout -q dev; git branch -q -D nachtrag nachtrag-nein nachtrag-rot; reset_base
 rules_verdict "248 anything but a document, a picture and the stamp demands a run"
+
+#=== Teil 11
+# A version has one full run. The suites of these cases are green, and the
+# project file names a version, so the run script can tell.
+stamped_full() { # <branch> <version>: a commit with a green full run
+    fresh_branch "$1"; printf '\t\tMARKETING_VERSION = %s;\n\t\tCURRENT_PROJECT_VERSION = 90;\n' "$2" > Maer.xcodeproj/project.pbxproj
+    git add -A; git commit -q --no-verify -m "Version $2"
+    clear_stub; afresh; all_suites; fixture 0 bash scripts/lauf.sh verteilt; full_at="$(git rev-parse HEAD)"; clear_stub
+}
+ran_suites() { grep '^part ' "$STUB/xcodebuild.log" 2>/dev/null | sed 's/.* //' | sort -u | tr '\n' ' '; }
+# 252. The next final run of the same version is the correction after the
+# first, for both words, and says so; at a tree that is green already nothing
+# runs; a stamp of the same version alone changes nothing of that.
+stamped_full einmal 9.0; wrong=""
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?
+{ [ $rc = 0 ] && [ -z "$(ran_suites)" ] && echo "$said" | grep -q "steht schon, kein Lauf"; } || wrong="$wrong [same tree: rc=$rc $(ran_suites) $said]"
+for way in verteilt abschluss; do
+    sed -i '' "s/VERSION = 9[0-9]*;/VERSION = 9$((${#way} % 10));/" Maer.xcodeproj/project.pbxproj
+    change Sources/Models/PlaybackSkip.swift "// $way" "A correction before $way"; clear_stub
+    said="$(bash scripts/lauf.sh $way 2>&1)"; rc=$?
+    { [ $rc = 0 ] && notes_of HEAD | grep -q "^lauf art=korrektur .*voll=$full_at " && echo "$said" | grep -q "^lauf: 9.0 hat seinen vollen Lauf an .*: nachlauf statt $way" \
+        && ! ran_suites | grep -q AlphaTests && ran_suites | grep -q PlaybackSkipTests; } || wrong="$wrong [$way: rc=$rc $(ran_suites) $said $(notes_of HEAD)]"
+done
+rules_verdict "252 the second final run of a version is the correction after the first"
+# 253. A reason runs all of it again and stands in the note; without one, and
+# with any other word, nothing starts.
+change Sources/Models/PlaybackSkip.swift "// again" "One more change"; clear_stub; wrong=""
+for bad in "--voll" "--ganz" "--voll a b"; do
+    # reason: the words are split on purpose
+    said="$(bash scripts/lauf.sh verteilt $bad 2>&1)"; rc=$?
+    { [ $rc = 2 ] && [ ! -e "$STUB/xcodebuild.log" ]; } || wrong="$wrong [$bad: rc=$rc $said]"
+done
+said="$(bash scripts/lauf.sh verteilt --voll "the player is new" 2>&1)"; rc=$?
+{ [ $rc = 0 ] && ran_suites | grep -q AlphaTests && notes_of HEAD | grep -q "^lauf art=abschluss .* grund=the_player_is_new$"; } || wrong="$wrong [reason: rc=$rc $(ran_suites) $said $(notes_of HEAD)]"
+rules_verdict "253 a second full run of a version asks for a reason and notes it"
+# 254. What the selection cannot place runs whole, never less, with the path
+# as the reason; a new version has its own full run.
+stamped_full einmal-fremd 9.0; wrong=""
+mkdir -p Neu; change Neu/unbekannt.txt "new" "A file of no known group"
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?
+{ [ $rc = 0 ] && ran_suites | grep -q AlphaTests && notes_of HEAD | grep -q "^lauf art=abschluss .* grund=.*Neu/unbekannt.txt" && echo "$said" | grep -q "doch nachlauf reicht nicht"; } || wrong="$wrong [unknown: rc=$rc $(ran_suites) $said]"
+sed -i '' 's/9\.0;/9.1;/' Maer.xcodeproj/project.pbxproj; git commit -qa --no-verify -m "Version 9.1"; clear_stub
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?
+{ [ $rc = 0 ] && ran_suites | grep -q AlphaTests && echo "$said" | grep -q "der erste volle Lauf fuer 9.1"; } || wrong="$wrong [version: rc=$rc $(ran_suites) $said]"
+rules_verdict "254 an unknown path and a new version run whole"
+# 255. After a red full run of the version the next word is the correction
+# too: its red case and what changed.
+red_full einmal-rot; printf '\t\tMARKETING_VERSION = 9.0;\n' > Maer.xcodeproj/project.pbxproj; git add -A; git commit -q --no-verify -m "Version 9.0"
+wrong=""; two_suites; clear_stub; afresh; echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/part-red"; fixture red-run bash scripts/lauf.sh verteilt; full_at="$(git rev-parse HEAD)"
+change MaerTests/FourButtonsTests.swift "// corrected" "The case is corrected"
+all_suites; clear_stub; echo '◇ Test "the row keeps four buttons" started.' > "$STUB/warnings"
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?
+{ [ $rc = 0 ] && notes_of HEAD | grep -q "^lauf art=korrektur .*voll=$full_at rote=27:FourButtonsTests/four() "; } || wrong="$wrong [rc=$rc $said $(notes_of HEAD)]"
+rules_verdict "255 the final run after a red one of the version is its correction"
+# 256. What lies beside the app is known to a correction: the run script, the
+# hooks, a picture, the stamp; a phase of the build and a line of the project
+# beyond the stamp are not.
+stamped_full einmal-bekannt 9.0; wrong=""
+tree="$(git rev-parse 'HEAD^{tree}')"
+for file in scripts/lauf.sh scripts/lauf/karte.txt scripts/hooks/pre-push screenshots/en/1.png .github/ISSUE_TEMPLATE/a.yml; do
+    mkdir -p "$(dirname "$file")"; echo "# later" >> "$file"
+done
+sed -i '' 's/= 90;/= 91;/' Maer.xcodeproj/project.pbxproj; git add -A; git commit -q --no-verify -m "Beside the app"
+said="$(python3 -I scripts/lauf/auswahl.py --seit "$tree" 2>&1)"
+{ ! echo "$said" | grep -qE '^voll' && echo "$said" | grep -q '^datei FenceTests$'; } || wrong="$wrong [beside: $said]"
+echo "# later" >> scripts/release-keys.sh; echo "OTHER = 1;" >> Maer.xcodeproj/project.pbxproj; git add -A; git commit -q --no-verify -m "Part of the build"
+said="$(python3 -I scripts/lauf/auswahl.py --seit "$tree" 2>&1)"
+[ "$(echo "$said" | sort | tr '\n' '|')" = "voller Lauf: Maer.xcodeproj/project.pbxproj|voller Lauf: scripts/release-keys.sh|" ] || wrong="$wrong [build: $said]"
+rules_verdict "256 a correction knows what lies beside the app"
+# 257. Before it begins a final run says what the push will still ask. A red
+# commit of only scripts without its proof is a hint and holds no push; one
+# of a test of the app holds it.
+fresh_branch vorher-gesagt; clear_stub; afresh; all_suites; wrong=""
+change scripts/lauf/test-lauf.sh "# red" "Red: a case of the run script"; tools_red="$(git rev-parse --short HEAD)"
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?
+{ [ $rc = 0 ] && echo "$said" | sed -n '1,/Simulatoren bereit/p' | grep -q "dem Push fehlt ausser diesem Lauf: nur ein Hinweis, Skripte ohne Beleg des Rots: $tools_red; frei sind"; } || wrong="$wrong [hint: rc=$rc $said]"
+said="$(bash scripts/lauf.sh push dev 2>&1)"; rc=$?; restore_dev; git fetch -q origin
+{ [ $rc = 0 ] && echo "$said" | grep -q "nur ein Hinweis, Skripte ohne Beleg des Rots: $tools_red"; } || wrong="$wrong [push: rc=$rc $said]"
+change MaerTests/PlaybackSkipTests.swift "// red" "Red: a case of the app"; app_red="$(git rev-parse --short HEAD)"; clear_stub
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?
+{ [ $rc = 0 ] && echo "$said" | sed -n '1,/Simulatoren bereit/p' | grep -q "ohne Beleg des Rots im Paket: $app_red (lauf.sh rotbeweis"; } || wrong="$wrong [said: rc=$rc $said]"
+said="$(bash scripts/lauf.sh push dev 2>&1)"; rc=$?; restore_dev; git fetch -q origin
+{ [ $rc != 0 ] && echo "$said" | grep -q "ohne Beleg des Rots im Paket: $app_red"; } || wrong="$wrong [held: rc=$rc $said]"
+rules_verdict "257 a final run says first what the push will ask, and scripts hold nothing"
+# 258. The testbeds of a final run come after the note of the app and leave
+# their own; a red one leaves the note of the app, ends the run red and stops
+# the push of these scripts.
+wrong=""
+for bench in green red; do
+    fresh_branch "bett-$bench"; change scripts/lauf.sh "# a line" "A line in the run script"; clear_stub; afresh; all_suites
+    [ $bench = green ] || touch "$STUB/bench-red"
+    said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?; lines="$(notes_of HEAD | sed -n 's/^lauf art=\([a-z]*\).*ergebnis=\([a-z]*\).*/\1:\2/p' | tr '\n' ' ')"
+    push="$(bash scripts/lauf.sh push dev 2>&1)"; rc_push=$?; restore_dev; git fetch -q origin
+    if [ $bench = green ]; then { [ $rc = 0 ] && [ $rc_push = 0 ] && [ "$lines" = "abschluss:gruen pruefstand:gruen " ]; } || wrong="$wrong [green: rc=$rc push=$rc_push $lines $said $push]"
+    else { [ $rc = 1 ] && [ $rc_push != 0 ] && [ "$lines" = "abschluss:gruen pruefstand:rot " ] && echo "$push" | grep -q "Pruefstaende der Skripte sind rot: a_red_case_of_lauf\|Pruefstaende der Skripte sind rot: a red case of lauf"; } || wrong="$wrong [red: rc=$rc push=$rc_push $lines $said $push]"; fi
+done
+rules_verdict "258 the testbeds hold no note of the app, and red ones hold their scripts"
+git checkout -q dev; git branch -q -D einmal einmal-fremd einmal-rot einmal-bekannt vorher-gesagt bett-green bett-red; restore_dev; reset_base; all_suites
 
 unset LAUF_SIMS_27 LAUF_SIMS_18
 git checkout -q dev; git branch -q -D split; reset_base
@@ -4041,5 +4239,7 @@ else
     fail "103 every fixture of lauf.sh checks its return or says why not" "$(echo "$bare" | grep -c .) bare, at lines $(echo $bare | tr ' ' ',' | cut -c1-160); probe: $(bare_fixtures "$probe" | tr '\n' ',')"
 fi
 
+#=== Teil alle
+echo "$SECONDS" > "$BETT_ZEIT"
 echo "failures: $failures"
 [ "$failures" -eq 0 ]
