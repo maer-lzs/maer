@@ -1032,6 +1032,30 @@ struct FurtherStandTests {
         }
     }
 
+    @Test("the title is opened again and a key moves it some seconds before play: no place is chosen, a further one that arrives then is still kept", .heldTrack,
+          arguments: [1_530.0, 1_590], [false, true])
+    func aKeyBeforePlayChoosesNothing(place: Double, appEnds: Bool) async throws {
+        try await with { rig in
+            if appEnds { await rig.appStartsAgain() }
+            await rig.opensAgain()
+            try #require(rig.model.currentTime == 1_560 && !rig.model.isPlaying, "the precondition: it stands at the own place")
+            await rig.model.seek(to: place, by: .skip)
+            try #require(rig.kept == place, "the precondition: the key is kept: \(String(describing: rig.kept))")
+            rig.arrives(2_400, minutesAgo: 5)
+            #expect(rig.kept == 2_400 && rig.potPlace == 2_400, "the further place is lost: \(String(describing: rig.kept)), the pot \(String(describing: rig.potPlace))")
+        }
+    }
+
+    @Test("the title is opened again and the person chooses a place before play: that place counts", .heldTrack)
+    func aPlaceChosenBeforePlayCounts() async throws {
+        try await with { rig in
+            await rig.opensAgain()
+            await rig.model.seek(to: 1_300)
+            rig.arrives(2_400, minutesAgo: 5)
+            #expect(rig.kept == 1_300, "the older place goes over the person's word: \(String(describing: rig.kept))")
+        }
+    }
+
     @Test("while a title plays its play is written once a minute heard, not with every place", .heldTrack)
     func writtenOnceAMinute() async throws {
         try await with { rig in
