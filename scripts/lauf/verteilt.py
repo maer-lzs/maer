@@ -127,7 +127,9 @@ def durations(bundle):
         node = nodes.pop()
         if node.get("nodeType") == "Test Case" and node.get("nodeIdentifier"):
             suite = "MaerTests/" + node["nodeIdentifier"].split("/")[0]
-            found[suite] = found.get(suite, 0) + (node.get("durationInSeconds") or 0)
+            # A case with several arguments says their mean, not their sum.
+            each = [c.get("durationInSeconds") or 0 for c in node.get("children", []) if c.get("nodeType") == "Arguments"]
+            found[suite] = found.get(suite, 0) + (sum(each) or node.get("durationInSeconds") or 0)
         else:
             nodes.extend(node.get("children", []))
     return found

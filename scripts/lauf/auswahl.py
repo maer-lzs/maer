@@ -39,7 +39,8 @@ The one map from file to suite:
     run, since a type name finds nothing there and the effect reaches all.
 With `--faelle DIR` it prints how many cases stand written below a folder.
 With `--seit TREE` it measures from the tree of a red full run, for a
-correction after it: a path of no known group, and a helper whose users
+correction after it: a project file that changed in nothing but the version
+counts for nothing; a path of no known group, and a helper whose users
 cannot be told, print `voller Lauf: <path>` and nothing else counts; the
 suites that read a document always run, and a test file that changed runs
 also when it is a measurement.
@@ -57,6 +58,11 @@ UI_PREFIXES = ("Sources/Views/", "Sources/Localizable.xcstrings", "MaerWidgets/"
 # The packages of the fences and of the pure rules, whose tests run in the
 # first stage of every run.
 PACKAGES = ("tools/fences/", "tools/rules/")
+# What no build of the app and no case of it reads: the run script and the
+# hooks, which their testbeds and the fences ask, and the pictures and forms
+# of the repository. The other scripts are phases of the build.
+BESIDE_THE_APP = ("scripts/lauf.sh", "scripts/lauf/", "scripts/hooks/", "screenshots/", ".github/")
+STAMP = re.compile(r"^(\s*(?:MARKETING_VERSION|CURRENT_PROJECT_VERSION) = )[0-9.]+;$", re.M)
 DOCUMENT = re.compile(r"(^docs/|^site/|\.md$|^README)")
 TYPE = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|fileprivate|internal|open|final|nonisolated|indirect)\s+)*"
                   r"(?:class|struct|enum|actor|protocol|extension|typealias)\s+([A-Z]\w*)", re.M)
@@ -199,16 +205,25 @@ def read_map(existing):
 
 def is_known(path):
     """Whether the selection after a red full run knows what a path can move:
-    a test file, a source, a string catalog, a document, a fence or a rule.
-    Everything else (the scripts, the project, a package, a setting, a
-    fixture, a folder added later) is not known, which is never "not hit"."""
+    a test file, a source, a string catalog, a document, a fence or a rule,
+    and what lies beside the app (BESIDE_THE_APP). Everything else (a build
+    phase, the project, a package, a setting, a fixture, a folder added
+    later) is not known, which is never "not hit"."""
     if is_build_file(path):
         return False
+    if path.startswith(BESIDE_THE_APP):
+        return True
     if path.startswith(PACKAGES):
         return path.split("/")[2] == "Tests" and path.endswith(".swift")
     if path.startswith((TESTS, "Sources/")):
         return path.endswith(".swift") or (path.startswith("Sources/") and path.endswith(".xcstrings"))
     return path.startswith(("docs/", "site/")) or bool(re.fullmatch(r"README[^/]*|[^/]+\.md", path))
+
+
+def only_stamped(path, basis, kopf):
+    """Whether a project file differs in nothing but the numbers of the version."""
+    before, after = (STAMP.sub(r"\1;", content(rev, path)) for rev in (basis, kopf))
+    return path.endswith("project.pbxproj") and bool(after) and before == after
 
 
 def users_untold(path):
@@ -411,6 +426,7 @@ def main():
     whole, ui, all_documents = False, False, True
     changed = changes(basis, kopf, only)
     if since:
+        changed = [c for c in changed if c[0] != "M" or not only_stamped(c[2], basis, kopf)]
         untold = {p for c in changed for p in c[1:] if not is_known(p)}
         untold |= {old for status, old, _ in changed if status == "D" and old.startswith(TESTS)}
         untold |= {new for status, _, new in changed if status != "D" and new.startswith(TESTS) and is_known(new) and users_untold(new)}

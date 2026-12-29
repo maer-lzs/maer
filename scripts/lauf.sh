@@ -11,10 +11,20 @@
 #                                         on own simulators, the app reset
 #                                         (erased only when new); green
 #                                         writes the note at the head
-#   verteilt                              the whole suite on 27, then on 18.6,
+#   verteilt [--voll "<reason>"]          the whole suite on 27, then on 18.6,
 #                                         built once, split over three
 #                                         simulators each; green
 #                                         writes the same note as abschluss
+#                                         A version has one full run: once one
+#                                         ended behind the head, red or green,
+#                                         verteilt and abschluss go the way of
+#                                         nachlauf by themselves and say so.
+#                                         --voll runs all of it again, and the
+#                                         reason stands in the note
+#   pruefstand                            the testbeds of the scripts the
+#                                         package touches, with a note of
+#                                         their own; the final runs ask them
+#                                         after the note of the app stands
 #   nachlauf [commit]                     after a correction of a full run, red
 #                                         or green (the nearest behind the head,
 #                                         or the one named): its red cases and what
@@ -1024,6 +1034,55 @@ $reds"
     done
     return 1
 }
+# The one version a commit carries at all places of its project file; nothing
+# when it names none or several.
+version_at() { # <commit>
+    local all
+    # git: a commit without the project file names no version, which is the answer.
+    all="$(git show "$1:$STAMPED" 2>/dev/null | sed -n 's/^[[:space:]]*MARKETING_VERSION = \([0-9.]*\);$/\1/p' | sort -u)"
+    case "$all" in *$'\n'*) ;; *) echo "$all";; esac
+}
+# A version has one full run. The second one asked for becomes the correction
+# after the first (kind nachlauf), unless a reason is given (--voll) or the
+# selection cannot tell what the change touches; the reason stands in the
+# note (grund=). It never stops a run, it takes the shorter way.
+FULL_WHY=""
+one_full_run() { # [--voll <reason>]
+    local found version root why rc
+    if [ "${1:-}" = --voll ]; then
+        [ $# -eq 2 ] && [ -n "$2" ] || stop "$kind --voll verlangt einen Grund: --voll \"<Grund>\"" 2
+        FULL_WHY="$2"; say "ein voller Lauf auf Verlangen: $2"; return 0
+    fi
+    [ $# -eq 0 ] || stop "$kind kennt nur --voll \"<Grund>\": $*" 2
+    version="$(version_at HEAD)"
+    [ -n "$version" ] || return 0
+    found="$(full_red)"; rc=$?
+    [ $rc -ne 2 ] || stop "die Vermerke liessen sich nicht lesen: nicht gemessen" 2
+    root="$(echo "$found" | cut -d' ' -f2)"
+    if [ $rc != 0 ] || [ "$(version_at "$root")" != "$version" ]; then say "der erste volle Lauf fuer $version"; return 0; fi
+    # In a shell of its own: what demands the full run stops there.
+    why="$(AUSWAHL="python3 -I $ROOT_OF_SCRIPT/lauf/auswahl.py"; after_red 2>&1)"; rc=$?
+    [ $rc -ne 2 ] || stop "$(echo "$why" | tail -1 | sed 's/^lauf: //')" 2
+    if [ $rc = 0 ]; then
+        say "$version hat seinen vollen Lauf an $(short "$root"): nachlauf statt $kind (noch einmal ganz: $kind --voll \"<Grund>\")"
+        kind=nachlauf; way=verteilt; return 0
+    fi
+    if note_ok HEAD "abschluss korrektur" 27,18.6 >/dev/null; then
+        say "der gruene Vermerk an diesem Stand steht schon, kein Lauf (noch einmal ganz: $kind --voll \"<Grund>\")"; exit 0
+    fi
+    FULL_WHY="$(echo "$why" | tail -1 | sed 's/^lauf: //')"
+    say "$version hat seinen vollen Lauf an $(short "$root"), doch nachlauf reicht nicht: $FULL_WHY"
+}
+# What the push will still ask besides this run, said before it begins, so
+# both can go beside each other.
+before_the_push() {
+    local why rc
+    git rev-parse -q --verify origin/dev >/dev/null || return 0
+    why="$(package_ok HEAD 1)"; rc=$?
+    [ $rc -ne 2 ] || { say "was dem Push fehlt, ist nicht gemessen: $why"; return 0; }
+    why="$(echo "$why" | paste -sd ";" - | sed "s/;/; /g")"
+    say "dem Push fehlt ausser diesem Lauf: ${why:-nichts}; frei sind $(free_gb) GiB, verlangt $MIN_GB"
+}
 # What nachlauf runs: the red cases of the run it starts from and the
 # selection of everything that changed since its tree. Leaves SINCE (that
 # run), FULL_RUN (the full one at the beginning), RED_CASES and CHOSEN for the
@@ -1186,19 +1245,14 @@ only_benches() {
     paths="$(git diff --name-only HEAD^ HEAD)" || stop "git diff scheiterte: ob der Commit nur Pruefstaende aendert, ist nicht gemessen, kein Vermerk des Rots" 2
     [ -n "$paths" ] && ! echo "$paths" | grep -vqxE 'scripts/hooks/test-hooks\.sh|scripts/lauf/test-lauf\.sh'
 }
-# The one entry of every way to a note that starts a simulator (auswahl and
-# voll, abschluss, and zwischen through auswahl): the suite, and after its
-# first green run the testbeds of the scripts the change since the base
-# touches, once per run of this script. Returns the suite's return; the testbeds stop the run
-# themselves. Only wiederhole, which notes nothing, and rotbeweis, which notes
-# only a red, call run_tests beside it.
-BENCHES_DONE=""
+# The suite of auswahl and voll, and after a green one the testbeds of the
+# scripts the change since the base touches: their note is that of a commit,
+# and a commit of scripts is green with its testbeds. Returns the suite's
+# return; the testbeds stop the run themselves.
 measured() {
     local base="$1"; shift
     run_tests "$@" || return $?
-    [ -n "$BENCHES_DONE" ] && return 0
     benches_after "$base"
-    BENCHES_DONE=1
 }
 
 # The testbeds after a green run of the suite: green goes on, a red at a
@@ -1215,6 +1269,46 @@ benches_after() {
     stop "Pruefstand rot ($BENCH_RED_OF): kein gruener Vermerk" 1
 }
 
+# The testbeds of a final run do not hold the note of the app: they run once
+# it stands and leave a line of their own (art=pruefstand) at the same tree.
+# A red one ends the run red, and no push to dev takes the scripts then.
+benches_own_note() {
+    local list rc
+    # git: without a base both testbeds run.
+    list="$(benches_touched "$(git merge-base origin/dev HEAD 2>/dev/null)")" || stop "git diff oder git ls-files scheiterte: welche Pruefstaende die Aenderung beruehrt, ist nicht gemessen" 2
+    [ -n "$list" ] && [ -z "${LAUF_IM_PRUEFSTAND:-}" ] || return 0
+    run_benches "$list"; rc=$?
+    [ $rc != 2 ] || stop "ein Pruefstand endete ohne seine Schlusszeile: kein Vermerk der Pruefstaende" 1
+    still_measured || stop "der Baum hat sich waehrend der Pruefstaende geaendert: ihr Vermerk entfaellt" 1
+    if [ $rc = 0 ]; then note_head "art=pruefstand pruefstaende=$list ergebnis=gruen gelaufen=$BENCH_RAN"; return 0; fi
+    note_head "art=pruefstand pruefstaende=$list ergebnis=rot gelaufen=$BENCH_RAN rot=$BENCH_RED" "faelle=$BENCH_RED_NAMES"
+    stop "Pruefstand rot ($BENCH_RED_OF): die Skripte gehen so nicht nach dev" 1
+}
+# Under the mark of a testbed none runs, and the note of the app says so.
+benches_marked() {
+    [ -n "${LAUF_IM_PRUEFSTAND:-}" ] || return 0
+    local list
+    # git: without a base both testbeds count as touched.
+    list="$(benches_touched "$(git merge-base origin/dev HEAD 2>/dev/null)")" || stop "git diff oder git ls-files scheiterte: welche Pruefstaende die Aenderung beruehrt, ist nicht gemessen, kein Vermerk" 2
+    run_benches "$list"
+}
+# A push of scripts: the last word of their testbeds at this tree. A red one
+# stops it, a missing one is said.
+benches_of_push() { # <commit>
+    local list notes rc tree last
+    # git: without a base both testbeds count as touched.
+    list="$(benches_touched "$(git merge-base origin/dev "$1")")" || stop "git diff scheiterte: welche Pruefstaende die Aenderung beruehrt, ist nicht gemessen" 2
+    [ -n "$list" ] || return 0
+    notes="$(git notes --ref=lauf show "$1" 2>/dev/null)"; rc=$?
+    [ $rc -le 1 ] || stop "push dev: $(unmeasured "notes show")" 2
+    tree="$(git rev-parse "$1^{tree}")" || stop "push dev: $(unmeasured rev-parse)" 2
+    last="$(echo "$notes" | grep -E '^lauf .*pruefstaende=(hooks|lauf)' | grep " baum=$tree " | tail -1)"
+    case "$last" in
+        "") say "nur ein Hinweis: die Pruefstaende $list liefen an diesem Stand nicht (lauf.sh pruefstand)";;
+        *" ergebnis=rot "*) stop "push dev: die Pruefstaende der Skripte sind rot: $(echo "$last" | sed 's/.* faelle=//')";;
+    esac
+}
+
 # Suites a split run found red at this tree in an earlier run.
 RED_BEFORE=""
 write_note() {
@@ -1223,6 +1317,7 @@ write_note() {
     [ -n "$BENCH_NOTE" ] && more="${more:+$more }pruefstaende=$BENCH_NOTE"
     [ -n "$FENCES_RAN" ] && more="${more:+$more }zaeune=$FENCES_RAN regeln=$RULES_RAN"
     [ -n "$LOAD_START" ] && more="${more:+$more }$(machine_fields)"
+    [ -z "$FULL_WHY" ] || more="${more:+$more }grund=$(echo "$FULL_WHY" | tr -cs '[:alnum:].,/-' '_' | sed 's/_$//')"
     [ -n "$FULL_RUN" ] && more="${more:+$more }seit=$SINCE voll=$FULL_RUN rote=${RED_CASES:-keine} auswahl=$CHOSEN"
     note_head "art=$1 laufzeiten=$2 ergebnis=gruen" "$more"
 }
@@ -1443,6 +1538,7 @@ in_package() { # <commit> <covered>
     [ $rc -ne 2 ] || { unmeasured log; return 2; }
     if [ $rc = 0 ]; then
         red_note_ok "$1"; rc=$?
+        [ $rc -ne 1 ] || { only_scripts "$1"; rc=$?; [ $rc -ne 0 ] || { echo hinweis; return 0; }; }
         case $rc in 0) echo rot;; 1) echo beweis;; *) unmeasured "am Vermerk von $(short "$1")";; esac
         return $rc
     fi
@@ -1450,21 +1546,35 @@ in_package() { # <commit> <covered>
     carries_note "$1"
 }
 
+# Whether a commit changes only scripts, nothing the app is built from: its
+# red says something of the tools alone.
+only_scripts() { # <commit>
+    local paths
+    paths="$(git diff-tree --no-commit-id --name-only -r --root "$1")" || return 2
+    [ -n "$paths" ] && ! echo "$paths" | grep -qvE '^scripts/(lauf(\.sh$|/)|hooks/)'
+}
+
 # Every commit of the package has what it needs. Prints those without it,
-# oldest first.
-package_ok() {
-    local head="$1" c missing="" proofs="" covered="" list how rc
+# oldest first. A red commit of only scripts without its proof is named and
+# holds nothing. The second argument takes the head as covered, for the
+# question before the run that is to cover it.
+package_ok() { # <head> [covered]
+    local head="$1" c missing="" proofs="" hints="" covered="${2:-}" list how rc
     git rev-parse -q --verify origin/dev >/dev/null || { echo "origin/dev fehlt hier: das Paket ist nicht gemessen"; return 2; }
     list="$(git rev-list --reverse "$head" --not origin/dev)" || { unmeasured rev-list; return 2; }
-    head_covers "$head"; rc=$?
-    [ $rc -ne 2 ] || { unmeasured "am Vermerk von $(short "$head")"; return 2; }
-    [ $rc -ne 0 ] || covered=1
+    if [ -z "$covered" ]; then
+        head_covers "$head"; rc=$?
+        [ $rc -ne 2 ] || { unmeasured "am Vermerk von $(short "$head")"; return 2; }
+        [ $rc -ne 0 ] || covered=1
+    fi
     for c in $list; do
         how="$(in_package "$c" "$covered")"; rc=$?
         [ $rc -ne 2 ] || { echo "$how"; return 2; }
+        [ "$how" != hinweis ] || hints="$hints $(short "$c")"
         [ $rc = 0 ] && continue
         if [ "$how" = beweis ]; then proofs="$proofs $(short "$c")"; else missing="$missing $(short "$c")"; fi
     done
+    [ -z "$hints" ] || echo "nur ein Hinweis, Skripte ohne Beleg des Rots:$hints"
     [ -z "$missing$proofs" ] && return 0
     [ -z "$missing" ] || echo "ohne Vermerk im Paket:$missing (lauf.sh zwischen faehrt sie nach)"
     [ -z "$proofs" ] || echo "ohne Beleg des Rots im Paket:$proofs (lauf.sh rotbeweis <commit>)"
@@ -1566,6 +1676,16 @@ answer() { # <0 for yes, 1 for no> <reason of a no> <question...>
 kind="${1:-}"; shift || true
 # nachlauf goes the way of verteilt, with a selection and a note of its own.
 way="$kind"; [ "$kind" != nachlauf ] || way=verteilt
+case "$kind" in abschluss|verteilt|nachlauf)
+    begin_measuring
+    if [ -n "$BEGAN_CLEAN" ]; then
+        asked="$kind"
+        [ "$kind" = nachlauf ] || one_full_run "$@"
+        # What nachlauf takes is a commit, never the words of verteilt.
+        [ "$asked" = nachlauf ] || set --
+        before_the_push
+    fi;;
+esac
 case "$way" in
 auswahl|voll)
     show=""; basis=""
@@ -1685,8 +1805,7 @@ abschluss)
         # The run boots the simulator itself, so it shuts it down again,
         # green or red: the next one would wait for it as foreign.
         SUITE_RUNS=1
-        # git: without a base both testbeds run.
-        if ! measured "$(git merge-base origin/dev HEAD 2>/dev/null)" "$udid"; then
+        if ! run_tests "$udid"; then
             SUITE_RUNS=""
             still_measured || stop "der Baum hat sich waehrend des Laufs geaendert: kein Vermerk" 1
             # A red that is no case (a secret in a string) blocks nothing.
@@ -1699,7 +1818,15 @@ abschluss)
         $SIMCTL shutdown "$udid" >/dev/null 2>&1
         BOOTED_SIM=""
     done
+    benches_marked
     note_measured abschluss 27,18.6
+    benches_own_note
+    ;;
+pruefstand)
+    [ $# -eq 0 ] || stop "pruefstand nimmt keine Angaben: $*" 2
+    begin_measuring
+    [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
+    benches_own_note
     ;;
 grundlage)
     # The note of a split run whose script wrote none: from the protocol it
@@ -1755,7 +1882,7 @@ nacht)
     fi
     log="$ABLAGE_ROOT/nacht-$(date +%Y%m%d-%H%M%S).log"
     night "beginnt an $(short "$at"), Protokoll $log"
-    (cd "$place" && exec bash scripts/lauf.sh verteilt) > "$log" 2>&1 &
+    (cd "$place" && exec bash scripts/lauf.sh verteilt --voll "der Lauf der Nacht") > "$log" 2>&1 &
     CHILD=$!
     wait "$CHILD"; rc=$?
     CHILD=""
@@ -1853,10 +1980,10 @@ verteilt)
     for udid in $BOOTED_SIM; do $SIMCTL shutdown "$udid" >/dev/null 2>&1; done
     BOOTED_SIM=""
     say "alle Teile gruen nach $SECONDS s"
-    # git: without a base both testbeds run.
-    benches_after "$(git merge-base origin/dev HEAD 2>/dev/null)"
+    benches_marked
     note_measured "$note_kind" 27,18.6
     say "$teile Teile, $faelle Faelle je Laufzeit, $SECONDS s"
+    benches_own_note
     ;;
 nachtrag)
     # After a green run only documents, pictures or the version stamp changed:
@@ -1899,12 +2026,15 @@ push)
             why="$(note_ok "$sha" "abschluss korrektur" "27,18.6")" || stop "push zweig verlangt den Vermerk eines vollen Laufs auf 27 und 18.6 am Kopf: $why"
             why="$(r8_order "$branch" "$sha")" || stop "R8: $why"
             why="$(package_ok "$sha")" || stop "push zweig: $why"
+            [ -z "$why" ] || say "$why"
             remote="refs/heads/$branch";;
         dev)
             why="$(note_ok "$sha" "abschluss korrektur" "27,18.6")" || stop "push dev verlangt den Vermerk am Commit: $why"
             git merge-base --is-ancestor origin/dev "$sha" || stop "push dev ist kein Vorspulen von origin/dev"
             why="$(r8_order "$branch" "$sha")" || stop "R8: $why"
             why="$(package_ok "$sha")" || stop "push dev: $why"
+            [ -z "$why" ] || say "$why"
+            benches_of_push "$sha"
             remote="refs/heads/dev";;
         nachzug)
             why="$(note_ok "$sha" "auswahl doku voll abschluss")" || stop "push nachzug verlangt den Vermerk der Auswahl: $why"
@@ -1937,6 +2067,7 @@ zwischen)
         [ $rc -ne 2 ] || stop "zwischen: $how" 2
         if [ $rc = 0 ]; then
             [ "$how" = rot ] && say "$name traegt sein Rot: bleibt"
+            [ "$how" = hinweis ] && say "$name aendert nur Skripte: bleibt ohne Beleg des Rots"
             continue
         fi
         if [ "$how" = beweis ]; then
@@ -2185,5 +2316,5 @@ release)
     say "$tag an $(short "$commit")${main:+, main ebenso}, nur nach origin"
     ;;
 *)
-    stop "lauf.sh auswahl | voll | abschluss | verteilt | nachlauf [Commit] | nachtrag | grundlage <Protokoll> [Log ...] | nacht | texte | zwischen | rotbeweis [Commit] | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | dokumente <bogen|vermerk|senden> | aufraeumen [Zweig ...]" 2;;
+    stop "lauf.sh auswahl | voll | abschluss | verteilt | nachlauf [Commit] | pruefstand | nachtrag | grundlage <Protokoll> [Log ...] | nacht | texte | zwischen | rotbeweis [Commit] | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | dokumente <bogen|vermerk|senden> | aufraeumen [Zweig ...]" 2;;
 esac
