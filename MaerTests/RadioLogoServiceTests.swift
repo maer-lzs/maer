@@ -437,9 +437,15 @@ struct RadioLogoRefusalTests {
         let artwork = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioArtwork.swift")
         #expect(artwork.contains("let url = url.flatMap { RadioLogoService.mayLoad($0) ? $0 : nil } if let url, let loaded = await Artwork.loaded(for: url)"),
                 "a tile loads the catalog's icon past the switch")
+        #expect(artwork.contains("static func iconURL(of station: RadioStation) -> URL? { station.faviconURL.flatMap { URL(string: $0) }.flatMap { RadioLogoService.mayLoad($0) ? $0 : nil } }"),
+                "the icon's address for a colour goes past the switch")
+        #expect(artwork.contains("?? iconURL(of: station) }"), "the logo falls back on the icon past the switch")
         let card = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioComponents.swift")
-        #expect(card.contains(".flatMap { RadioLogoService.mayLoad($0) ? $0 : nil } await colorLoader.load(from: url)"),
+        #expect(card.contains("let url = await RadioArtwork.logoURL(of: station)") && card.contains("await colorLoader.load(from: url)"),
                 "the card's colour loads the catalog's icon past the switch")
+        let ground = try FetchAnswerTests.squeezedSource("Sources/Views/CoverGround.swift")
+        #expect(ground.contains("await loader.load(from: RadioArtwork.iconURL(of: station)) await loader.load(from: RadioArtwork.logoURL(of: station))")
+                && !ground.contains("faviconURL"), "the colour of a station's page loads the catalog's icon past the switch")
     }
 
     @Test("two tiles of one station that stand at once run one chain", .ownStores)
