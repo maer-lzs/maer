@@ -292,6 +292,8 @@ nonisolated enum UserChoiceCatalog {
         ArtworkMemoKey.name: .machine,
         "gpodderPendingRemoveLocal": .machine,
         "gpodderPendingRemoveServer": .machine,
+        "gpodderHeldAddresses": .machine,
+        "gpodderHeldApart": .machine,
         "gpodderLeftOnServer": .machine,
         "gpodderDeviceRegisteredFor": .machine,
         "gpodderNextcloudAddress": .machine,

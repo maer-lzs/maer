@@ -192,6 +192,11 @@ nonisolated enum AppStorageKeys {
     /// (normalised keys). One per side; a diff must persist across two runs.
     static let gpodderPendingRemoveLocal = "gpodderPendingRemoveLocal"
     static let gpodderPendingRemoveServer = "gpodderPendingRemoveServer"
+    /// Under which addresses this device held its feeds at the last round,
+    /// and which of them the server held under another one only
+    /// (`GPodderAddresses`). Hashes, no address.
+    static let gpodderHeldAddresses = "gpodderHeldAddresses"
+    static let gpodderHeldApart = "gpodderHeldApart"
     /// Feeds found only on the gpodder server when this device went on with
     /// another account (normalised keys): they stay there, unseen.
     static let gpodderLeftOnServer = "gpodderLeftOnServer"

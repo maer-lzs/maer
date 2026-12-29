@@ -91,16 +91,105 @@ struct GPodderSameFormTests {
         }
     }
 
-    @Test("one address at the server is the podcast that was left, also where it differs in a parameter, and also for a removal of an earlier build",
-          arguments: [false, true])
-    func oneAddressIsTheOne(ofAnEarlierBuild: Bool) async throws {
-        let there = "https://both.example/feed.xml?ref=other"
-        try await device(following: ofAnEarlierBuild ? [] : [Self.one]) { subs in
-            let server = Server([Self.keep, there])
-            if ofAnEarlierBuild { PodcastSubscriptions.recordUserRemovedFeed(Self.form) } else { try leave(Self.one, subs) }
+    private nonisolated static let channel = "https://videos.example/feeds/videos.xml?channel_id=A"
+    private nonisolated static let otherChannel = "https://videos.example/feeds/videos.xml?channel_id=B"
+
+    /// `keep` and one channel here, the server with what it `lists`; the
+    /// state names the form of both.
+    private func channels(listing lists: [String], rounds before: Int, _ body: (PodcastSubscriptions, Server) async throws -> Void) async throws {
+        try #require(GPodderVisibleSubscriptions.form(Self.channel) == GPodderVisibleSubscriptions.form(Self.otherChannel),
+                     "the precondition: both channels share a form")
+        try await device(following: [Self.channel]) { subs in
+            AppStorageKeys.set([Self.keep, Self.channel].map(GPodderVisibleSubscriptions.form), for: AppStorageKeys.gpodderLastSyncedFeeds)
+            let server = Server([Self.keep] + lists)
+            try await rounds(before, server)
+            try await body(subs, server)
+        }
+    }
+
+    @Test("the server only has another podcast of the same form: leaving the one here takes nothing there", arguments: [0, 1])
+    func aServerWithOnlyTheOtherLosesNothing(roundsBefore: Int) async throws {
+        try await channels(listing: [Self.otherChannel], rounds: roundsBefore) { subs, server in
+            try leave(Self.channel, subs)
+            try await rounds(3, server)
+            #expect(server.removed.isEmpty, "removed: \(server.removed)")
+            #expect(Set(server.feeds) == [Self.keep, Self.otherChannel])
+            #expect(PodcastSubscriptions.userRemovedFeeds().isEmpty, "the removal still waits")
+        }
+    }
+
+    @Test("another podcast of the same form goes from the server: the one here stays, and has its place there next")
+    func theOtherOneGoneThereTakesNothingHere() async throws {
+        try await channels(listing: [Self.otherChannel], rounds: 1) { subs, server in
+            server.feeds.removeAll { $0 == Self.otherChannel }
+            try await rounds(4, server)
+            #expect(Set(subs.shows.map(\.feedURL)) == [Self.keep, Self.channel], "the podcast here went for another one")
+            #expect(Set(server.feeds) == [Self.keep, Self.channel])
+            server.feeds.removeAll { $0 == Self.channel }
             try await rounds(2, server)
-            #expect(server.removed == [there] && server.feeds == [Self.keep], "the podcast that was left stayed")
-            #expect(subs.shows.map(\.feedURL) == [Self.keep], "it came back")
+            #expect(subs.shows.map(\.feedURL) == [Self.keep], "its own address left the server, and it stayed here")
+        }
+    }
+
+    @Test("the podcast here goes from the server itself, there under another spelling: it goes here too", arguments: [0, 1])
+    func theSameOneGoneThereGoesHere(roundsBefore: Int) async throws {
+        try await channels(listing: ["http://www.videos.example/feeds/videos.xml/?channel_id=A&utm_source=x"], rounds: roundsBefore) { subs, server in
+            server.feeds = [Self.keep]
+            try await rounds(3, server)
+            #expect(subs.shows.map(\.feedURL) == [Self.keep])
+            #expect(server.feeds == [Self.keep])
+        }
+    }
+
+    nonisolated enum Leaving: CaseIterable, Sendable { case disconnects, anotherAccount, goesOnWithThisOne }
+
+    @Test("what was held under which address belongs to one account and goes with it", arguments: Leaving.allCases)
+    func theAddressesGoWithTheAccount(_ way: Leaving) async throws {
+        let keys = [AppStorageKeys.gpodderHeldAddresses, AppStorageKeys.gpodderHeldApart]
+        try await device(following: []) { _ in
+            AppStorageKeys.gpodderServerURLValue = "https://pod.example"
+            AppStorageKeys.gpodderUsernameValue = "anna"
+            for key in keys { AppStorageKeys.set(["held"], for: key) }
+            switch way {
+            case .disconnects: #expect(GPodderSync().disconnect(shelf: nil))
+            case .anotherAccount: _ = GPodderSync.forgetAccessOnSwitch(to: "https://pod.example", user: "ben", typed: "")
+            case .goesOnWithThisOne: #expect(GPodderSync().continueWithThisAccount(serverURLs: [Self.keep], shelf: nil) == nil)
+            }
+            for key in keys { #expect(!AppStorageKeys.exists(key), "\(key) stays for the next account") }
+        }
+    }
+
+    @Test("what a round notes of the addresses names none of them")
+    func theNoteOfARoundCarriesNoAddress() async throws {
+        try await channels(listing: [Self.otherChannel], rounds: 1) { _, _ in
+            let noted = [AppStorageKeys.gpodderHeldAddresses, AppStorageKeys.gpodderHeldApart].map { AppStorageKeys.stringArray($0) ?? [] }
+            #expect(noted.allSatisfy { !$0.isEmpty }, "the round noted nothing")
+            #expect(!noted.joined().contains { $0.contains("example") }, "an address stands in the note")
+        }
+    }
+
+    @Test("a podcast gone here without a word of the person goes from the server alone")
+    func goneWithoutAWordTakesItAlone() async throws {
+        try await channels(listing: [Self.channel, Self.otherChannel], rounds: 1) { subs, server in
+            try leave(Self.channel, subs)
+            PodcastSubscriptions.consumeUserRemovedFeeds([GPodderVisibleSubscriptions.form(Self.channel)])
+            try await rounds(2, server)
+            #expect(server.removed == [Self.channel], "removed: \(server.removed)")
+            #expect(Set(server.feeds) == [Self.keep, Self.otherChannel])
+        }
+    }
+
+    @Test("a removal of an earlier build names no address: one podcast whose form kept its whole query goes in every spelling, one that lost a parameter stays")
+    func anEarlierRemovalInDoubtTakesNothing() async throws {
+        let plain = ["https://left.example/feed.xml", "http://left.example/feed.xml/"]
+        for (held, goes) in [(plain, plain), ([Self.otherChannel], [])] {
+            try await device(following: []) { _ in
+                AppStorageKeys.set([Self.keep, held[0]].map(GPodderVisibleSubscriptions.form), for: AppStorageKeys.gpodderLastSyncedFeeds)
+                let server = Server([Self.keep] + held)
+                PodcastSubscriptions.recordUserRemovedFeed(GPodderVisibleSubscriptions.form(held[0]))
+                try await rounds(2, server)
+                #expect(Set(server.removed) == Set(goes), "removed: \(server.removed)")
+            }
         }
     }
 
