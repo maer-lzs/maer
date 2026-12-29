@@ -256,5 +256,71 @@ struct GPodderNextcloudSignInTests {
         #expect(host.now.issued.isEmpty && NextcloudAccess.stored == nil)
         #expect(AppStorageKeys.gpodderStoredPassword == Secret(word))
     }
+
+    // MARK: - A public address without encryption
+
+    /// The stand-in under a name of this Mac the app reads as a public
+    /// address: the short form of the loopback address.
+    private func signedInInTheOpen(_ host: NextcloudHost) async throws -> String {
+        let address = host.server.url(host: "127.1").absoluteString
+        try #require(CleartextAddress.reach(of: address) == .public, "the precondition: the app reads it as public")
+        CleartextConsent.give(address)
+        let outcome = await NextcloudSignIn.run(at: host.server.url(host: "127.1"), open: { _ in }, keep: Self.keep, wait: {})
+        try #require(outcome == .signedIn && host.now.issued == ["app-1"], "the precondition: signed in with the consent, \(outcome)")
+        try #require(NextcloudAccess.stored?.address == address)
+        return address
+    }
+
+    private var stillListed: String { String(localized: "You are signed out here. Your Nextcloud still lists Mär. You can remove Mär there under Security.") }
+
+    @Test("a sign-out from a public address without encryption gives the access back under the consent it was fetched with, and that ends with it")
+    func theSignOutInTheOpenGivesItBack() async throws {
+        let host = try await NextcloudHost.start(.init(looksBefore: 0))
+        defer { host.stop() }
+        let address = try await signedInInTheOpen(host)
+        let access = NextcloudAccess.stored
+        #expect(GPodderSync().disconnect(shelf: nil))
+        #expect(await NextcloudSignIn.signedOut(with: access) == nil, "the access was not given back")
+        #expect(host.now.issued.isEmpty, "the server still takes the access")
+        #expect(!CleartextConsent.isGiven(address), "the consent outlived the sign-out")
+    }
+
+    nonisolated enum Next: CaseIterable, Sendable { case typedElsewhere, inTheBrowser }
+
+    @Test("another account in its place gives it back the same way", arguments: Next.allCases)
+    func anotherAccountInTheOpen(_ next: Next) async throws {
+        let host = try await NextcloudHost.start(.init(looksBefore: 0)), other = try await NextcloudHost.start(.init(looksBefore: 0))
+        defer { host.stop(); other.stop() }
+        let address = try await signedInInTheOpen(host)
+        switch next {
+        case .typedElsewhere: #expect(Self.keep(other.server.url().absoluteString, "berta", "gp-value-9"))
+        case .inTheBrowser: #expect(await signIn(at: other) == .signedIn)
+        }
+        await eventually("the access goes back") { host.now.issued.isEmpty }
+        #expect(!CleartextConsent.isGiven(address), "the consent outlived the account")
+        #expect(NextcloudAccess.stored == (next == .inTheBrowser ? NextcloudAccess(address: other.server.url().absoluteString, user: "anna", password: "app-1") : nil))
+    }
+
+    @Test("without the consent nothing is sent, and the sentence says where the access stands")
+    func withoutTheConsentNothingIsSent() async throws {
+        let host = try await NextcloudHost.start(.init(looksBefore: 0))
+        defer { host.stop() }
+        CleartextConsent.forget(try await signedInInTheOpen(host))
+        let access = NextcloudAccess.stored, before = host.asked.count
+        #expect(GPodderSync().disconnect(shelf: nil))
+        #expect(await NextcloudSignIn.signedOut(with: access) == stillListed)
+        #expect(host.asked.count == before, "a password went in the open without the consent")
+    }
+
+    @Test("a server that does not answer changes nothing about the sentence, and the consent ends all the same")
+    func withoutAnAnswerInTheOpen() async throws {
+        let host = try await NextcloudHost.start(.init(looksBefore: 0))
+        let address = try await signedInInTheOpen(host)
+        let access = NextcloudAccess.stored
+        host.stop()
+        #expect(GPodderSync().disconnect(shelf: nil))
+        #expect(await NextcloudSignIn.signedOut(with: access) == stillListed)
+        #expect(!CleartextConsent.isGiven(address))
+    }
 }
 #endif

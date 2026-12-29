@@ -90,6 +90,83 @@ struct PinchflatConnectTests {
         #expect(stored == 0 && PinchflatClient.serverURL == nil && Self.known().isEmpty)
     }
 
+    // MARK: - The kept access belongs to its server
+
+    private static let kept = (token: "kept-token", user: "anna", password: "kept-word")
+
+    /// Whether anything of the kept access reached this server.
+    private static func reached(_ server: LoopbackServer) -> Bool {
+        let login = Data("\(kept.user):\(kept.password)".utf8).base64EncodedString()
+        let word = Data("berta:\(kept.password)".utf8).base64EncodedString()
+        return server.requests.contains { request in
+            request.target.contains(kept.token) || [login, word].contains { request.header("Authorization") == "Basic \($0)" }
+        }
+    }
+
+    private func store(_ url: URL) throws {
+        try #require(PinchflatClient.setServer(url: url, routeToken: Self.kept.token, user: Self.kept.user, password: Self.kept.password))
+    }
+
+    private func signIn(at url: URL, token: String = "", user: String = "", password: String = "") async throws -> Bool {
+        try await PinchflatClient.signIn(url: url, typedToken: token, typedUser: user, password: password)
+    }
+
+    @Test("another port of the same host is another server: nothing kept goes there, and once it answered the kept access is gone, also for the way back",
+          .ownStores, .timeLimit(.minutes(1)), arguments: ["", "berta"])
+    func anotherPortGetsNothingKept(typedUser: String) async throws {
+        let old = try await LoopbackServer.start { _ in .answer(.json(Self.list)) }
+        let new = try await LoopbackServer.start { _ in .answer(.json(Self.list)) }
+        defer { old.stop(); new.stop() }
+        try store(old.url())
+        #expect(try await signIn(at: new.url(), user: typedUser))
+        try #require(!new.requests.isEmpty, "the precondition: the new server was asked")
+        #expect(!Self.reached(new), "the access of one server went to another")
+        #expect(PinchflatClient.serverURL == new.url())
+        #expect(PinchflatClient.routeToken(host: "127.0.0.1") == nil, "the token of the former server is kept for the new one")
+        #expect(PinchflatClient.credentials(host: "127.0.0.1")?.password != Self.kept.password, "the login of the former server is kept for the new one")
+        #expect(try await signIn(at: old.url()))
+        try #require(!old.requests.isEmpty, "the precondition: the former server was asked again")
+        #expect(!Self.reached(old), "an old access came back with the old address")
+    }
+
+    @Test("the same server no longer encrypted gets only what is typed now", .ownStores, .timeLimit(.minutes(1)), arguments: [false, true])
+    func withoutEncryptionOnlyWhatIsTyped(typed: Bool) async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.json(Self.list)) }
+        defer { server.stop() }
+        try store(try #require(URL(string: "https://127.0.0.1:\(server.port)")))
+        #expect(try await signIn(at: server.url(), token: typed ? "new-token" : ""))
+        try #require(!server.requests.isEmpty, "the precondition: the server was asked")
+        #expect(!Self.reached(server), "an access given under https went in the open")
+        #expect(PinchflatClient.routeToken(host: "127.0.0.1") == (typed ? "new-token" : nil))
+        #expect(PinchflatClient.credentials(host: "127.0.0.1") == nil)
+    }
+
+    @Test("the same server gets what is kept as before, also with a closing slash; the way up to https keeps it", .ownStores, .timeLimit(.minutes(1)))
+    func theSameServerKeepsIt() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.json(Self.list)) }
+        defer { server.stop() }
+        try store(server.url())
+        #expect(try await signIn(at: server.url("/")))
+        #expect(Self.reached(server), "an empty field no longer means the kept access")
+        #expect(PinchflatClient.routeToken(host: "127.0.0.1") == Self.kept.token)
+        #expect(PinchflatClient.setServer(url: try #require(URL(string: "https://127.0.0.1:\(server.port)")), routeToken: nil, user: nil, password: nil))
+        #expect(PinchflatClient.routeToken(host: "127.0.0.1") == Self.kept.token && PinchflatClient.credentials(host: "127.0.0.1") != nil)
+    }
+
+    @Test("a new server that does not take the sign-in changes nothing: the address and the access of the former one stay",
+          .ownStores, .timeLimit(.minutes(1)))
+    func aRefusalKeepsTheFormerServer() async throws {
+        let old = try await LoopbackServer.start { _ in .answer(.json(Self.list)) }
+        let new = try await LoopbackServer.start { _ in .answer(.status(401)) }
+        defer { old.stop(); new.stop() }
+        try store(old.url())
+        await #expect(throws: PinchflatClient.FetchError.self) { _ = try await signIn(at: new.url()) }
+        #expect(!Self.reached(new), "the access of one server went to another")
+        #expect(PinchflatClient.serverURL == old.url())
+        #expect(PinchflatClient.routeToken(host: "127.0.0.1") == Self.kept.token)
+        #expect(PinchflatClient.credentials(host: "127.0.0.1")?.password == Self.kept.password)
+    }
+
     @Test("a server at home that iOS keeps the app from is said as such, another silence as before")
     func theRefusedLocalNetworkIsSaid() async {
         func said(_ answer: AccessGuard.Answer) async -> String {

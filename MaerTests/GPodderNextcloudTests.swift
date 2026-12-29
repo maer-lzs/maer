@@ -306,6 +306,25 @@ struct GPodderNextcloudTests {
         }
     }
 
+    @Test("another podcast of the same compared form that stays does not read as a removal the server refused, and nothing is sent again")
+    func theOtherOfTheSameFormIsNoRefusal() async throws {
+        let one = "https://both.example/feed.xml?pid=1", two = "https://both.example/feed.xml?pid=2"
+        let host = try await NextcloudHost.start()
+        defer { host.stop() }
+        try await device(host, feeds: [Self.feed, one]) { subs, sync in
+            _ = await sync.reconcile()
+            try #require(host.feeds == [Self.feed, one], "the precondition: both are there")
+            host.change { $0.feeds[two] = (true, Self.day) }
+            subs.unsubscribe(id: try #require(subs.shows.first { $0.feedURL == one }).id, notesCloud: false)
+            let sent = { host.asked.filter { $0.hasSuffix("subscription_change/create") }.count }, before = sent()
+            let report = await sync.reconcile()
+            #expect(report.removedFromServer == 1, "a removal the server kept reads as refused")
+            for _ in 0..<2 { _ = await sync.reconcile() }
+            #expect(host.feeds == [Self.feed, two], "\(host.feeds)")
+            #expect(sent() == before + 1, "the removal was sent again")
+        }
+    }
+
     @Test("a choice of the conflict page the server took with a yes and did not keep is said as that, not as an error it never answered with")
     func aChoiceNotKeptIsSaid() async throws {
         let host = try await NextcloudHost.start(.init(keeps: false))
