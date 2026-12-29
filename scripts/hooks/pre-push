@@ -11,8 +11,8 @@
 # dev, main, a tag or the notes. A tag and main only
 # through lauf.sh release (LAUF_RELEASE, the tag it pushes): the tag new, main
 # only to the commit of that tag. dev, main and a tag need the note of the
-# final run at the commit, unless the commit is from before the script; dev
-# takes that of a corrected red full run (korrektur) as well. main and a tag
+# final run at the commit, or that of a correction after one (korrektur),
+# unless the commit is from before the script. main and a tag
 # need the note of the documents beside it: every document of the list
 # checked in the version the commit has, and no code after what was read. Every
 # commit new to the server keeps the rules of the commit message (rules.py).
@@ -72,7 +72,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             || refuse "kein Loeschen: ${remote_ref#refs/heads/} haelt Commits, die dev nicht haelt"
         continue
     fi
-    noted=""; kinds=abschluss; documents=1
+    noted=""; documents=1
     case "$remote_ref" in
         refs/tags/*)
             [ -n "$release" ] && [ "$remote_ref" = "refs/tags/$release" ] || refuse "ein Tag nur ueber lauf.sh release: $remote_ref"
@@ -83,7 +83,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             tagged="$(git rev-parse -q --verify "refs/tags/$release^{commit}")" || tagged=""
             [ "$local_sha" = "$tagged" ] || refuse "main nur auf den Commit von $release"
             noted="$local_sha";;
-        refs/heads/dev) noted="$local_sha"; kinds="abschluss korrektur"; documents="";;
+        refs/heads/dev) noted="$local_sha"; documents="";;
         refs/heads/*)
             ask r8 "${remote_ref#refs/heads/}" "$local_sha" || refuse "R8: $why";;
     esac
@@ -95,7 +95,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     # The note is judged by lauf.sh alone (note_ok), the one judge of notes:
     # a note made under the mark of a testbed is taken nowhere.
     if [ -n "$noted" ] && ! ask vor-dem-skript "$noted"; then
-        ask vermerk "$noted" "$kinds" 27,18.6 \
+        ask vermerk "$noted" "abschluss korrektur" 27,18.6 \
             || refuse "${remote_ref#refs/heads/} verlangt den Vermerk des vollen Laufs auf 27 und 18.6 an $(short "$noted"): $why"
         [ -z "$documents" ] || ask vermerk "$noted" dokumente \
             || refuse "${remote_ref#refs/heads/} verlangt den Vermerk der Dokumente an $(short "$noted"): $why"

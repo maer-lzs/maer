@@ -27,6 +27,10 @@
 #                                         runtimes is a ground itself, red or
 #                                         green: the next one starts from its
 #                                         tree and its red cases
+#   nachtrag                              after a green run only documents,
+#                                         pictures or the version stamp
+#                                         changed: the fences and rules alone,
+#                                         and the note of a correction
 #   grundlage <protocol> [log ...]        the note nachlauf starts from, of a
 #                                         verteilt that ended on both runtimes
 #                                         and whose script wrote none: red, or
@@ -1240,6 +1244,9 @@ write_note() {
 note_ok() {
     local commit="$1" kinds="$2" runtimes="${3:-}" notes tree rc
     if [ "$kinds" = dokumente ]; then
+        before_the_list "$commit"; rc=$?
+        [ $rc -ne 0 ] || return 0
+        [ $rc -ne 2 ] || { unmeasured "am Verzeichnis der Dokumente"; return 2; }
         notes="$(git notes --ref=dokumente show "$commit" 2>/dev/null)"; rc=$?
         [ $rc -le 1 ] || { unmeasured "notes show"; return 2; }
         [ -n "$notes" ] || { echo "kein Vermerk der Dokumente am Commit $(short "$commit")"; return 1; }
@@ -1274,6 +1281,17 @@ note_ok() {
     return 1
 }
 
+# Whether a commit is from before the list of the documents: dev has the
+# commit that brought it, and this one does not stand on it. A commit that
+# took the list out does, and stays refused. Returns 2 not measured.
+before_the_list() { # <commit>
+    local added rc
+    added="$(git log --diff-filter=A --format=%H origin/dev -- "$DOC_LIST")" || return 2
+    added="$(echo "$added" | tail -1)"
+    [ -n "$added" ] || return 1
+    git merge-base --is-ancestor "$added" "$1" 2>/dev/null; rc=$?
+    case $rc in 0) return 1;; 1) return 0;; *) return 2;; esac
+}
 # The documents of a commit as its own list names them, one line each:
 # <version> <kind> <path>. Returns 1 with the reason for a commit without the
 # list, an empty list and an entry without a file, 2 not measured.
@@ -1318,6 +1336,21 @@ code_between() { # <commit> <commit> <documents of the second>
         if [ "$path" = "$STAMPED" ] && only_stamped "$1" "$2"; then continue; fi
         echo "$path"
     done
+}
+# What changed between two commits beyond documents, pictures of the readmes
+# and the version stamp, one path each. A document the app carries or a suite
+# of the app reads counts as code here. Returns 2 not measured.
+APP_READS='^(site/|LICENSE|docs/maer-sync-contract\.md$)'
+PICTURES='^(screenshots/.*|docs/[^/]*)\.(png|jpe?g|webp|svg)$'
+beyond_texts() { # <commit> <commit>
+    local listed code changed rc
+    listed="$(documents_at "$2")"; rc=$?
+    [ $rc -ne 2 ] || { echo "$listed"; return 2; }
+    [ $rc = 0 ] || listed=""
+    code="$(code_between "$1" "$2" "$listed")" || { echo "$code"; return 2; }
+    changed="$(git diff --no-renames --name-only "$1" "$2")" || { unmeasured diff; return 2; }
+    printf '%s\n' "$code" "$(echo "$changed" | grep -E "$APP_READS")" | grep . | grep -vE "$PICTURES" | sort -u
+    return 0
 }
 # The judgement of the text of a note of the documents at a commit: its first
 # line says up to which commit the code was read, since which one, and the
@@ -1841,6 +1874,29 @@ verteilt)
     note_measured "$note_kind" 27,18.6
     say "$teile Teile, $faelle Faelle je Laufzeit, $SECONDS s"
     ;;
+nachtrag)
+    # After a green run only documents, pictures or the version stamp changed:
+    # the run stays valid. The fences and rules are asked at this tree, no
+    # simulator starts, and the note is that of a correction which names the
+    # run it stands on. Anything else demands nachlauf or the full run.
+    [ $# -eq 0 ] || stop "nachtrag nimmt keine Angaben: $*" 2
+    begin_measuring
+    [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
+    lasting_tree
+    found="$(full_red)"; rc=$?
+    [ $rc -ne 2 ] || stop "die Vermerke liessen sich nicht lesen: nicht gemessen" 2
+    [ $rc = 0 ] || stop "kein voller Lauf als Grundlage, der auf 27 und 18.6 zu Ende lief: voller Lauf verlangt" 1
+    SINCE="${found%% *}"; found="${found#* }"
+    FULL_RUN="${found%% *}"; found="${found#* }"
+    [ -z "$found" ] || stop "der Lauf an $(short "$SINCE") hat rote Faelle oder ist gesperrt ($found): nachlauf oder voller Lauf verlangt" 1
+    why="$(note_ok "$SINCE" "abschluss korrektur" 27,18.6)" || stop "der Lauf an $(short "$SINCE") traegt nicht: $why" 1
+    code="$(beyond_texts "$SINCE" HEAD)" || stop "$code: nicht gemessen" 2
+    [ -z "$code" ] || stop "mehr als Dokumente, Bilder und Stempel geaendert seit $(short "$SINCE"), nachlauf verlangt: $(echo "$code" | head -5 | paste -sd ' ' -)" 1
+    RED_CASES=""; CHOSEN=nachtrag
+    space
+    packages_or_stop
+    note_measured korrektur 27,18.6
+    ;;
 push)
     target="${1:-}"; shift || true
     [ $# -eq 0 ] || stop "push nimmt keine weiteren Angaben: $*; Umschreiben ist verboten" 2
@@ -2123,7 +2179,7 @@ release)
     fi
     git merge-base --is-ancestor "$commit" origin/dev || stop "$(short "$commit") liegt nicht auf origin/dev"
     if ! before_the_script "$commit"; then
-        why="$(note_ok "$commit" abschluss 27,18.6)" || stop "release verlangt den Vermerk des vollen Laufs auf 27 und 18.6: $why"
+        why="$(note_ok "$commit" "abschluss korrektur" 27,18.6)" || stop "release verlangt den Vermerk des vollen Laufs auf 27 und 18.6: $why"
         # git: a server without these notes leaves the ones here to be judged.
         git fetch -q origin "$DOC_NOTES:$DOC_NOTES" 2>/dev/null
         why="$(note_ok "$commit" dokumente)" || stop "release verlangt den Vermerk der Dokumente: $why"
@@ -2145,5 +2201,5 @@ release)
     say "$tag an $(short "$commit")${main:+, main ebenso}, nur nach origin"
     ;;
 *)
-    stop "lauf.sh auswahl | voll | abschluss | verteilt | nachlauf [Commit] | grundlage <Protokoll> [Log ...] | nacht | texte | zwischen | rotbeweis [Commit] | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | dokumente <bogen|vermerk|senden> | aufraeumen [Zweig ...]" 2;;
+    stop "lauf.sh auswahl | voll | abschluss | verteilt | nachlauf [Commit] | nachtrag | grundlage <Protokoll> [Log ...] | nacht | texte | zwischen | rotbeweis [Commit] | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | dokumente <bogen|vermerk|senden> | aufraeumen [Zweig ...]" 2;;
 esac
