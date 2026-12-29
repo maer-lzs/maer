@@ -577,6 +577,11 @@ for ref in refs/heads/main refs/tags/v1.0; do
     push_with nein $ref "verlangt den Vermerk der Dokumente.*docs/base.md fehlt"
     push_with stumm $ref "konnte nicht fragen"
 done
+# A corrected red full run is enough for all three, so the hook asks for both kinds.
+for ref in refs/heads/main refs/tags/v1.0 refs/heads/dev; do
+    push_with ja $ref pass
+    grep -qx "vermerk $head_sha abschluss korrektur 27,18.6" "$ASKED_LOG" || wrong="$wrong [$ref asked: $(cat "$ASKED_LOG" | tr '\n' ';')]"
+done
 push_with nein refs/heads/dev pass
 grep -q dokumente "$ASKED_LOG" && wrong="$wrong [dev asked]"
 git tag -d v1.0 >/dev/null

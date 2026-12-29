@@ -3502,7 +3502,7 @@ else fail "215 a red before a part hangs stays a red" "rc=$rc_split_lost note=$(
 rm -f "$LAUF_ABLAGE"/rot-*.log
 # 222 to 231. A full run that ended on both runtimes stays of use: the
 # correction runs its red case and what the change touches, and that is
-# enough for dev, never for a release.
+# enough for dev, main and a tag.
 # The full runs know two suites; the corrected one those a selection names too.
 two_suites() { printf 'AlphaTests\nBetaTests\n' > "$STUB/suites"; }
 all_suites() { printf 'AlphaTests\nBetaTests\nFenceTests\nFourButtonsTests\nPlaybackSkipTests\nPlayerToolsTests\n' > "$STUB/suites"; }
@@ -3529,10 +3529,16 @@ if [ $rc_after = 0 ] && [ $rc_dev = 0 ] && [ "$ran_after" = "AAAA2700=1 BBBB1860
     && echo "$note_after" | grep -q "^lauf art=korrektur laufzeiten=27,18.6 ergebnis=gruen .*voll=$full_at rote=27:FourButtonsTests/four() auswahl=FenceTests,FourButtonsTests$"; then
     ok "222 a corrected red case runs alone with the fences, and dev takes it"
 else fail "222 a corrected red case runs alone with the fences, and dev takes it" "rc=$rc_after push=$rc_dev ran=$ran_after full=$(notes_of "$full_at" | tail -1) note=$note_after $out_after $out_dev"; fi
-# 223. That note is on dev, and a release still asks for the full run.
-out_rel_after="$(bash scripts/lauf.sh release v9.99 999 --sha "$(git rev-parse HEAD)" 2>&1)"; rc_rel_after=$?
-if [ $rc_dev = 0 ] && [ $rc_rel_after != 0 ] && echo "$out_rel_after" | grep -q "release verlangt den Vermerk des vollen Laufs" && [ -z "$(remote_ref refs/tags/v9.99)" ]; then
-    ok "223 a release refuses the note of a correction"; else fail "223 a release refuses the note of a correction" "rc=$rc_rel_after $out_rel_after"; fi
+# 223. That note is on dev, and a release takes it: the full run ended on
+# both runtimes and the correction is green. The commit of the red run
+# itself is no release.
+corrected="$(git rev-parse HEAD)"; doc_note "$corrected"; doc_note "$full_at"
+out_rel_red="$(bash scripts/lauf.sh release v9.98 998 --sha "$full_at" 2>&1)"; rc_rel_red=$?
+out_rel_after="$(bash scripts/lauf.sh release v9.99 999 --sha "$corrected" 2>&1)"; rc_rel_after=$?
+if [ $rc_dev = 0 ] && [ $rc_rel_after = 0 ] && [ "$(git ls-remote origin 'refs/tags/v9.99^{}' | cut -f1)" = "$corrected" ] \
+    && [ $rc_rel_red != 0 ] && echo "$out_rel_red" | grep -q "release verlangt den Vermerk des vollen Laufs" && [ -z "$(remote_ref refs/tags/v9.98)" ]; then
+    ok "223 a release takes the note of a correction, not the red run"; else fail "223 a release takes the note of a correction, not the red run" "rc=$rc_rel_after $out_rel_after / red rc=$rc_rel_red $out_rel_red"; fi
+git -c core.hooksPath=/dev/null push -q origin ":refs/tags/v9.99" 2>/dev/null; git tag -d v9.99 >/dev/null 2>&1
 restore_dev; git fetch -q origin
 # 224. The case is red still: no push, and what was red joins the full run.
 red_full nachlauf-rot; full_at="$(git rev-parse HEAD)"
@@ -3832,6 +3838,47 @@ done
 if [ $rc_way = 0 ] && split_note | grep -q "ergebnis=gruen" && [ -z "$wrong" ]; then ok "242 a case that ends itself is said with its reason"
 else fail "242 a case that ends itself is said with its reason" "rc=$rc_way$wrong $said"; fi
 clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
+# 247. After a green full run only a document, a picture or the numbers of the
+# stamp changed: nachtrag asks the two packages and starts no simulator, its
+# note says which run it stands on, and dev takes it. A second one on top
+# names the same full run.
+all_suites
+fresh_branch nachtrag; printf '\t\tMARKETING_VERSION = 9.0;\n\t\tCURRENT_PROJECT_VERSION = 90;\n' > Maer.xcodeproj/project.pbxproj
+git add -A; git commit -q --no-verify -m "A commit with a full run"
+clear_stub; fixture 0 bash scripts/lauf.sh abschluss
+full_at="$(git rev-parse HEAD)"
+change docs/a.md "later" "A document after the run"; mkdir -p screenshots/en; printf 'png\n' > screenshots/en/1.png
+sed -i '' 's/9\.0;/9.1;/; s/= 90;/= 91;/' Maer.xcodeproj/project.pbxproj; git add -A; git commit -q --no-verify -m "A picture and the stamp"
+clear_stub; out_add="$(bash scripts/lauf.sh nachtrag 2>&1)"; rc_add=$?; note_add="$(notes_of HEAD)"
+calls="$(grep -c '^part \|^start ' "$STUB/xcodebuild.log" 2>/dev/null)"
+out_dev="$(bash scripts/lauf.sh push dev 2>&1)"; rc_dev=$?
+first_add="$(git rev-parse HEAD)"; change README.md "later" "The readme after it"
+out_add2="$(bash scripts/lauf.sh nachtrag 2>&1)"; rc_add2=$?; note_add2="$(notes_of HEAD)"
+if [ $rc_add = 0 ] && [ "${calls:-0}" = 0 ] && [ $rc_dev = 0 ] && [ $rc_add2 = 0 ] \
+    && echo "$note_add" | grep -q "^lauf art=korrektur laufzeiten=27,18.6 ergebnis=gruen .*zaeune=.* seit=$full_at voll=$full_at rote=keine auswahl=nachtrag$" \
+    && echo "$note_add2" | grep -q "seit=$first_add voll=$full_at rote=keine auswahl=nachtrag$"; then
+    ok "247 after a green run only documents changed: the packages are enough"
+else fail "247 after a green run only documents changed: the packages are enough" "rc=$rc_add calls=$calls push=$rc_dev rc2=$rc_add2 note=$note_add note2=$note_add2 $out_add $out_dev $out_add2"; fi
+restore_dev; git fetch -q origin
+
+# 248. Everything else demands a run: a source, a test, a script, a project
+# line beyond the stamp, a page the app reads, a licence the app carries, a
+# file no list names; and no green run behind, a red one, a red package.
+wrong=""
+add_refused() { # <what> <words>
+    local said rc; said="$(bash scripts/lauf.sh nachtrag 2>&1)"; rc=$?
+    { [ $rc -ne 0 ] && echo "$said" | grep -q -- "$2" && ! notes_of HEAD | grep -q 'auswahl=nachtrag'; } || wrong="$wrong [$1: rc=$rc $(echo "$said" | tail -2)]"
+}
+for file in Sources/Models/Lonely.swift MaerTests/PlaybackSkipTests.swift scripts/lauf.sh Maer.xcodeproj/project.pbxproj site/l/index.html LICENSE docs/maer-sync-contract.md docs/unlisted.md; do
+    git checkout -q -B nachtrag-nein "$full_at"; mkdir -p "$(dirname "$file")"; change "$file" "# later" "A change of $file"
+    add_refused "$file" "$file"
+done
+git checkout -q -B nachtrag-nein "$BASE"; change docs/a.md "alone" "A document without a run behind"; add_refused no-run "voller Lauf verlangt"
+red_full nachtrag-rot; change docs/a.md "red" "A document after a red run"; add_refused red-run "rote Faelle"
+git checkout -q -B nachtrag-nein "$full_at"; change docs/a.md "fence" "A document a fence refuses"; clear_stub; echo fences > "$STUB/swift-red"; add_refused fence "Stufe 1 rot"; clear_stub
+git checkout -q dev; git branch -q -D nachtrag nachtrag-nein nachtrag-rot; reset_base
+rules_verdict "248 anything but a document, a picture and the stamp demands a run"
+
 unset LAUF_SIMS_27 LAUF_SIMS_18
 git checkout -q dev; git branch -q -D split; reset_base
 
@@ -3948,6 +3995,46 @@ sed -i '' "s/^offen/stimmt/; s/^gelesen .*/gelesen HEAD/" "$sheet"; sheet_note; 
 git notes --ref=dokumente show HEAD 2>/dev/null | head -1 | grep -q "^dokumente gelesen=$(git rev-parse HEAD) seit=$doc_read " || wrong="$wrong [$(git notes --ref=dokumente show HEAD 2>&1 | head -1)]"
 rules_verdict "246 the next check begins at what the last one read"
 git checkout -q dev; git branch -q -D dokumente dokumente-danach; reset_base
+
+# 249. A commit from before the list of the documents, beside the one that
+# brought it to dev, needs no note of them; one that took the list out does.
+wrong=""
+git checkout -q --orphan alt-ohne-liste; git rm -q --cached docs/documents.txt; git commit -q --no-verify -m "A version from before the list"; before_list="$(git rev-parse HEAD)"
+git checkout -q -f dev; git checkout -q -b liste-weg; git rm -q docs/documents.txt; git commit -q --no-verify -m "The list went"; without_list="$(git rev-parse HEAD)"
+out="$(bash scripts/lauf.sh vermerk "$before_list" dokumente 2>&1)"; rc=$?
+[ $rc = 0 ] && [ "$out" = "antwort vermerk $before_list dokumente: ja" ] || wrong="$wrong [before: rc=$rc $out]"
+out="$(bash scripts/lauf.sh vermerk "$without_list" dokumente 2>&1)"; rc=$?
+[ $rc = 1 ] || wrong="$wrong [went: rc=$rc $out]"
+with_git "^log --diff-filter=A .*documents.txt" bash scripts/lauf.sh vermerk "$before_list" dokumente; [ "$RC" = 2 ] || wrong="$wrong [git failed: rc=$RC]"
+git checkout -q -f dev; git branch -q -D alt-ohne-liste liste-weg; reset_base
+rules_verdict "249 a version from before the list of the documents needs no note of them"
+
+# 250. The stamp of the real project: a Release build from a commit that is
+# not on dev stops, one named a measurement goes through and carries a mark
+# in place of the commit, which no release takes; an archive never does.
+wrong=""; stamp_repo="$WORK/stamp"; git init -q "$stamp_repo"
+python3 - "$REAL/Maer.xcodeproj/project.pbxproj" > "$WORK/stamp.sh" <<'PY'
+import json, plistlib, subprocess, sys
+project = plistlib.loads(subprocess.run(["plutil", "-convert", "xml1", "-o", "-", sys.argv[1]], capture_output=True, check=True).stdout)
+found = [o["shellScript"] for o in project["objects"].values() if "GitSHA" in o.get("shellScript", "")]
+assert len(found) == 1
+print(found[0])
+PY
+( cd "$stamp_repo"; git config user.email w@example.org; git config user.name w; echo a > a; git add a; git commit -q --no-verify -m one; git update-ref refs/remotes/origin/dev HEAD; echo b > a; git commit -q --no-verify -am two )
+stamp() { # <variables>...: leaves RC, SAID and MARK
+    plutil -create xml1 "$WORK/built.plist"
+    SAID="$(env SRCROOT="$stamp_repo" TARGET_BUILD_DIR="$WORK" INFOPLIST_PATH=built.plist DERIVED_FILE_DIR="$WORK/derived" CONFIGURATION=Release "$@" sh "$WORK/stamp.sh" 2>&1)"; RC=$?
+    MARK="$(plutil -extract GitSHA raw "$WORK/built.plist" 2>/dev/null)"
+}
+head_two="$(git -C "$stamp_repo" rev-parse --short HEAD)"
+stamp ACTION=build; [ $RC != 0 ] && echo "$SAID" | grep -q "not on origin/dev" || wrong="$wrong [plain: rc=$RC $SAID]"
+stamp ACTION=build MAER_MEASUREMENT=YES; [ $RC = 0 ] && [ "$MARK" = "measurement-$head_two" ] || wrong="$wrong [measurement: rc=$RC mark=$MARK $SAID]"
+git -C "$stamp_repo" rev-parse -q --verify "$MARK^{commit}" >/dev/null 2>&1 && wrong="$wrong [the mark names a commit]"
+stamp ACTION=install MAER_MEASUREMENT=YES; [ $RC != 0 ] && echo "$SAID" | grep -q "never an archive" || wrong="$wrong [archive: rc=$RC $SAID]"
+echo c > "$stamp_repo/a"; stamp ACTION=build MAER_MEASUREMENT=YES; [ $RC != 0 ] && echo "$SAID" | grep -q "dirty tree" || wrong="$wrong [dirty: rc=$RC $SAID]"
+git -C "$stamp_repo" checkout -q -- a; git -C "$stamp_repo" update-ref refs/remotes/origin/dev HEAD
+stamp ACTION=install; [ $RC = 0 ] && [ "$MARK" = "$head_two" ] || wrong="$wrong [usual: rc=$RC mark=$MARK $SAID]"
+rules_verdict "250 a measurement of the store build is marked and never an archive"
 
 # 103. A fixture that runs lauf.sh and throws its output away checks what
 # it got: it goes through the helper fixture, keeps its return in a
