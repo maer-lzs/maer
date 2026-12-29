@@ -925,10 +925,28 @@ note_at() {
 # neither side is ahead of the other: a commit both noted keeps the lines of
 # both. Without a server, or without notes there, the ones here stay.
 take_notes() {
+    local before
     git fetch -q origin "+$NOTES:$SERVER_NOTES" 2>/dev/null || return 0
     if ! git rev-parse -q --verify "$NOTES" >/dev/null; then git update-ref "$NOTES" "$SERVER_NOTES"; return; fi
+    before="$(git notes --ref=lauf list)" || { say "die Vermerke liessen sich nicht lesen"; return; }
     git notes --ref=lauf merge -q -s union "$SERVER_NOTES" 2>/dev/null \
-        || { git notes --ref=lauf merge --abort 2>/dev/null; say "die Vermerke des Servers liessen sich nicht dazunehmen"; }
+        || { git notes --ref=lauf merge --abort 2>/dev/null; say "die Vermerke des Servers liessen sich nicht dazunehmen"; return; }
+    notes_by_date "$before"
+}
+# The last line of a note is the last word, so the lines of every note that
+# changed since the list given stand by their date, each once; a line without
+# a date stays ahead. The date names no zone: this holds as long as the
+# machines that write notes stand in the same one.
+notes_by_date() { # <list of the notes before>
+    local all c was now
+    all="$(git notes --ref=lauf list)" || { say "die Vermerke liessen sich nicht lesen"; return; }
+    for c in $(echo "$all" | grep -vFx -f <(printf '%s\n' "$1") | cut -d' ' -f2); do
+        was="$(git notes --ref=lauf show "$c")" || { say "der Vermerk an $(short "$c") liess sich nicht lesen"; continue; }
+        now="$(printf '%s\n' "$was" | awk 'NF && !seen[$0]++ { d = ""; if (match($0, / datum=[0-9T:-]+/)) d = substr($0, RSTART + 7, RLENGTH - 7); print d "\t" $0 }' \
+            | LC_ALL=C sort -s -t "$(printf '\t')" -k1,1 | cut -f2-)"
+        [ "$now" = "$(printf '%s\n' "$was" | grep .)" ] || git notes --ref=lauf add -f -F - "$c" <<< "$now" 2>/dev/null \
+            || say "der Vermerk an $(short "$c") liess sich nicht ordnen"
+    done
 }
 send_notes() {
     take_notes
