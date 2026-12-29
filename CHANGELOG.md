@@ -307,6 +307,10 @@ When you follow both on another device, Mär keeps only the paid one here. It
 still loaded the free one at every sync, to leave it out each time. Now it
 does that once after a start.
 
+**Leaving one podcast no longer takes another one along.** Two channels of one
+video site can look alike to gpodder. When you leave one, only that one goes from
+your server, and when another device leaves the other one, yours stays.
+
 **A podcast you leave while gpodder is off no longer disappears for others.**
 Once gpodder is on again, Mär first asks the server whether you followed the
 podcast on another device since. If so, or if the server cannot tell, it stays

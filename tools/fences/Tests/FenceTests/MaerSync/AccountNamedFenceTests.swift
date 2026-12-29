@@ -206,6 +206,8 @@ extension SourceFences {
         static let waitingStock: [String: String] = [
             "AppStorageKeys.swift absPendingPlayedMoments": "The moments of the marks in `absPendingPlayedWrites`: they rest, come back and go with them.",
             "AppStorageKeys.swift absPendingPlayedWrites": "Rests with the account at a sign-in; the flush and a late mark ask by its stamp.",
+            "AppStorageKeys.swift gpodderHeldAddresses": "Cleared at another gpodder account.",
+            "AppStorageKeys.swift gpodderHeldApart": "Cleared at another gpodder account.",
             "AppStorageKeys.swift gpodderPendingRemoveLocal": "Cleared at another gpodder account.",
             "AppStorageKeys.swift gpodderPendingRemoveServer": "Cleared at another gpodder account.",
             "AppStorageKeys.swift gpodderUserRemovedFeeds": "The list of an earlier build, which names no account: it is counted for a log line and never sent.",

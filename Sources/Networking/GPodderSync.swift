@@ -167,19 +167,15 @@ final class GPodderSync {
 
     /// The addresses to take from the server for these feeds, by their form:
     /// each podcast in every spelling the server holds, or the one left
-    /// behind brings the feed back. Where it holds two podcasts of one form,
-    /// only those `places` names go. A form with none of them is `unclear`
-    /// and loses nothing: a podcast that comes back is less than one gone.
+    /// behind brings the feed back. The form can stand for another podcast,
+    /// so only those `places` names go (`GPodderAddresses.sameFeed`). A form
+    /// with none of them is `unclear` and loses nothing: a podcast that comes
+    /// back is less than one gone.
     nonisolated static func leaving(_ norms: Set<String>, in held: [String: [String]], known: [String: String],
                                     places: [String: Set<String>]) -> (addresses: [String: [String]], unclear: Set<String>) {
         var addresses: [String: [String]] = [:], unclear: Set<String> = []
         for norm in norms {
-            let all = held[norm] ?? known[norm].map { [$0] } ?? []
-            guard Set(all.map(GPodderUnsubscribe.place)).count > 1 else {
-                addresses[norm] = all
-                continue
-            }
-            let meant = all.filter { places[norm]?.contains(GPodderUnsubscribe.place(of: $0)) == true }
+            let meant = GPodderAddresses.sameFeed(held[norm] ?? known[norm].map { [$0] } ?? [], places: places[norm] ?? [])
             if meant.isEmpty { unclear.insert(norm) } else { addresses[norm] = meant }
         }
         return (addresses, unclear)
@@ -584,6 +580,7 @@ final class GPodderSync {
         AppStorageKeys.set(Array(local.intersection(server)), for: AppStorageKeys.gpodderLastSyncedFeeds)
         AppStorageKeys.remove(AppStorageKeys.gpodderPendingRemoveLocal)
         AppStorageKeys.remove(AppStorageKeys.gpodderPendingRemoveServer)
+        GPodderAddresses.forget()
         // So are the unsubscribes from before: they were another account's.
         AppStorageKeys.remove(AppStorageKeys.gpodderUnsubscribes)
         // The stock is another account's now: its stands before the push
@@ -632,6 +629,7 @@ final class GPodderSync {
                     AppStorageKeys.gpodderRefusedSignIn] + historyPointerKeys {
             AppStorageKeys.remove(key)
         }
+        GPodderAddresses.forget()
         Logger.gpodder.notice("GPODDER account switch: the password and the round state of the stored account are forgotten")
         return after.field
     }
@@ -746,6 +744,7 @@ final class GPodderSync {
                     AppStorageKeys.gpodderRefusedSignIn] + Self.historyPointerKeys {
             AppStorageKeys.remove(key)
         }
+        GPodderAddresses.forget()
         do {
             try shelf?.adopt(Self.shelfFamily, holderOf: PodcastSubscriptions.shelfFamily)
         } catch {
@@ -950,9 +949,9 @@ final class GPodderSync {
         // show afterwards counts as not sent: in the state, a feed it lost
         // would read as one removed there, and be removed here too.
         let leaving = Self.leaving(merge.removeFromServer, in: serverSpellings, known: visibleServerByNorm,
-                                   places: PodcastSubscriptions.userRemovedPlaces())
+                                   places: GPodderAddresses.known(merge.removeFromServer, left: PodcastSubscriptions.userRemovedPlaces()))
         if !leaving.unclear.isEmpty {
-            Logger.gpodder.notice("GPODDER removals=\(leaving.unclear.count) not sent: the server holds several podcasts under one compared address, and none is known as the one that was left")
+            Logger.gpodder.notice("GPODDER removals=\(leaving.unclear.count) not sent: what the server holds under the compared address may be another podcast than the one that was left")
         }
         var added = merge.addToServer, dropped = merge.removeFromServer.subtracting(leaving.unclear)
         if !added.isEmpty || !dropped.isEmpty {
@@ -1006,6 +1005,11 @@ final class GPodderSync {
             try round.check()
         }
         for norm in merge.removeLocally {
+            if GPodderAddresses.isApart(norm) {
+                // Out of the common state, the one held here goes there next.
+                Logger.gpodder.notice("gpodder removal NOT APPLIED (local): the server held another podcast under url=\(LogAddress.of(norm), privacy: .public)")
+                continue
+            }
             if let show = subs.shows.first(where: { GPodderVisibleSubscriptions.form($0.feedURL) == norm }) {
                 report.removedLocally += 1
                 report.removedFeeds.append(Self.removedLine(title: show.title, feedURL: show.feedURL))
@@ -1032,6 +1036,8 @@ final class GPodderSync {
                 .union(addedLocallyNorms).union(unseenNow)
             AppStorageKeys.set(Array(converged), for: AppStorageKeys.gpodderLastSyncedFeeds)
         }
+        GPodderAddresses.note(here: subs.shows.map(\.feedURL), server: serverSpellings,
+                              state: Set(AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds) ?? []))
         return report
     }
 
