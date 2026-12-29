@@ -39,13 +39,6 @@ struct SearchDoorFenceTests {
 
     struct Refused: Error {}
 
-    /// The lines the door wrote about a question since then.
-    private static func lines(_ question: String, since: Date) throws -> [OSLogEntryLog] {
-        let store = try OSLogStore(scope: .currentProcessIdentifier)
-        return try store.getEntries(at: store.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.composedMessage.hasPrefix("SEARCH deck question=\(question) failed reason=") }
-    }
-
     /// Measured before: the artist drill stood empty without a server and
     /// without a word, and so did the playlists and the genre shows.
     @Test("a failed question of the deck is no empty list, and its page says so in one sentence with the question to ask again")
@@ -84,9 +77,10 @@ struct SearchDoorFenceTests {
         _ = await SearchDoor.artists(ask: { throw URLError(.timedOut) })
         _ = await SearchDoor.playlists(ask: { throw URLError(.timedOut) })
         _ = await SearchDoor.topShows(genreId: 1, ask: { _, _ in throw URLError(.timedOut) })
+        let lines = try AppLogLines.entries(since: since, prefix: "SEARCH deck question=")
         for question in ["artists", "playlists", "genreShows"] {
-            let lines = try Self.lines(question, since: since)
-            #expect(lines.contains { $0.level == .error && $0.composedMessage.hasSuffix("reason=\(FailureReason.of(URLError(.timedOut)))") },
+            #expect(lines.contains { $0.level == .error && $0.composedMessage.hasPrefix("SEARCH deck question=\(question) failed reason=")
+                        && $0.composedMessage.hasSuffix("reason=\(FailureReason.of(URLError(.timedOut)))") },
                     "\(question) fails without a line that names the reason")
         }
     }

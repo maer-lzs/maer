@@ -50,8 +50,9 @@ struct SilentPathsTwoTests {
         #expect(LocalFilesView.picked(.failure(CocoaError(.userCancelled))).failure == nil, "a closed picker is said as a failure")
         let foreign = await ForeignImportReading.read(.failure(NSError(domain: "picker", code: 482_132)), source: .opml)
         #expect(foreign.pending == nil && foreign.message?.contains("482132") == true)
-        #expect(try lines(since: since, naming: 482_131).count == 1)
-        #expect(try lines(since: since, naming: 482_132).count == 1)
+        let said = try lines(since: since, naming: 48_213)
+        #expect(said.filter { $0.contains("482131") }.count == 1)
+        #expect(said.filter { $0.contains("482132") }.count == 1)
         let file = URL(fileURLWithPath: "/tmp/a.mp3")
         #expect(LocalFilesView.picked(.success([file])).files == [file])
     }

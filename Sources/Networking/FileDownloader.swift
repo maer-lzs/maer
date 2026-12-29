@@ -81,7 +81,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         /// original arrived (`TrackFileSize.statedByAnswer`).
         let claim: TrackFileSize.Claim?
         /// The runs of this task so far (`DownloadStall`).
-        var stall = DownloadStall()
+        var stall: DownloadStall
         /// The host the app asked, the key of `DownloadSilence`.
         let host: String
         /// The task, for ending it when its host fell silent.
@@ -166,10 +166,15 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
     // serialises its own reads and writes.
     nonisolated(unsafe) private let defaults: UserDefaults
 
+    /// The runs without gain that end a download (`DownloadStall`).
+    private let stallLimit: Int
+
     /// `identifier` names the background session; two of one name would take
     /// each other's downloads.
-    init(identifier: String = "absplayer.track-downloads", defaults: UserDefaults = .standard) {
+    init(identifier: String = "absplayer.track-downloads", defaults: UserDefaults = .standard,
+         stallLimit: Int = DownloadStall.limit) {
         self.defaults = defaults
+        self.stallLimit = stallLimit
         super.init()
         let config = URLSessionConfiguration.background(
             withIdentifier: identifier
@@ -317,7 +322,8 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
             // only inside `lock` or alone, never the other way.
             lock.lock()
             handlers[task.taskIdentifier] = Handler(onProgress: onProgress, continuation: continuation,
-                                                    statedBytes: statedBytes, claim: claim, host: host, task: task)
+                                                    statedBytes: statedBytes, claim: claim,
+                                                    stall: DownloadStall(limit: stallLimit), host: host, task: task)
             let startWatch = watch.withLock { state -> Bool in
                 state.silence.began(host, at: state.clock())
                 defer { state.running = true }
@@ -451,7 +457,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         // track that arrived incomplete.
         if stalled, let taken = takeHandler(downloadTask.taskIdentifier) {
             _ = takeDestination(downloadTask.taskIdentifier)
-            Logger.library.error("DOWNLOAD stalled task=\(downloadTask.taskIdentifier) bytes=\(taken.stall.best) expected=\(totalBytesExpectedToWrite) rounds=\(DownloadStall.limit), failed")
+            Logger.library.error("DOWNLOAD stalled task=\(downloadTask.taskIdentifier) bytes=\(taken.stall.best) expected=\(totalBytesExpectedToWrite) rounds=\(taken.stall.limit), failed")
             downloadTask.cancel()
             taken.continuation.resume(throwing: ShortDownloadError(bytes: taken.stall.best,
                                                                    stated: max(totalBytesExpectedToWrite, 0)))

@@ -20,19 +20,25 @@ nonisolated enum StreamAccess {
         return built != now
     }
 
-    /// How often a playing stream is looked at whether its place moves: two
-    /// looks at the same place are a stand.
-    static let look: Duration = .seconds(2)
+    /// The time between the looks and the asks, in units of `unit`: a second
+    /// in the app, less where a wait is measured.
+    struct Pace: Sendable {
+        var unit: Duration = .seconds(1)
 
-    /// How long a stream stands still before its source is asked whether
-    /// the access holds, for each ask of one wait. The waits grow: the
-    /// access can also expire during a long wait for the network.
-    static func wait(beforeAsk ask: Int) -> Duration {
-        switch ask {
-        case 0: .seconds(2)
-        case 1: .seconds(10)
-        case 2: .seconds(30)
-        default: .seconds(60)
+        /// How often a playing stream is looked at whether its place moves:
+        /// two looks at the same place are a stand.
+        var look: Duration { unit * 2 }
+
+        /// How long a stream stands still before its source is asked whether
+        /// the access holds, for each ask of one wait. The waits grow: the
+        /// access can also expire during a long wait for the network.
+        func wait(beforeAsk ask: Int) -> Duration {
+            switch ask {
+            case 0: unit * 2
+            case 1: unit * 10
+            case 2: unit * 30
+            default: unit * 60
+            }
         }
     }
 }

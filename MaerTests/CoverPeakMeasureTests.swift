@@ -18,7 +18,7 @@ import os
 /// The numbers stand in the test log (`COVERPEAK`); the case holds
 /// that every cover it measured arrived.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .enabled(if: MeasureMarker.isThere, MeasureMarker.why))
 struct CoverPeakMeasureTests {
     /// The process footprint the system counts against the app, in bytes.
     private nonisolated static func footprint() -> UInt64 {

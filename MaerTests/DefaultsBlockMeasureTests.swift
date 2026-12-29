@@ -59,7 +59,7 @@ struct DefaultsBlockMeasureTests {
         print(text)
     }
 
-    @Test("Measurement: the blocks of the defaults at 22,000 titles, size, keys, write time")
+    @Test("Measurement: the blocks of the defaults at 22,000 titles, size, keys, write time", .enabled(if: MeasureMarker.isThere, MeasureMarker.why))
     func theBlocksAt22000Titles() throws {
         let suite = "e4mess-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

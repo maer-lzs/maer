@@ -88,13 +88,15 @@ struct StockReadPathTests {
                                               return reading
                                           })
         _ = service.read(surface)
+        // Asked before the write: afterwards the question begins a load of its own.
+        let held = Task { await service.awaitStock(surface) }
         // The load starts on the main actor's next turn and reads off it:
         // the write comes only once the old file is read.
         try #require(await eventually("the load read the old file") { read.withLock { $0 } })
         let written = service.persist(CatalogStock(surface: surface, takenAt: 2, entries: [entry("new")]))
         gate.signal()
         Self.ended(done)
-        _ = await service.awaitStock(surface)
+        _ = await held.value
         return written
     }
 

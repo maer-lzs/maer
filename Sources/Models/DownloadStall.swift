@@ -22,6 +22,9 @@ nonisolated struct DownloadStall: Equatable {
     /// Rounds without gain after which the download counts as failed.
     static let limit = 3
 
+    /// The limit of this download.
+    var limit = DownloadStall.limit
+
     /// The furthest any finished run reached.
     private(set) var best: Int64 = 0
     /// The furthest the current run reached.
@@ -42,7 +45,7 @@ nonisolated struct DownloadStall: Equatable {
             }
         }
         run = total
-        return roundsWithoutGain >= Self.limit
+        return roundsWithoutGain >= limit
     }
 }
 

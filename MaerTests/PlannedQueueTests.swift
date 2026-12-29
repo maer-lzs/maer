@@ -184,7 +184,7 @@ struct PlannedQueueTests {
 
     @Test("a jump made while a failed track is asked again holds: the rebuilt queue starts there")
     func aJumpDuringTheRebuildHolds() async throws {
-        let slow = try await host(delay: 3)
+        let slow = try await host(delay: 1.5)
         defer { slow.stop() }
         let model = model()
         defer { model.stop() }
@@ -205,7 +205,7 @@ struct PlannedQueueTests {
     /// of the later file must not put its own queue over that.
     @Test("a rebuild that waits gives way when playback goes back to a file it had left out", .needsAudio)
     func aRebuildGivesWayToTheFileLeftOut() async throws {
-        let slow = try await host(delay: 3)
+        let slow = try await host(delay: 1.5)
         defer { slow.stop() }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("left-out-\(UUID().uuidString).caf")
         try HeaderRedirectMeasureTests.tone().write(to: file)

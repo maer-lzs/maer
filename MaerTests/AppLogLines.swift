@@ -25,13 +25,18 @@ nonisolated enum AppLogLines {
     }
 
     private static func lines(of category: String, since moment: Date, prefix: String) throws -> [String] {
+        try entries(of: category, since: moment, prefix: prefix).map(\.composedMessage)
+    }
+
+    /// The entries themselves, for a case that asks the level. Each call goes
+    /// through the whole log of the process, so a case with several
+    /// questions asks for all its lines at once.
+    static func entries(of category: String = "library", since moment: Date, prefix: String) throws -> [OSLogEntryLog] {
         let store = try OSLogStore(scope: .currentProcessIdentifier)
         let ofTheApp = NSPredicate(format: "subsystem == %@ AND category == %@", AppLogSubsystem.value, category)
         return try store.getEntries(at: store.position(date: moment), matching: ofTheApp)
             .compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == category }
-            .map(\.composedMessage)
-            .filter { $0.hasPrefix(prefix) }
+            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == category && $0.composedMessage.hasPrefix(prefix) }
     }
 }
 #endif

@@ -862,7 +862,7 @@ struct FailedLoadTests {
         let first = try tone(seconds: 1), third = try tone(seconds: 60)
         defer { for url in [first, third] { try? FileManager.default.removeItem(at: url) } }
         // It sends every ask on, after a while, to a port where nobody listens.
-        let host = try HeaderRedirectMeasureTests.RecordingHost(body: Data(), contentType: "audio/x-caf", delay: 5)
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: Data(), contentType: "audio/x-caf", delay: 3)
         host.redirecting.withLock { $0 = "/net" }
         host.redirect(to: try #require(URL(string: DeadTrack.address("gone.caf"))))
         try await host.start()
@@ -889,10 +889,10 @@ struct FailedLoadTests {
 
     @Test("a file that played and fails afterwards stops nothing", .needsAudio)
     func aHeardFileThatFailsAfterwardsStopsNothing() async throws {
-        let first = try tone(seconds: 6), second = try tone(seconds: 30)
+        let first = try tone(seconds: 3), second = try tone(seconds: 30)
         defer { for url in [first, second] { try? FileManager.default.removeItem(at: url) } }
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
-        await model.load(item: detail([(first.path, 6), (second.path, 30)]))
+        await model.load(item: detail([(first.path, 3), (second.path, 30)]))
         defer { model.stop() }
         let heard = try #require(model.player?.currentItem)
         model.play()
@@ -902,7 +902,7 @@ struct FailedLoadTests {
         let playing = try #require(model.player?.currentItem, "the precondition: the second file plays")
         model._testLoadFailed(heard)
         #expect(model.isPlaying && model.sourceHint == nil, "a file already heard stopped the book: \(String(describing: model.sourceHint))")
-        #expect(model.player?.currentItem === playing && model.currentTime >= 6, "the place moved to \(model.currentTime)")
+        #expect(model.player?.currentItem === playing && model.currentTime >= 3, "the place moved to \(model.currentTime)")
     }
 
     @Test("a jump over the failed file replaced its queue: the word that comes afterwards stops nothing", .needsAudio)
@@ -953,7 +953,7 @@ struct FailedLoadTests {
         let first = try tone(seconds: 1), third = try tone(seconds: 60), far = try tone(seconds: 60)
         defer { for url in [first, third, far] { try? FileManager.default.removeItem(at: url) } }
         // Its answers take a while, so the jump there waits for its plan.
-        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: far), contentType: "audio/x-caf", delay: 5)
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: far), contentType: "audio/x-caf", delay: 3)
         try await host.start()
         defer { host.stop() }
         let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [
@@ -1220,7 +1220,7 @@ struct FailedLoadTests {
     func theSecondLoadIsOne(meanwhile: [String]) async throws {
         let file = try tone(seconds: 60)
         defer { try? FileManager.default.removeItem(at: file) }
-        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: file), contentType: "audio/x-caf", delay: 3)
+        let host = try HeaderRedirectMeasureTests.RecordingHost(body: try Data(contentsOf: file), contentType: "audio/x-caf", delay: 1.5)
         try await host.start()
         defer { host.stop() }
         let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.caf", 60)])

@@ -112,10 +112,10 @@ struct PlaybackEndsAndJumpsTests {
 
     @Test("a play after the end sounds from the beginning, and from the place chosen after it", .needsAudio)
     func aPlayAfterTheEnd() async throws {
-        let file = try TickWorkTests().tone(seconds: 6)
+        let file = try TickWorkTests().tone(seconds: 3)
         defer { try? FileManager.default.removeItem(at: file) }
         let id = "after-end-\(UUID().uuidString)"
-        let model = try await Self.model(PlainSource(tracks: [(file.path, 6)]), id: id)
+        let model = try await Self.model(PlainSource(tracks: [(file.path, 3)]), id: id)
         defer { model.stop(); ListeningStore.clearBackup(id) }
         func heardToTheEnd() async throws {
             await waitFor { model.isFinished && !model.isPlaying && model.player?.currentItem == nil }
@@ -124,9 +124,9 @@ struct PlaybackEndsAndJumpsTests {
         model.play()
         try await heardToTheEnd()
         model.play()
-        await waitFor { (model.player?.currentTime().seconds ?? 0) > 0.3 && model.currentTime < 6 }
+        await waitFor { (model.player?.currentTime().seconds ?? 0) > 0.3 && model.currentTime < 3 }
         #expect(model.isPlaying && model.player?.currentItem != nil, "says it plays and holds nothing to play")
-        #expect(model.currentTime < 6 && !model.isFinished, "stands at \(model.currentTime)")
+        #expect(model.currentTime < 3 && !model.isFinished, "stands at \(model.currentTime)")
         try await heardToTheEnd()
         await model.seek(to: 1.5)
         #expect(model.player?.currentItem != nil, "the chosen place has nothing to play")
@@ -283,8 +283,8 @@ struct PlaybackEndsAndJumpsTests {
             try #require(coordinator.orders.running == one, "the precondition: the first chapter runs as an entry")
             // The clock reaches the end of the chapter.
             model.currentTime = 30.1
-            await waitFor { coordinator.isAdvancing }
-            await waitFor { !coordinator.isAdvancing }
+            // The way there is over within a moment; what it leaves is waited for.
+            await waitFor { coordinator.orders.running == two && !coordinator.isAdvancing }
         }
         #expect(coordinator.orders.running == two, "the second chapter does not run: \(coordinator.orders.running ?? "nothing")")
         #expect(coordinator.orders.contains(two), "the running chapter left Up Next")

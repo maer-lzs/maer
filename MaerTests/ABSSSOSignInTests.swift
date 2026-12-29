@@ -213,11 +213,6 @@ struct ABSSSOSignInTests {
         }
     }
 
-    /// The lines of the library log since a moment that begin with `prefix`.
-    private func logged(since: Date, prefix: String) throws -> [String] {
-        try AppLogLines.library(since: since, prefix: prefix)
-    }
-
     @Test("Every outcome of the sign-in writes a line: signed in, not adopted, error outside the flow")
     func everyOutcomeOfASignInIsLogged() async throws {
         let stand = ABSSignInSwitchTests.Stand()
@@ -229,8 +224,6 @@ struct ABSSSOSignInTests {
         auth.serverURLString = accepting.address
         await auth.connectWithSSO(window: ReturningWindow())
         #expect(auth.errorMessage == nil, "the precondition: the sign-in went through \(accepting.diagnosis)")
-        let taken = try logged(since: since, prefix: "AUTH signed in")
-        #expect(taken.contains { $0.contains("host=127.0.0.1") }, "\(taken)")
 
         let refusing = try await ABSLoopback.start(login: .refuse, libraries: .refuse, singleSignOn: .token("token-sso"))
         defer { refusing.stop() }
@@ -238,14 +231,18 @@ struct ABSSSOSignInTests {
         notTaken.serverURLString = refusing.address
         await notTaken.connectWithSSO(window: ReturningWindow())
         #expect(notTaken.errorMessage != nil, "the precondition: the libraries refused the token")
-        let refused = try logged(since: since, prefix: "AUTH sign-in not taken")
-        #expect(refused.contains { $0.contains("host=127.0.0.1") && $0.contains("reason=") }, "\(refused)")
 
         let broken = signedIn(to: "https://abs.a.example")
         broken.serverURLString = accepting.address
         await broken.connectWithSSO(window: BrokenWindow())
         #expect(broken.errorMessage != nil, "the precondition: the window failed")
-        let failed = try logged(since: since, prefix: "AUTH sso failed")
+
+        let lines = try AppLogLines.library(since: since, prefix: "AUTH ")
+        let taken = lines.filter { $0.hasPrefix("AUTH signed in") }
+        #expect(taken.contains { $0.contains("host=127.0.0.1") }, "\(taken)")
+        let refused = lines.filter { $0.hasPrefix("AUTH sign-in not taken") }
+        #expect(refused.contains { $0.contains("host=127.0.0.1") && $0.contains("reason=") }, "\(refused)")
+        let failed = lines.filter { $0.hasPrefix("AUTH sso failed") }
         #expect(failed.contains { $0.contains("host=127.0.0.1") && $0.contains("reason=") }, "\(failed)")
     }
 }

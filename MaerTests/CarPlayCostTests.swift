@@ -139,7 +139,7 @@ struct CarPlayRebuildMeasureTests {
     /// the sections before Continue are computed detached). Continue takes
     /// the titles under way, so it is measured at that size too; the first
     /// case fed it every episode, an upper bound.
-    @Test("Measurement: the other steps of a rebuild, with their thread")
+    @Test("Measurement: the other steps of a rebuild, with their thread", .enabled(if: MeasureMarker.isThere, MeasureMarker.why))
     func theOtherStepsOfARebuild() throws {
         let suite = "carplay-measure-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

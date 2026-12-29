@@ -22,6 +22,14 @@ nonisolated enum LeftTitleMarker {
     static let out = hostHome.appendingPathComponent(".maer-left-titles-out.txt")
 }
 
+/// Asks for the measurements that hold no promise and take seconds: their
+/// lines are read by a person, and no run needs them.
+nonisolated enum MeasureMarker {
+    static var isThere: Bool { FileManager.default.fileExists(atPath: gate) }
+    static let gate = LeftTitleMarker.hostHome.appendingPathComponent(".maer-measure").path
+    static let why: Comment = "the marker for the measurements is not on the host"
+}
+
 /// Measures what a title that was left still holds at a host that takes
 /// every request, answers none and stays open: after how many such titles a
 /// file on the device no longer loads, how many requests a title of many

@@ -14,11 +14,17 @@ import Testing
 @MainActor
 @Suite(.ownStores)
 struct PausedByHandAfterTests {
-    private static func manager(in directory: URL) async -> DownloadManager {
+    private static func manager(in directory: URL, downloader: FileDownloader? = nil) async -> DownloadManager {
         let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
-        let manager = DownloadManager(documents: directory, database: database)
+        let manager = DownloadManager(documents: directory, database: database, downloader: downloader)
         await manager.ensureScanned()
         return manager
+    }
+
+    /// A downloader with a session of its own: the system holds back the one
+    /// the whole run shares after the downloads that failed in it before.
+    private func ownDownloader() throws -> FileDownloader {
+        FileDownloader(identifier: "own-\(UUID().uuidString)", defaults: try #require(OwnStores.current).defaults)
     }
 
     private func folder(_ name: String) -> URL {
@@ -33,7 +39,9 @@ struct PausedByHandAfterTests {
                                                           body: TrackFileSizeTests.audioBytes(20_000))
         try await host.start()
         defer { host.stop() }
-        let manager = await Self.manager(in: directory)
+        let downloader = try ownDownloader()
+        defer { downloader.testEndSession() }
+        let manager = await Self.manager(in: directory, downloader: downloader)
         let id = "paused-finished-\(UUID().uuidString)"
         DownloadManager.pausedByHand.insert(id)
         await manager.download(item: TrackFileSizeTests.book(id, path: host.url.absoluteString, size: 20_000),
@@ -50,7 +58,9 @@ struct PausedByHandAfterTests {
         let host = try TrackFileSizeTests.FixedAnswerHost(head: missing, body: Data("not found".utf8))
         try await host.start()
         defer { host.stop() }
-        let manager = await Self.manager(in: directory)
+        let downloader = try ownDownloader()
+        defer { downloader.testEndSession() }
+        let manager = await Self.manager(in: directory, downloader: downloader)
         let byHand = "paused-hand-\(UUID().uuidString)"
         let byRun = "paused-run-\(UUID().uuidString)"
         DownloadManager.pausedByHand.formUnion([byHand, byRun])

@@ -70,9 +70,9 @@ struct StatsCarrierTests {
         #expect(session.claims.isEmpty)
     }
 
-    /// The lines that name a device whose pot did not read.
-    private func unread(_ device: String, since: Date) throws -> Int {
-        try AppLogLines.library(since: since, prefix: "STATS pot not readable").filter { $0.contains("device=\(PodcastIdentity.stableHash(device))") }.count
+    /// How many of the lines name a device whose pot did not read.
+    private func unread(_ device: String, in lines: [String]) -> Int {
+        lines.filter { $0.contains("device=\(PodcastIdentity.stableHash(device))") }.count
     }
 
     @Test("a pot of another device that does not read says so where it arrives, on every carrier")
@@ -83,7 +83,6 @@ struct StatsCarrierTests {
         let store = InMemoryCloudStore(), onTheKeys = device()
         store.set(nonsense, forKey: ListeningStatsSync.key(forDeviceId: onTheKeys))
         #expect(KeyValueStatsCarrier(store: store).pots().isEmpty)
-        #expect(try unread(onTheKeys, since: since) == 1, "the key-value store")
 
         let name = "stats-unread-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
@@ -95,7 +94,6 @@ struct StatsCarrierTests {
             await cloud.refresh(by: "witness")
             #expect(cloud.pots().isEmpty)
         }
-        #expect(try unread(inTheCloud, since: since) == 1, "CloudKit, once for what arrived once")
 
         let transport = MaerSyncCarrierTests.FakeTransport(), atTheService = device()
         let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token")
@@ -108,7 +106,11 @@ struct StatsCarrierTests {
             await session.refresh(by: "witness")
             #expect(service.pots().isEmpty)
         }
-        #expect(try unread(atTheService, since: since) == 1, "Mär Sync, once for what arrived once")
+
+        let lines = try AppLogLines.library(since: since, prefix: "STATS pot not readable")
+        #expect(unread(onTheKeys, in: lines) == 1, "the key-value store")
+        #expect(unread(inTheCloud, in: lines) == 1, "CloudKit, once for what arrived once")
+        #expect(unread(atTheService, in: lines) == 1, "Mär Sync, once for what arrived once")
     }
 
     @Test("the factory puts the statistics on the service as soon as an access exists, and otherwise on the key")

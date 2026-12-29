@@ -195,10 +195,7 @@ struct IndexBarRestartTests {
         let provider = FreeCatalogProvider(ablage: ablage)
         _ = fromArchive(provider, "bar-line")
         #expect(!provider.mayKeep(itemId: id("bar-line")), "the precondition: it holds")
-        let logStore = try OSLogStore(scope: .currentProcessIdentifier)
-        let lines = try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library"
-                && $0.composedMessage.hasPrefix("CATALOG index bars held: no document") }
+        let lines = try AppLogLines.entries(since: since, prefix: "CATALOG index bars held: no document")
         #expect(!lines.isEmpty, "a start without a bar document holds silently")
         #expect(lines.allSatisfy { $0.level == .notice }, "a missing bar document is state, not a failure")
     }

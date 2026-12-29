@@ -188,9 +188,8 @@ struct MusopenCoverArtTests {
         await #expect(throws: URLError.self) {
             _ = try await Artwork.bytes(from: DrawnCover.url(title: title, composer: nil), draw: { _ in nil })
         }
-        let store = try OSLogStore(scope: .currentProcessIdentifier)
-        let lines = try store.getEntries(at: store.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.composedMessage == "COVER drawn not rendered: title=\(title)" }
+        let lines = try AppLogLines.entries(since: since, prefix: "COVER drawn not rendered: ")
+            .filter { $0.composedMessage == "COVER drawn not rendered: title=\(title)" }
         #expect(lines.count == 1 && lines.first?.level == .error, "the missing cover leaves no trace")
     }
 

@@ -170,19 +170,24 @@ struct TrackFileSizeTests {
         defer { host.stop() }
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent("trackfile-\(UUID().uuidString).mp3")
         defer { try? FileManager.default.removeItem(at: destination) }
+        // One run without gain is enough here; the app's three are the rule's
+        // own witness (`DownloadStallTests`).
+        let own = OwnDefaults()
+        let downloader = FileDownloader(identifier: "own-\(UUID().uuidString)", defaults: own.defaults, stallLimit: 1)
+        defer { downloader.testEndSession(); own.remove() }
         let ended = OSAllocatedUnfairLock<Error??>(initialState: nil)
         let task = OSAllocatedUnfairLock<URLSessionDownloadTask?>(initialState: nil)
         let download = Task {
             do {
-                try await FileDownloader.shared.download(request: URLRequest(url: host.url), to: destination,
-                                                         onProgress: { _ in }, onTask: { live in task.withLock { $0 = live } })
+                try await downloader.download(request: URLRequest(url: host.url), to: destination,
+                                              onProgress: { _ in }, onTask: { live in task.withLock { $0 = live } })
                 ended.withLock { $0 = .some(nil) }
             } catch {
                 ended.withLock { $0 = .some(error) }
             }
         }
-        // Measured: runs end at about 1, 2, 4 and 9 s; the fourth run is the
-        // third at the same byte. Without the rule nothing ends for days.
+        // Measured: runs end at about 1, 2, 4 and 9 s; the third run says that
+        // the second ended at the same byte. Without the rule nothing ends for days.
         for _ in 0..<120 where ended.withLock({ $0 }) == nil {
             try await Task.sleep(for: .milliseconds(500))
         }

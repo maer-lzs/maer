@@ -103,12 +103,12 @@ struct StartOverUnheardTests {
     @Test("a play after the end tells the list of books nothing before it is heard, nor when nothing can be built", .needsAudio,
           arguments: [true, false])
     func aPlayAfterTheEndTellsTheListNothing(builds: Bool) async throws {
-        let file = try TickWorkTests().tone(seconds: 6)
+        let file = try TickWorkTests().tone(seconds: 3)
         defer { try? FileManager.default.removeItem(at: file) } // bearable, because the system clears its temporary folder
         let id = "li_after-end-\(UUID().uuidString)"
-        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [(file.path, 6)])
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [(file.path, 3)])
         // Another place than the end the player stands at, so a word on it shows.
-        let known = BookProgress(fraction: 1, isFinished: true, lastUpdate: RestoreAsksFirstTests.ago(1), currentTime: 5.5)
+        let known = BookProgress(fraction: 1, isFinished: true, lastUpdate: RestoreAsksFirstTests.ago(1), currentTime: 2.5)
         let library = LibraryViewModel(provider: source, database: OwnDatabase.make())
         library._seedForUITest([LibraryEntry(item: LibraryItem(id: id, media: nil, addedAt: nil), progress: known)])
         let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
@@ -125,16 +125,16 @@ struct StartOverUnheardTests {
         source.namesAddresses = builds
         model.play()
         #expect(model.startsOverUnheard, "the play does not start the title over")
-        #expect(library.knownStand(of: id) == 5.5, "the list was told a place: \(String(describing: library.knownStand(of: id)))")
+        #expect(library.knownStand(of: id) == 2.5, "the list was told a place: \(String(describing: library.knownStand(of: id)))")
         if !builds {
             await eventually("the play that builds nothing ends") { !model.isPlaying }
-            #expect(library.knownStand(of: id) == 5.5, "the play that built nothing told the list a place: \(String(describing: library.knownStand(of: id)))")
+            #expect(library.knownStand(of: id) == 2.5, "the play that built nothing told the list a place: \(String(describing: library.knownStand(of: id)))")
             #expect(model.isFinished && !model.startsOverUnheard, "the title does not lie open as finished again")
         }
         model.stop()
         try await TaskWait.required(model.stopRound, "the stop's round")
         if builds {
-            #expect(library.knownStand(of: id) == 5.5, "left at once it told the list a place: \(String(describing: library.knownStand(of: id)))")
+            #expect(library.knownStand(of: id) == 2.5, "left at once it told the list a place: \(String(describing: library.knownStand(of: id)))")
         }
         ListeningStore.clearBackup(id)
     }

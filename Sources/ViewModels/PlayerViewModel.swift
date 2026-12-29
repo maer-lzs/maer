@@ -346,6 +346,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Asks the source during a wait on the stream whether its access holds
     /// (`watchTheWait`); ends with the wait.
     private var waitWatch: Task<Void, Never>?
+    /// How soon a stream that stands is looked at and asked for.
+    var accessPace = StreamAccess.Pace()
     /// Looks whether the place moves while the player says it plays
     /// (`watchThePlace`); ends when it says anything else.
     private var placeWatch: Task<Void, Never>?
@@ -1850,11 +1852,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// is the only sign of an access that expired. A stand that was seen to
     /// last already (`stood`) is asked for at once.
     private func watchTheWait(stood: Bool = false) {
-        waitWatch = Task { [weak self] in
+        waitWatch = Task { [weak self, pace = accessPace] in
             var ask = 0
             while !Task.isCancelled {
                 // The sleep only ends early when the wait is over.
-                if !stood || ask > 0 { try? await Task.sleep(for: StreamAccess.wait(beforeAsk: ask)) }
+                if !stood || ask > 0 { try? await Task.sleep(for: pace.wait(beforeAsk: ask)) }
                 guard !Task.isCancelled, let self else { return }
                 if await self.goesOnWithRenewedAccess() { return }
                 ask += 1
@@ -1872,12 +1874,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func watchThePlace() {
         placeWatch?.cancel()
         guard isPlaying, playingAccess != nil else { return }
-        placeWatch = Task { [weak self] in
+        placeWatch = Task { [weak self, pace = accessPace] in
             var seen: (item: ObjectIdentifier, time: CMTime)?
             var stands = false
             while !Task.isCancelled {
                 // The sleep only ends early when the player says something else.
-                try? await Task.sleep(for: StreamAccess.look)
+                try? await Task.sleep(for: pace.look)
                 guard !Task.isCancelled, let self, self.isPlaying, self.playingAccess != nil,
                       let item = self.player?.currentItem else { return }
                 let now = (item: ObjectIdentifier(item), time: item.currentTime())

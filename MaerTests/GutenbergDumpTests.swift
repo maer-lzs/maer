@@ -228,11 +228,6 @@ struct GutenbergDumpTests {
     @Test("a run that is under way, a gap, a missing Wi-Fi, a load and an empty end each write one line")
     @MainActor
     func everyEndSaysWhy() async throws {
-        // The log holds the lines of every service, so each surface has a
-        // name of its own.
-        func lines(_ surface: String, _ since: Date) throws -> [String] {
-            try AppLogLines.library(since: since, prefix: "STOCK ").filter { $0.contains(surface) }
-        }
         let since = Date()
 
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
@@ -247,15 +242,12 @@ struct GutenbergDumpTests {
         let first = Task { await busy.service.ensureStock(surface: running, archiveQuery: "q") }
         await eventually("the run asked its first slice") { !busy.wire.questions.isEmpty }
         await busy.service.ensureStock(surface: running, archiveQuery: "q")
-        #expect(try lines(running, since).filter { $0.contains("is running already") }.count == 1)
         open.yield(())
         await first.value
         #expect(busy.wire.questions.count == 1, "a second occasion asked beside the run")
         await busy.service.ensureStock(surface: running, archiveQuery: "q")
-        let said = try lines(running, since)
-        #expect(said.filter { $0.contains("waits: failed, failures=1 next=900 s") }.count == 1, "\(said)")
-        #expect(said.filter { $0.contains("load surface=") }.count == 1, "\(said)")
 
+        var cellularSurfaces: [String] = []
         for (megabytes, hotspot) in [(nil, false), (nil, true), (21, false), (21, true)] as [(Int?, Bool)] {
             var answers = StockWire.Answers()
             answers.megabytes = megabytes
@@ -266,7 +258,7 @@ struct GutenbergDumpTests {
             let question = megabytes.map { CatalogStockService.State.asksForCellular(megabytes: $0, overHotspot: hotspot) }
             #expect(cellular.service.state(surface) == question ?? .waitingForWiFi)
             #expect(cellular.wire.questions.isEmpty, "a run went over cellular unasked")
-            #expect(try lines(surface, since).filter { $0.contains("asks about cellular") }.count == 1)
+            cellularSurfaces.append(surface)
         }
 
         var nothing = StockWire.Answers()
@@ -275,8 +267,17 @@ struct GutenbergDumpTests {
         defer { empty.remove() }
         let surface = "empty-\(UUID().uuidString)"
         await empty.service.ensureStock(surface: surface, archiveQuery: "q")
-        #expect(try lines(surface, since).filter { $0.contains("run ended with no entries; kept=0") }.count == 1)
         #expect(empty.service.state(surface) == .failed)
+
+        // The log holds the lines of every service, so each surface has a
+        // name of its own.
+        let all = try AppLogLines.library(since: since, prefix: "STOCK ")
+        func count(_ surface: String, _ words: String) -> Int { all.count { $0.contains(surface) && $0.contains(words) } }
+        #expect(count(running, "is running already") == 1)
+        #expect(count(running, "waits: failed, failures=1 next=900 s") == 1)
+        #expect(count(running, "load surface=") == 1)
+        for cellular in cellularSurfaces { #expect(count(cellular, "asks about cellular") == 1) }
+        #expect(count(surface, "run ended with no entries; kept=0") == 1)
     }
 
     @Test("a file that is no text fails and goes, so no later run goes on from it")
