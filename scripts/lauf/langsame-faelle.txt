@@ -1,6 +1,7 @@
 # The cases known to take about three seconds or more, by their title. A
 # split run names every other one over three seconds at its end.
 C: the answer comes late, no tick before it
+Every outcome of the sign-in writes a line: signed in, not adopted, error outside the flow
 German: category from the table, language as a name, episodes and rhythm in the page's language
 a book of many files crosses into files built before the expiry, and ends its queue nowhere between
 a book whose first file lies on the device goes over to a stream that breaks off, and plays on
@@ -8,6 +9,7 @@ a broken, empty, blocked or missing feed leaves the page as it was
 a clean feed: publisher, details, description, website and the episodes, newest first, each with its own page in the same tab
 a decade that could not be asked counts as a failed shelf of its page
 a download folder that cannot be listed holds no track and leaves a line
+a downloaded track behind the running one cannot be read, and the running one ends: playback goes on from the server, the book is not finished
 a file that failed is passed before its word is taken: playback comes back to its start and holds there with a hint, playing or paused
 a file that played and fails afterwards stops nothing
 a jump after a renewal plays at its target with the renewed access
@@ -50,6 +52,7 @@ playing on, the stream asks its next range after the expiry: it goes on at the s
 point 24: a cancelled national fetch is no answer and is not logged as failed
 quiet playback: the tick does not rewrite the lock screen display and builds no artwork
 the app's door reaches a plain http address outside private ranges
+the end of a track was told, a jump goes back into it, and then it and the next one cannot load, in either order: the place stays
 the line about the sealed addresses counts them and names none
 the queue passes a failed file of Gutenberg while www is asked: www down plays that file from the mirror, www up holds at its start
 the reconcile says in the log how many subscriptions it found, and that nobody takes what it offers
