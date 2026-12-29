@@ -232,6 +232,12 @@ struct BookGridCell: View {
     /// and no author under a title whose page names them.
     var isLarge = false
 
+    /// The cover's address and the one of the same cover that may lie on the
+    /// device already: a large cell asks the cover as the server keeps it.
+    static func cover(of id: String, isLarge: Bool, router: ItemRouter) -> (url: URL?, held: URL?) {
+        (router.coverURL(id), nil)
+    }
+
     var body: some View {
         // Value-based navigation (instead of closure-based) so a reset of the
         // navigationPath, e.g. tapping a media tab, pops the detail cleanly

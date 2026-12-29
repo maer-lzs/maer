@@ -139,6 +139,13 @@ enum Artwork {
         await tiers.image(for: url)
     }
 
+    /// The picture that stands in for an address until its own comes, or
+    /// when it does not: the same cover under another address, from this
+    /// device alone. None where the address's own picture stands here.
+    static func standIn(for url: URL, held other: URL?) async -> UIImage? {
+        nil
+    }
+
     /// Whether the picture stands on this device, so showing it asks no host.
     static func holds(_ url: URL) -> Bool { tiers.isCached(url) }
 
