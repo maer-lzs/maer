@@ -494,7 +494,7 @@ struct SubsonicSourceView: View {
         // Only a switch the person moved on this page is written: one that
         // came from the other device meanwhile stays.
         if let write = SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled) {
-            AppStorageKeys.subsonicEnabledValue = write
+            AppStorageKeys.setMusicServerEnabled(write, key: AppStorageKeys.subsonicEnabled)
             enabledAtOpen = write
         }
         AppStorageKeys.subsonicModes = modes

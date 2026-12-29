@@ -121,6 +121,28 @@ struct PodcastServerSyncTests {
         #expect(noted.isEmpty, "a choice that stands gets a new moment: \(noted)")
     }
 
+    @Test("the switch of a music server set on its page reaches the other device, over an older choice there",
+          arguments: [AppStorageKeys.subsonicEnabled, AppStorageKeys.jellyfinEnabled], [true, false])
+    func theSwitchOfAMusicServerTravels(_ key: String, on: Bool) {
+        let cloudOfA = UserChoiceFakeCloud()
+        let cloudOfB = cloudOfA.anotherDevice()
+        let a = device(cloudOfA, now: 2000)
+        let b = device(cloudOfB, now: 1000)
+        defer { cleanup(a.suite); cleanup(b.suite) }
+        b.defaults.set(!on, forKey: key)
+        b.sync.noteScalar(key: key, value: !on)
+        b.sync.reconcile()
+        AppStorageKeys.setMusicServerEnabled(on, key: key, defaults: a.defaults) { a.sync.noteScalar(key: $1, value: $0) }
+        for _ in 0..<2 {
+            cloudOfA.deliver()
+            a.sync.reconcile()
+            cloudOfB.deliver()
+            b.sync.reconcile()
+        }
+        #expect(a.defaults.bool(forKey: key) == on, "the older choice came back over the one just made")
+        #expect(b.defaults.bool(forKey: key) == on, "the choice did not reach the other device")
+    }
+
     @Test("after settling, the two devices write nothing more")
     func theDevicesComeToRest() {
         let cloud = UserChoiceFakeCloud()

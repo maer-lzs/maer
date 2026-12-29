@@ -258,7 +258,7 @@ struct JellyfinSourceView: View {
         // Only a switch the person moved on this page is written: one that
         // came from the other device meanwhile stays.
         if let write = SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled) {
-            AppStorageKeys.jellyfinEnabledValue = write
+            AppStorageKeys.setMusicServerEnabled(write, key: AppStorageKeys.jellyfinEnabled)
             enabledAtOpen = write
         }
         JellyfinProvider.shared.reloadConfig()

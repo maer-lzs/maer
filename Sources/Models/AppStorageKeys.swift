@@ -692,6 +692,14 @@ nonisolated enum AppStorageKeys {
         }
     }
 
+    /// The switch of a music server (`subsonicEnabled`, `jellyfinEnabled`) as
+    /// its page writes it on leaving.
+    @MainActor
+    static func setMusicServerEnabled(_ on: Bool, key: String, defaults: UserDefaults = store,
+                                      note: (Any?, String) -> Void = { noteChoice($0, key: $1) }) {
+        defaults.set(on, forKey: key)
+    }
+
     // MARK: - Library toggles: two levels, the tab and the source
 
     /// Tab masters (whole media type on/off). Default ON so existing installs

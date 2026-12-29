@@ -45,3 +45,17 @@ nonisolated struct DownloadStall: Equatable {
         return roundsWithoutGain >= Self.limit
     }
 }
+
+/// Whether a track is asked for again after its server could not be asked at
+/// all. A transfer in the background waits for the network by itself; the
+/// question before it (`ServerHeaders.end`) fails at once, so the download
+/// waits in its place.
+nonisolated enum DownloadRetry {
+    /// How often a server is asked while there is a network: a change from
+    /// Wi-Fi to cellular takes a moment.
+    static let asks = 3
+    static let pause: Duration = .seconds(2)
+
+    /// `asked`: the questions so far that failed with a network.
+    static func asksAgain(isConnected: Bool, asked: Int) -> Bool { false }
+}

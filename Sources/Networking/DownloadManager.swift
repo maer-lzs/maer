@@ -181,6 +181,10 @@ final class DownloadManager {
 
     /// Whether something may load by itself now; a witness hands in its answer.
     var onWiFi: () async -> Bool = { await NetworkStatus.mayLoadByItself() }
+    /// Whether there is a network, and the pause before a server that did not
+    /// answer is asked again; a witness hands in both.
+    var isConnected: () async -> Bool = { await Reachability.isConnected() }
+    var pausesBeforeAsking: () async -> Void = { await WaitLimit.pause(DownloadRetry.pause) }
 
     init(documents: URL, database: MaerDatabase, downloader: FileDownloader? = nil) {
         self.ownDownloader = downloader

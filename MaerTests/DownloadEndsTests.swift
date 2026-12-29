@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Synchronization
 import Combine
 import Testing
 @testable import Maer
@@ -546,6 +547,90 @@ struct DownloadEndsTests {
             guard case .failed = home.manager.phase[id] else {
                 Issue.record("a server out of reach is no failure: \(String(describing: home.manager.phase[id]))"); return
             }
+        }
+    }
+
+    // MARK: A gap in the network between two tracks
+
+    private nonisolated final class Line: Sendable {
+        private let state = Mutex(false)
+        var isUp: Bool {
+            get { state.withLock { $0 } }
+            set { state.withLock { $0 = newValue } }
+        }
+    }
+
+    /// A server that takes its sign-in in the address and hangs up on the
+    /// second song until `isBack`.
+    private static func gap() async throws -> (server: LoopbackServer, songs: [URL], isBack: Line) {
+        let audio = Self.audio, isBack = Line()
+        let server = try await LoopbackServer.start { request in
+            request.query("id") == "1" || isBack.isUp ? .answer(audio) : .hangUp
+        }
+        let songs = ["1", "2"].map { server.url("/rest/stream.view?id=\($0)&u=anna&t=0a1b&s=salt&v=1.16.1&c=Maer&f=json") }
+        return (server, songs, isBack)
+    }
+
+    @Test("a gap in the network between two songs is waited out: the download goes on where it stood", arguments: [true, false])
+    func aGapIsWaitedOut(isConnected: Bool) async throws {
+        let home = try await Home()
+        defer { home.end() }
+        let (server, songs, isBack) = try await Self.gap()
+        defer { server.stop() }
+        try #require(songs.allSatisfy(SignInReach.rides), "the precondition: the address carries the sign-in")
+        let id = "li_gap-\(UUID().uuidString)"
+        var pauses = 0
+        home.manager.isConnected = { isConnected || isBack.isUp }
+        home.manager.pausesBeforeAsking = {
+            pauses += 1
+            if case .downloading = home.manager.phase[id] {} else { Issue.record("it stands as \(String(describing: home.manager.phase[id]))") }
+            // Without a network it waits as long as that takes.
+            if pauses == (isConnected ? 1 : 20) { isBack.isUp = true }
+        }
+        await home.manager.download(item: Self.book(id, songs), provider: Source(), kind: .music)
+        #expect(home.manager.isDownloaded(itemId: id), "it ended as \(String(describing: home.manager.phase[id]))")
+        #expect(server.requests.count { $0.query("id") == "1" } == 2, "the first song was loaded again")
+    }
+
+    @Test("a server that stays away while there is a network is a failure, after a few questions")
+    func aServerThatStaysAwayFails() async throws {
+        let home = try await Home()
+        defer { home.end() }
+        let (server, songs, _) = try await Self.gap()
+        defer { server.stop() }
+        let id = "li_away-\(UUID().uuidString)"
+        home.manager.isConnected = { true }
+        home.manager.pausesBeforeAsking = {}
+        await home.manager.download(item: Self.book(id, songs), provider: Source(), kind: .music)
+        guard case .failed = home.manager.phase[id] else {
+            Issue.record("it stands as \(String(describing: home.manager.phase[id]))"); return
+        }
+        #expect(DownloadRetry.asksAgain(isConnected: true, asked: DownloadRetry.asks - 1), "a server is asked only once")
+        #expect(!DownloadRetry.asksAgain(isConnected: true, asked: DownloadRetry.asks))
+        #expect(DownloadRetry.asksAgain(isConnected: false, asked: 1000), "without a network it gives up")
+    }
+
+    @Test("pause and cancel hold while a download waits for the network", arguments: [true, false])
+    func aWaitingDownloadIsStopped(pauses: Bool) async throws {
+        let home = try await Home()
+        defer { home.end() }
+        let (server, songs, _) = try await Self.gap()
+        defer { server.stop() }
+        let id = "li_stopped-\(UUID().uuidString)"
+        var waits = 0
+        home.manager.isConnected = { false }
+        home.manager.pausesBeforeAsking = {
+            waits += 1
+            if waits == 1 { if pauses { home.manager.pauseDownload(itemId: id) } else { home.manager.cancelDownload(itemId: id) } }
+        }
+        await home.manager.download(item: Self.book(id, songs), provider: Source(), kind: .music)
+        #expect(waits == 1, "it waited on after the tap: \(waits)")
+        if pauses {
+            guard case .paused = home.manager.phase[id] else {
+                Issue.record("it stands as \(String(describing: home.manager.phase[id]))"); return
+            }
+        } else {
+            #expect(home.manager.phase[id] == nil, "it stands as \(String(describing: home.manager.phase[id]))")
         }
     }
 }
