@@ -414,7 +414,7 @@ struct LostSongTests {
     func whatIsGoneLeaves() async throws {
         let list = try List(3, lost: [1: .refused])
         defer { list.end() }
-        let dead = "ia:gone-\(UUID().uuidString)"
+        let dead = FreeCatalog.archivePrefix + "gone-\(UUID().uuidString)"
         list.host.refuses.insert(dead)
         DeadCatalogItems.note(.dead, for: dead)
         try #require(FreeCatalog.isCatalogId(dead) && DeadCatalogItems.isDead(dead), "the precondition: the catalog said that it is gone")
