@@ -1531,26 +1531,35 @@ final class DownloadManager {
                 let resumeData = carriedResumeIndex == index ? carriedResumeData : nil
                 if resumeData != nil { carriedResumeData = nil }
                 controls[itemId]?.inFlightTrackIndex = index
-                try await (ownDownloader ?? FileDownloader.shared).download(
-                    request: request,
-                    to: destination,
-                    resumeData: resumeData,
-                    statedBytes: stated,
-                    claim: claim,
-                    // The manager running this loop takes its own reports
-                    // and task, so a witness's manager sees them too.
-                    onProgress: { [weak self] fraction in
-                        Task { @MainActor in
-                            // -1 = indeterminate (no server size); pass the
-                            // sentinel through instead of scaling it.
-                            let value = fraction < 0 ? -1 : baseProgress + fraction * perTrackWeight
-                            self?.publishProgress(itemId: itemId, fraction: value)
-                        }
-                    },
-                    onTask: { [weak self] task in
-                        Task { @MainActor in self?.takeTask(task, for: itemId) }
+                var asked = 0
+                while true {
+                    do {
+                        try await (ownDownloader ?? FileDownloader.shared).download(
+                            request: request,
+                            to: destination,
+                            resumeData: resumeData,
+                            statedBytes: stated,
+                            claim: claim,
+                            // The manager running this loop takes its own reports
+                            // and task, so a witness's manager sees them too.
+                            onProgress: { [weak self] fraction in
+                                Task { @MainActor in
+                                    // -1 = indeterminate (no server size); pass the
+                                    // sentinel through instead of scaling it.
+                                    let value = fraction < 0 ? -1 : baseProgress + fraction * perTrackWeight
+                                    self?.publishProgress(itemId: itemId, fraction: value)
+                                }
+                            },
+                            onTask: { [weak self] task in
+                                Task { @MainActor in self?.takeTask(task, for: itemId) }
+                            }
+                        )
+                        break
+                    } catch where FileDownloader.neverBegan(error) {
+                        if await isConnected() { asked += 1 }
+                        guard try await waitsForServer(itemId, asked: asked, wifiOnly: wifiOnly, resumeData: resumeData) else { throw error }
                     }
-                )
+                }
                 controls[itemId]?.currentTask = nil
                 // The backup exclusion sits on the Downloads directory, once.
 
@@ -1664,6 +1673,22 @@ final class DownloadManager {
             controls[itemId]?.currentTask = nil
             lastPublishedFraction[itemId] = nil
         }
+        return true
+    }
+
+    /// Waits before a track is asked for again whose server had no answer to
+    /// the question before the transfer (`DownloadRetry`): without a network
+    /// until there is one. False where the download ends instead; one over
+    /// Wi-Fi only is held for the next run then. A pause or a cancel ends the
+    /// wait and keeps what a pause before it left.
+    private func waitsForServer(_ itemId: String, asked: Int, wifiOnly: Bool, resumeData: Data?) async throws -> Bool {
+        if wifiOnly, await !onWiFi() { return false }
+        guard DownloadRetry.asksAgain(isConnected: await isConnected(), asked: asked) else { return false }
+        Logger.library.notice("DOWNLOAD waits, its server could not be asked: \(LogId.of(itemId), privacy: .public) asked=\(asked)")
+        repeat {
+            await pausesBeforeAsking()
+            if endsNow(itemId) || controls[itemId]?.pendingPause == true { throw DownloadCancelledError(resumeData: resumeData) }
+        } while await !isConnected()
         return true
     }
 

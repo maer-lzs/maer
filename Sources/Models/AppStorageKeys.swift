@@ -693,11 +693,13 @@ nonisolated enum AppStorageKeys {
     }
 
     /// The switch of a music server (`subsonicEnabled`, `jellyfinEnabled`) as
-    /// its page writes it on leaving.
+    /// its page writes it on leaving, noted with its moment: without one it
+    /// loses to an older choice of another device.
     @MainActor
     static func setMusicServerEnabled(_ on: Bool, key: String, defaults: UserDefaults = store,
                                       note: (Any?, String) -> Void = { noteChoice($0, key: $1) }) {
         defaults.set(on, forKey: key)
+        note(on, key)
     }
 
     // MARK: - Library toggles: two levels, the tab and the source

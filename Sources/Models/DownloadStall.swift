@@ -57,5 +57,5 @@ nonisolated enum DownloadRetry {
     static let pause: Duration = .seconds(2)
 
     /// `asked`: the questions so far that failed with a network.
-    static func asksAgain(isConnected: Bool, asked: Int) -> Bool { false }
+    static func asksAgain(isConnected: Bool, asked: Int) -> Bool { !isConnected || asked < asks }
 }

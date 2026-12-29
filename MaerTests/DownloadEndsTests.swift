@@ -531,6 +531,7 @@ struct DownloadEndsTests {
         let home = try await Home()
         defer { home.end() }
         home.manager.onWiFi = { onWiFi }
+        home.manager.pausesBeforeAsking = {}
         let server = try await LoopbackServer.start { _ in .hangUp }
         defer { server.stop() }
         let id = "li_headers-\(UUID().uuidString)"

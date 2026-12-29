@@ -177,6 +177,10 @@ extension SourceFences {
             OneDecision("SourcePageWrite.addressToStore(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
                 "Sources/Views/SubsonicSourceView.swift": ["SourcePageWrite.addressToStore(field: serverURL, committed: committed)"],
             ]),
+            OneDecision("AppStorageKeys.setMusicServerEnabled(", in: "Sources/Models/AppStorageKeys.swift", askedIn: [
+                "Sources/Views/JellyfinSourceView.swift": ["AppStorageKeys.setMusicServerEnabled(write, key: AppStorageKeys.jellyfinEnabled)"],
+                "Sources/Views/SubsonicSourceView.swift": ["AppStorageKeys.setMusicServerEnabled(write, key: AppStorageKeys.subsonicEnabled)"],
+            ]),
             OneDecision("SourcePageWrite.switchToWrite(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
                 "Sources/Views/GPodderSettingsView.swift": ["SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled)"],
                 "Sources/Views/JellyfinSourceView.swift": ["SourcePageWrite.switchToWrite(readAtOpen: enabledAtOpen, onPage: enabled)"],

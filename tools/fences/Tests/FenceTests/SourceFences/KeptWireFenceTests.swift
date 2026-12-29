@@ -57,7 +57,7 @@ extension SourceFences {
                  "the guard passes the rule of the headers on"),
             Wire("Sources/Networking/ServerHeaders.swift", "guard let end = try await self.end(of: ServerHeaderRule.applied(request, entries: entries), server: server) else { return .unanswered",
                  "a plan whose end was not answered says so"),
-            Wire("Sources/Networking/FileDownloader.swift", "if server != nil || rides { guard let end = try await endUnderTime(of: identified, server: server) else { throw URLError(.cannotConnectToHost)",
+            Wire("Sources/Networking/FileDownloader.swift", "if server != nil || rides { guard let end = try await endUnderTime(of: identified, server: server) else { throw URLError(.cannotConnectToHost, userInfo: [Self.neverAsked: true])",
                  "a download whose end is unknown is not sent with the headers or a sign-in in its address"),
             Wire("Sources/ViewModels/AuthViewModel.swift", "let trial = Self.makeClient(baseURL: url, token: nil)",
                  "a sign-in is tried on a client of its own"),

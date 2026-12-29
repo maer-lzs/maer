@@ -284,6 +284,13 @@ interrupts a drag, the bar no longer stays held, and VoiceOver can move it.
 began or put into a playlist still plays. For Jamendo and Musopen that ended
 with the next start of the app.
 
+**A short gap in the network no longer ends a music download.** Between two songs
+Mär now waits for the network and goes on where it stood.
+
+**The switch of a music server holds on all your devices.** Turned on or off on
+the page of Subsonic or Jellyfin, an older choice of another device came back
+over it. Now the later one counts, as on the page of all sources.
+
 **Downloads do what you tell them.** Cancel, pause and delete now hold at every
 moment, also between two files of a book. "Delete All Downloads" also ends
 running, paused and failed downloads. A book counts as downloaded only when

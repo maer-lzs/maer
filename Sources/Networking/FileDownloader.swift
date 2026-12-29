@@ -238,6 +238,14 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    /// The mark on the error of a transfer that never began, because the
+    /// question before it (`ServerHeaders.end`) had no answer.
+    private static let neverAsked = "MaerNeverAsked"
+
+    static func neverBegan(_ error: any Error) -> Bool {
+        (error as? URLError)?.userInfo[neverAsked] != nil
+    }
+
     /// Whether a file of www is tried once more through the mirror after
     /// this error.
     static func asksMirror(after error: Error) -> Bool {
@@ -281,7 +289,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
         var movedOn = false
         if server != nil || rides {
             guard let end = try await endUnderTime(of: identified, server: server) else {
-                throw URLError(.cannotConnectToHost)
+                throw URLError(.cannotConnectToHost, userInfo: [Self.neverAsked: true])
             }
             movedOn = end.url != identified.url
             identified = end
