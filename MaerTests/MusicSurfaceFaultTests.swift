@@ -415,6 +415,24 @@ struct PlaylistEditTests {
         #expect(store.playlist(id: list.id)?.itemIds == ["sub:song:s1", "sub:song:s2"], "a song asks for songs")
     }
 
+    @Test("a downloaded album goes into a list as its songs while its server is silent")
+    func aDownloadedAlbumIsAddedOffline() async throws {
+        let stand = try await SubsonicStand.start(["getAlbum": #""album": {"id": "a", "name": "A", "song": []}"#])
+        defer { stand.stop() }
+        stand.block("getAlbum", true)
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let store = MaerPlaylists(database: folder.database(), defaults: own.defaults)
+        let list = store.create(name: "Evening")
+        let added = await PlaylistPresenter().addToDevice(["sub:album:a"], titles: [:], listId: list.id, listName: "Evening",
+                                                          server: { _ in stand.provider }, store: store,
+                                                          stored: { ShuffleEmptyPoolTests.kept($0) })
+        #expect(added)
+        #expect(store.playlist(id: list.id)?.itemIds == ["sub:song:s0", "sub:song:s1"], "the songs on the device did not land")
+    }
+
     @Test("a removed title is told to the lists that show the playlist and marks it until an answer with titles follows")
     func aRemovalIsTold() async {
         let server = InMemoryMusicServer()

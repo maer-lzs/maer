@@ -115,8 +115,9 @@ final class PlaylistPresenter: ObservableObject {
     /// the lists; a test hands both in.
     @discardableResult
     func addToDevice(_ ids: [String], titles: [String: String], listId: String, listName: String,
-                     server: ((String) -> any MusicProvider)? = nil, store: MaerPlaylists? = nil) async -> Bool {
-        let expanded = await Self.expandedForDevice(ids, titles: titles, server: server)
+                     server: ((String) -> any MusicProvider)? = nil, store: MaerPlaylists? = nil,
+                     stored: CollectionSongs.Stored = { UpNextDoor.downloaded($0) }) async -> Bool {
+        let expanded = await Self.expandedForDevice(ids, titles: titles, server: server, stored: stored)
         guard expanded.unloaded == 0 else {
             Logger.library.error("PLAYLIST device add held: \(expanded.unloaded) of \(ids.count) titles gave no songs")
             message = String(localized: "Adding to the playlist did not fully work. Try again.")
@@ -310,7 +311,8 @@ final class PlaylistPresenter: ObservableObject {
     /// as if it were a song.
     /// `router` answers for the detail of a catalogue release.
     static func expandedForDevice(_ ids: [String], titles carried: [String: String] = [:],
-                                  server: ((String) -> any MusicProvider)? = nil, router: ItemRouter = .live)
+                                  server: ((String) -> any MusicProvider)? = nil, router: ItemRouter = .live,
+                                  stored: CollectionSongs.Stored = { UpNextDoor.downloaded($0) })
         async -> (ids: [String], titles: [String: String], unloaded: Int) {
         var out: [String] = []
         var titles = carried
@@ -323,7 +325,7 @@ final class PlaylistPresenter: ObservableObject {
             case .asIs:
                 out.append(id)
             case .serverContainer:
-                let pool = await CollectionSongs.serverPool(id, from: music)
+                let pool = await CollectionSongs.serverPool(id, from: music, stored: stored)
                 if case .unavailable = pool { unloaded += 1 }
                 for song in pool.items {
                     out.append(song.id)

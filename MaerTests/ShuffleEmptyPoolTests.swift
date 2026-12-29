@@ -66,5 +66,36 @@ struct ShuffleEmptyPoolTests {
             }
         }
     }
+
+    /// Two songs as a download keeps them.
+    static func kept(_ id: String) -> LibraryItemDetail {
+        LibraryItemDetail(
+            id: id,
+            media: LibraryItemMedia(metadata: nil, duration: 2,
+                                    chapters: (0..<2).map { ABSChapter(id: $0, start: Double($0), end: Double($0 + 1), title: "Song \($0)") },
+                                    tracks: (0..<2).map {
+                                        ABSAudioTrack(index: $0, startOffset: Double($0), duration: 1, contentUrl: "s\($0)", metadata: nil)
+                                    }),
+            userMediaProgress: nil)
+    }
+
+    @Test("a downloaded album or playlist whose server is silent gives the songs of its download; one the server answers for gives the server's",
+          arguments: ["album", "playlist"])
+    func aDownloadAnswersForASilentServer(_ kind: String) async throws {
+        let sub = try await SubsonicStand.start([
+            "getAlbum": #""album": {"id": "a", "name": "A", "song": [{"id": "new", "title": "New"}]}"#,
+            "getPlaylist": #""playlist": {"id": "a", "name": "A", "entry": [{"id": "new", "title": "New"}]}"#])
+        defer { sub.stop() }
+        let id = "sub:\(kind):a"
+        let there = await CollectionSongs.serverPool(id, from: sub.provider, stored: { Self.kept($0) })
+        #expect(there.items.map(\.id) == ["sub:song:new"], "the server answered, and its download is played")
+        sub.block(kind == "album" ? "getAlbum" : "getPlaylist", true)
+        let silent = await CollectionSongs.serverPool(id, from: sub.provider, stored: { Self.kept($0) })
+        #expect(silent.items.map(\.id) == ["sub:song:s0", "sub:song:s1"], "the songs on the device are not found")
+        #expect(silent.items.map(\.title) == ["Song 0", "Song 1"])
+        if case .unavailable = await CollectionSongs.serverPool(id, from: sub.provider, stored: { _ in nil }) {} else {
+            Issue.record("without a download a silent server reads as something else")
+        }
+    }
 }
 #endif
