@@ -135,12 +135,14 @@ struct SyncPlanTests {
                 "the tick still waits its five seconds")
     }
 
-    @Test("a tick of a still player queues nothing while the start has no answer; one that owes its stand does")
+    @Test("a tick of a still player queues and writes nothing, before and after the answer of the start; one that owes its stand does")
     func aStillTickQueuesNothing() {
         #expect(SyncRules.plan(origin: .tick, state: Self.state(resolved: false, owes: false)).gate == .belowThreshold,
                 "a place nobody hears gets the moment of now")
         #expect(SyncRules.plan(origin: .tick, state: Self.state(resolved: false, owes: true)).gate == .queueOnly)
-        #expect(SyncRules.plan(origin: .tick, state: Self.state(owes: false)).gate == .write, "an answered start stays as it was")
+        #expect(SyncRules.plan(origin: .tick, state: Self.state(owes: false)).gate == .belowThreshold,
+                "a place nobody hears goes to the server")
+        #expect(SyncRules.plan(origin: .tick, state: Self.state(owes: true)).gate == .write)
     }
 
     @Test("the reconcile of an unanswered start tries again with growing waits")

@@ -82,8 +82,8 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// one here would go out over an earlier place.
         case onTheWay
         /// A tick, less than five seconds from the last written position, of
-        /// a still player whose start has no answer, or at the place of a
-        /// play nobody heard, which may have gone back a few seconds.
+        /// a player that owes no stand, or at the place of a play nobody
+        /// heard, which may have gone back a few seconds.
         case belowThreshold
         /// A backward jump the user did not ask for is never written
         /// silently. `raise` is false while a conflict is already shown.
@@ -191,10 +191,12 @@ nonisolated extension SyncRules {
         } else if origin.needsOwnStand, !state.owesStand {
             gate = .noOwnStand
         } else if !(deliberate || abs(state.currentTime - state.lastSyncedTime) >= 5)
-                    || (origin == .tick && (state.playsUnheard || !answered && !state.owesStand)) {
-            // The timer runs while nothing plays. Queued by such a tick, a
-            // place nobody hears would carry the moment of now, and the
-            // queue would take it for the later word.
+                    || (origin == .tick && (state.playsUnheard || !state.owesStand)) {
+            // The timer runs while nothing plays. Written or queued by such
+            // a tick, a place nobody hears, such as another device's this
+            // one followed in silence, would carry the moment of now and go
+            // over what was heard elsewhere since. The person's own acts
+            // while it is silent write by themselves.
             // In the former form on purpose: `< 5` is the same for every
             // number but not for NaN, where a tick used to stop and would
             // then write.
