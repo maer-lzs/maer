@@ -263,6 +263,17 @@ nonisolated final class RunningPlay: Sendable {
         play.keepsRow()
     }
 
+    /// A key moved `itemId` some seconds in a title that was opened and not
+    /// played yet. No place is chosen by it: a further one that arrives
+    /// after it is still held. Where one is held already the title was opened
+    /// at it, so the person moves from there and their place counts.
+    static func skipped(_ itemId: String, to place: Double, atMs: Double, epoch: Int) {
+        guard let play = plays.withLock({ $0.of(itemId) }), play.itemId == itemId else { return }
+        guard !play.state.withLock({ $0.holds }) else { return marked(itemId, at: place, atMs: atMs, epoch: epoch) }
+        guard play.state.withLock({ $0.epoch == epoch }) else { return }
+        play.moves(to: place)
+    }
+
     func rests() {
         let played = state.withLock { state in
             defer { state.plays = false }

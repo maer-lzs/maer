@@ -2903,7 +2903,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if userInitiated, kind == .chosen { runningPlay?.chooses(clamped, atMs: ownStampMs(item?.id)) } else { runningPlay?.moves(to: clamped) }
         // Opened and not played yet, the play is the one it was left with.
         if userInitiated, runningPlay == nil, let id = item?.id {
-            RunningPlay.marked(id, at: clamped, atMs: ownStampMs(id), epoch: standEpoch)
+            if kind == .chosen {
+                RunningPlay.marked(id, at: clamped, atMs: ownStampMs(id), epoch: standEpoch)
+            } else {
+                RunningPlay.skipped(id, to: clamped, atMs: ownStampMs(id), epoch: standEpoch)
+            }
         }
         // The place of a start over is chosen: no smart rewind pulls away from it.
         if startsOverUnheard { pausedAt = nil }
@@ -2947,8 +2951,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 // is kept on the device before the write is tried, or a start
                 // without network takes the older stand of the pause. While
                 // the jump waited for the player another person may have
-                // signed in: the stock is theirs then.
-                if asksFirst, !isPlaying, !personIsLeft() {
+                // signed in: the stock is theirs then. With estimated
+                // durations the write below ends at once, and the place in
+                // the part is what is kept until they are real.
+                if asksFirst || durationsEstimated, !isPlaying, !personIsLeft() {
                     ownStandMs = ownStampMs(item?.id)
                     recordHaltStand()
                 }
@@ -3624,6 +3630,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if !durationsEstimated, estimatedPlaces.place(itemId) != nil {
             recordHaltStand()
             estimatedPlaces.drop(itemId)
+            // The timer of a silent player sends nothing.
+            sendStateToPot(deliberate: true)
         }
         return true
     }
