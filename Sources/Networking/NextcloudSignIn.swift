@@ -13,20 +13,33 @@ nonisolated struct NextcloudAccess: Codable, Equatable, Sendable {
     let address: String
     let user: String
     let password: Secret
+    /// Whether it may go back to its address: read while the consent stands,
+    /// it holds for the way back also after the consent went with the
+    /// account. Always for an address that needs no consent.
+    let isAgreed: Bool
+    /// The same, kept with the access of an account another one replaced.
+    private var agreedAtLeaving: Bool?
 
     init(address: String, user: String, password: Secret) {
         self.address = address
         self.user = user
         self.password = password
+        isAgreed = CleartextConsent.mayReach(address)
     }
 
-    private enum CodingKeys: String, CodingKey { case address, user, password }
+    static func == (one: Self, other: Self) -> Bool {
+        one.address == other.address && one.user == other.user && one.password == other.password
+    }
+
+    private enum CodingKeys: String, CodingKey { case address, user, password, agreedAtLeaving }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         address = try fields.decode(String.self, forKey: .address)
         user = try fields.decode(String.self, forKey: .user)
         password = Secret(try fields.decode(String.self, forKey: .password))
+        agreedAtLeaving = try fields.decodeIfPresent(Bool.self, forKey: .agreedAtLeaving)
+        isAgreed = agreedAtLeaving == true || CleartextConsent.mayReach(address)
     }
 
     /// The password comes out here, into the one item of the keychain.
@@ -35,6 +48,17 @@ nonisolated struct NextcloudAccess: Codable, Equatable, Sendable {
         try fields.encode(address, forKey: .address)
         try fields.encode(user, forKey: .user)
         try fields.encode(password.reveal(), forKey: .password)
+        try fields.encodeIfPresent(agreedAtLeaving, forKey: .agreedAtLeaving)
+    }
+
+    /// Asked before the consent of an account that is replaced goes: its
+    /// access goes back only once the next one is stored (`settle`). Where
+    /// the keychain does not take the note, the access stays unreturned.
+    static func keepAgreement(at address: String) {
+        guard var access = stored, access.isAgreed, CleartextAddress.reach(of: access.address) == .public,
+              CleartextConsent.key(of: access.address) == CleartextConsent.key(of: address) else { return }
+        access.agreedAtLeaving = true
+        if !access.store() { Logger.gpodder.error("GPODDER the keychain did not note the consent of the access that goes back") }
     }
 
     /// The one kept here; nil when there is none or it does not read.
@@ -135,7 +159,8 @@ enum NextcloudSignIn {
     @discardableResult
     static func giveBack(_ access: NextcloudAccess) async -> Bool {
         guard let address = GPodderSync.baseURL(from: access.address) else { return false }
-        let client = GPodderClient(config: GPodderConfig(baseURL: address, username: access.user, password: access.password, deviceId: ""))
+        let client = GPodderClient(config: GPodderConfig(baseURL: address, username: access.user, password: access.password, deviceId: ""),
+                                   isAgreed: access.isAgreed)
         return await Task { await client.giveBackAppPassword() }.value
     }
 

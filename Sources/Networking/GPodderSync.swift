@@ -165,11 +165,24 @@ final class GPodderSync {
         var round = AccountRound(.gpodder)
     }
 
-    /// The addresses to take from the server for these feeds: each in every
-    /// spelling it holds, or the one left behind brings the feed back.
-    nonisolated static func spellings(of norms: Set<String>, in held: [String: [String]],
-                                      known: [String: String]) -> [String] {
-        norms.sorted().flatMap { norm in held[norm] ?? known[norm].map { [$0] } ?? [] }
+    /// The addresses to take from the server for these feeds, by their form:
+    /// each podcast in every spelling the server holds, or the one left
+    /// behind brings the feed back. Where it holds two podcasts of one form,
+    /// only those `places` names go. A form with none of them is `unclear`
+    /// and loses nothing: a podcast that comes back is less than one gone.
+    nonisolated static func leaving(_ norms: Set<String>, in held: [String: [String]], known: [String: String],
+                                    places: [String: Set<String>]) -> (addresses: [String: [String]], unclear: Set<String>) {
+        var addresses: [String: [String]] = [:], unclear: Set<String> = []
+        for norm in norms {
+            let all = held[norm] ?? known[norm].map { [$0] } ?? []
+            guard Set(all.map(GPodderUnsubscribe.place)).count > 1 else {
+                addresses[norm] = all
+                continue
+            }
+            let meant = all.filter { places[norm]?.contains(GPodderUnsubscribe.place(of: $0)) == true }
+            if meant.isEmpty { unclear.insert(norm) } else { addresses[norm] = meant }
+        }
+        return (addresses, unclear)
     }
 
     /// Register this device once per deviceId (gpodder API; stricter servers
@@ -319,7 +332,10 @@ final class GPodderSync {
         let subs = PodcastSubscriptions.shared
         // Server side (one request): push kept local-only, remove dropped server-only.
         let add = actions.addToServer.compactMap { snapshot.localRaw[$0] }
-        let remove = Self.spellings(of: actions.removeFromServer, in: snapshot.serverSpellings, known: snapshot.serverRaw)
+        // The person dropped the address the page shows.
+        let remove = Self.leaving(actions.removeFromServer, in: snapshot.serverSpellings, known: snapshot.serverRaw,
+                                  places: snapshot.serverRaw.mapValues { [GPodderUnsubscribe.place(of: $0)] })
+            .addresses.sorted { $0.key < $1.key }.flatMap(\.value)
         if !add.isEmpty || !remove.isEmpty {
             do {
                 try await upload(add, remove)
@@ -607,6 +623,7 @@ final class GPodderSync {
             Logger.gpodder.notice("GPODDER address drops encryption: the stored password is forgotten")
             return after.field
         }
+        NextcloudAccess.keepAgreement(at: AppStorageKeys.gpodderServerURLValue)
         ServerLeaving.forgetConsent(AppStorageKeys.gpodderServerURLValue, for: newURL)
         leaveAccount(at: AppStorageKeys.gpodderServerURLValue)
         for key in [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
@@ -932,10 +949,15 @@ final class GPodderSync {
         // Server side: add + remove in one request. What the server does not
         // show afterwards counts as not sent: in the state, a feed it lost
         // would read as one removed there, and be removed here too.
-        var added = merge.addToServer, dropped = merge.removeFromServer
-        if !merge.addToServer.isEmpty || !merge.removeFromServer.isEmpty {
+        let leaving = Self.leaving(merge.removeFromServer, in: serverSpellings, known: visibleServerByNorm,
+                                   places: PodcastSubscriptions.userRemovedPlaces())
+        if !leaving.unclear.isEmpty {
+            Logger.gpodder.notice("GPODDER removals=\(leaving.unclear.count) not sent: the server holds several podcasts under one compared address, and none is known as the one that was left")
+        }
+        var added = merge.addToServer, dropped = merge.removeFromServer.subtracting(leaving.unclear)
+        if !added.isEmpty || !dropped.isEmpty {
             let add = merge.addToServer.compactMap { localByNorm[$0] }
-            let remove = Self.spellings(of: merge.removeFromServer, in: serverSpellings, known: visibleServerByNorm)
+            let remove = leaving.addresses.sorted { $0.key < $1.key }.flatMap(\.value)
             try await client.uploadSubscriptions(add: add, remove: remove)
             let notKept = try await client.notKept(add: add, remove: remove)
             try round.check()
@@ -946,13 +968,15 @@ final class GPodderSync {
             }
             report.pushedToServer = added.count
             for norm in dropped {
-                let raw = visibleServerByNorm[norm] ?? norm
+                let raw = leaving.addresses[norm]?.first ?? norm
                 report.removedFromServer += 1
                 report.removedFeeds.append(PodcastIdentity.shownFeedAddress(raw))
                 Logger.gpodder.warning("gpodder removal APPLIED (server): url=\(LogAddress.of(raw), privacy: .public) inPrev=\(prev.contains(norm))")
             }
         }
-        PodcastSubscriptions.consumeUserRemovedFeeds(dropped.union(
+        // What is unclear is settled as well: it leaves the state below, so
+        // the next round follows it here again.
+        PodcastSubscriptions.consumeUserRemovedFeeds(dropped.union(leaving.unclear).union(
             GPodderSubscriptionMerge.spentUnsubscribes(userRemoved, local: local, server: server, prev: prev, unseenPrev: unseenNow,
                                                        serverIsTrusted: merge.warning == nil)))
         // The held (not yet confirmed) removals for the next run, written
@@ -1004,7 +1028,7 @@ final class GPodderSync {
         // (updating it would re-push the survivors as "newly subscribed" and
         // hide the incident).
         if merge.mayUpdatePrevState {
-            let converged = local.intersection(server).union(added).union(merge.removeFromServer.subtracting(dropped))
+            let converged = local.intersection(server).union(added).union(merge.removeFromServer.subtracting(dropped).subtracting(leaving.unclear))
                 .union(addedLocallyNorms).union(unseenNow)
             AppStorageKeys.set(Array(converged), for: AppStorageKeys.gpodderLastSyncedFeeds)
         }

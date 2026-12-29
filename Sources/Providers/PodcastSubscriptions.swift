@@ -2120,7 +2120,7 @@ final class PodcastSubscriptions: ObservableObject {
             Logger.gpodder.error("GPODDER unsubscribe not noted, the account it follows does not read reason=\(FailureReason.of(error), privacy: .public)")
             return
         }
-        Self.recordUserRemovedFeed(GPodderVisibleSubscriptions.form(feedURL),
+        Self.recordUserRemovedFeed(GPodderVisibleSubscriptions.form(feedURL), address: feedURL,
                                    leftOffMs: defaults.bool(forKey: AppStorageKeys.gpodderEnabled) ? nil : leftMs, defaults: defaults)
     }
 
@@ -2132,10 +2132,25 @@ final class PodcastSubscriptions: ObservableObject {
         Set(GPodderUnsubscribe.waiting(in: defaults).filter { $0.goesOut(in: defaults) }.map(\.feed))
     }
 
+    /// `address`: the one it was followed under; only its mark is kept,
+    /// beside those of the other podcasts of this form that wait already.
     /// `leftOffMs`: when it was left, for one left while gpodder is off.
-    nonisolated static func recordUserRemovedFeed(_ norm: String, leftOffMs: Double? = nil, defaults: UserDefaults = AppStorageKeys.store) {
-        let others = GPodderUnsubscribe.waiting(in: defaults).filter { !($0.feed == norm && $0.goesOut(in: defaults)) }
-        GPodderUnsubscribe.keep(others + [.init(feed: norm, account: AccountStamp.now(.gpodder, in: defaults), leftOffMs: leftOffMs)], in: defaults)
+    nonisolated static func recordUserRemovedFeed(_ norm: String, address: String? = nil, leftOffMs: Double? = nil,
+                                                  defaults: UserDefaults = AppStorageKeys.store) {
+        let waiting = GPodderUnsubscribe.waiting(in: defaults)
+        let isThis = { (entry: GPodderUnsubscribe) in entry.feed == norm && entry.goesOut(in: defaults) }
+        var places = Set(waiting.filter(isThis).flatMap { $0.places ?? [] })
+        if let address { places.insert(GPodderUnsubscribe.place(of: address)) }
+        GPodderUnsubscribe.keep(waiting.filter { !isThis($0) } + [
+            .init(feed: norm, account: AccountStamp.now(.gpodder, in: defaults), leftOffMs: leftOffMs,
+                  places: places.isEmpty ? nil : places.sorted()),
+        ], in: defaults)
+    }
+
+    /// Which podcasts the entries of `userRemovedFeeds` mean, by their form.
+    nonisolated static func userRemovedPlaces(defaults: UserDefaults = AppStorageKeys.store) -> [String: Set<String>] {
+        Dictionary(GPodderUnsubscribe.waiting(in: defaults).filter { $0.goesOut(in: defaults) }.map { ($0.feed, Set($0.places ?? [])) },
+                   uniquingKeysWith: { $0.union($1) })
     }
 
     /// Takes the sent ones out, and those made with no gpodder set up once

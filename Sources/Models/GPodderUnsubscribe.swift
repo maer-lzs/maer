@@ -19,6 +19,17 @@ nonisolated struct GPodderUnsubscribe: Codable, Equatable {
     /// (`GPodderLateUnsubscribe`). Nil for one made while it was on, and in an
     /// entry of an earlier build.
     var leftOffMs: Double? = nil
+    /// Which podcasts of this form were left (`place(of:)`): the form drops
+    /// parameters that may tell two podcasts apart. Nil in an entry of an
+    /// earlier build.
+    var places: [String]? = nil
+
+    /// The mark of an address: equal for the spellings of one podcast
+    /// (`PodcastIdentity.strictAddress`), different for two podcasts of one
+    /// form. A hash, because an address may carry an access.
+    static func place(of address: String) -> String {
+        String(StableHash.fnv1a64(PodcastIdentity.strictAddress(address)), radix: 16)
+    }
 
     /// Whether it is for the account signed in now. One of nobody goes out
     /// to nobody.

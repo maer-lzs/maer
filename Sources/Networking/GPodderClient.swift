@@ -103,13 +103,17 @@ final class GPodderClient {
     /// Whether the person started what this client asks: only then a sign-in
     /// a Nextcloud refused is tried again.
     let byPerson: Bool
+    /// Whether the person agreed to send to this address in the open, for a
+    /// request after the consent went with the account (`NextcloudSignIn.giveBack`).
+    let isAgreed: Bool
     /// Whether the server is a Nextcloud, as far as it was asked.
     var isNextcloud: Bool
     /// Whether a path of the gpodder API answered this client.
     var answersAPI = false
 
-    init(config: GPodderConfig, byPerson: Bool = false) {
+    init(config: GPodderConfig, byPerson: Bool = false, isAgreed: Bool = false) {
         self.config = config
+        self.isAgreed = isAgreed
         self.byPerson = byPerson
         isNextcloud = Self.isKnownNextcloud(config.baseURL)
     }
@@ -191,12 +195,14 @@ final class GPodderClient {
 
     /// What an upload did not change at a Nextcloud, whose yes does not say
     /// that it kept something, in the compared form: read from its list right
-    /// after. Nothing for every other server.
+    /// after. Another podcast of the same form that stays is no removal the
+    /// server refused. Nothing for every other server.
     func notKept(add: [String], remove: [String]) async throws -> (add: Set<String>, remove: Set<String>) {
         guard isNextcloud else { return ([], []) }
-        let held = Set(try await subscriptions().map(GPodderVisibleSubscriptions.form))
-        return (Set(add.map(GPodderVisibleSubscriptions.form)).subtracting(held),
-                Set(remove.map(GPodderVisibleSubscriptions.form)).intersection(held))
+        let held = try await subscriptions()
+        let places = Set(held.map(GPodderUnsubscribe.place))
+        return (Set(add.map(GPodderVisibleSubscriptions.form)).subtracting(held.map(GPodderVisibleSubscriptions.form)),
+                Set(remove.filter { places.contains(GPodderUnsubscribe.place(of: $0)) }.map(GPodderVisibleSubscriptions.form)))
     }
 
     /// Episode actions since `since` (0 = everything). Returns actions + new marker.
@@ -320,7 +326,7 @@ final class GPodderClient {
     func exchange(_ req: URLRequest) async throws -> (Data, HTTPURLResponse?) {
         // Nothing goes to a public plain address without the consent: the
         // password rides in every request (Basic).
-        guard CleartextConsent.mayReach(config.baseURL.absoluteString) else {
+        guard isAgreed || CleartextConsent.mayReach(config.baseURL.absoluteString) else {
             throw CleartextRefusal(host: config.baseURL.host ?? "")
         }
         // The cookie lane: session-based servers keep their login this way.

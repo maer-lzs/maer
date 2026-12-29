@@ -375,7 +375,9 @@ subscription and stays.
 
 **Pinchflat keeps what the server confirmed.** What you type while the server
 answers belongs to the next try. When iOS keeps Mär from your local network,
-the pages of Pinchflat and Mär Sync lead to the settings.
+the pages of Pinchflat and Mär Sync lead to the settings. And when you enter
+another address, also only another port or http instead of https, Mär asks for
+the sign-in again and does not send the one of the former server.
 
 **The podcast pages say what is so.** The Podcasts tab no longer says there are
 no podcasts before your server has answered, and offers Retry when it did not.

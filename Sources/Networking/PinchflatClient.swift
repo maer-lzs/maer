@@ -47,6 +47,8 @@ enum PinchflatClient {
     /// never land in a delete branch and destroy the existing configuration.
     /// Callers validate via `normalizedServerURL` and show a visible form
     /// error instead.
+    /// What a former server was given goes first (`keepsAccess(at:)`); a
+    /// keychain that keeps it keeps the server, or it would go to the next.
     /// Returns whether the keychain took what was typed; the form says the
     /// sentence of `KeychainStore.notStoredSentence` when not.
     @discardableResult
@@ -54,6 +56,13 @@ enum PinchflatClient {
         guard let host = url.host else { return true }
         let (address, inAddress) = split(url)
         let typed = (user ?? "").isEmpty ? inAddress : (user: user ?? "", password: password ?? "")
+        if let former = serverURL?.host, !keepsAccess(at: address) {
+            let isGone = [tokenKey(former), loginKey(former)].map { KeychainStore.delete(forKey: $0) }
+            guard !isGone.contains(false) else {
+                Logger.rss.error("PINCHFLAT server not changed: the keychain keeps the access of the former one")
+                return false
+            }
+        }
         if let former = serverURL?.absoluteString { ServerLeaving.forgetConsent(former, for: address.absoluteString) }
         AppStorageKeys.set(address.absoluteString, for: serverDefaultsKey)
         var kept = true
@@ -64,6 +73,15 @@ enum PinchflatClient {
             kept = KeychainStore.save(CredentialLine.line(user: typed.user, password: typed.password), forKey: loginKey(host)) && kept
         }
         return kept
+    }
+
+    /// Whether an address is the server that is set up, so what is kept may
+    /// go there: another port or path is another server, and what was given
+    /// under https does not go in the open.
+    static func keepsAccess(at address: URL) -> Bool {
+        guard let former = serverURL?.absoluteString, !former.isEmpty else { return false }
+        return !ServerAddressSwitch.isSwitch(from: former, to: address.absoluteString)
+            && !ServerAddressSwitch.dropsEncryption(from: former, to: address.absoluteString)
     }
 
     /// An address without the login written into it
@@ -101,7 +119,7 @@ enum PinchflatClient {
     }
 
     /// Asks with what was typed first, a field left empty with what this
-    /// host already keeps: nothing is stored before the server answered with
+    /// server already keeps (`keepsAccess(at:)`): nothing is stored before the server answered with
     /// a channel list. Returns what `setServer` returns; a server that did
     /// not answer so throws. What is stored is what the server was asked with.
     /// Disconnected or signed in again meanwhile (`SignInTurns`), it stores
@@ -110,10 +128,11 @@ enum PinchflatClient {
         let turns = SignInTurns.of(.pinchflat), turn = turns.begin()
         let host = url.host ?? ""
         // A name typed without a password never empties the one kept here.
-        let password = password.isEmpty ? credentials(host: host)?.password ?? "" : password
-        let token = typedToken.isEmpty ? routeToken(host: host) : typedToken
         let (address, inAddress) = split(url)
-        let login = typedUser.isEmpty ? inAddress ?? credentials(host: host)
+        let isSame = keepsAccess(at: address), kept = isSame ? credentials(host: host) : nil
+        let password = password.isEmpty ? kept?.password ?? "" : password
+        let token = !typedToken.isEmpty ? typedToken : isSame ? routeToken(host: host) : nil
+        let login = typedUser.isEmpty ? inAddress ?? kept
                                       : (user: typedUser, password: password)
         do {
             _ = try await fetchFeedURLs(base: address, token: token, login: login)
