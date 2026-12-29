@@ -314,25 +314,19 @@ cat > "$STUB/sysctl" <<'EOF'
 #!/bin/bash
 echo "$*" >> "$LAUF_STUB_DIR/sysctl.log"
 echo "sysctl $*" >> "$LAUF_STUB_DIR/order.log"
-# With the file load-after-boot the load is high once a simulator booted.
-if [ -f "$LAUF_STUB_DIR/load-after-boot" ] && [ -f "$LAUF_STUB_DIR/booted-once" ]; then
-    case "$*" in *vm.loadavg*) echo "{ 30,00 20,00 10,00 }"; exit 0;; esac
-fi
 case "$*" in
     *vm.loadavg*) echo "{ $(cat "$LAUF_STUB_DIR/load" 2>/dev/null || echo 0,50) 0,40 0,30 }" ;;
     *hw.ncpu*) echo 10 ;;
 esac
 EOF
 # top answers two samples as the real one prints them: the first since the
-# boot (always loud, so a gate that reads it stays shut), the second with the
-# free CPU from the file idle (default 80, quiet); with the file
-# load-after-boot it is 10 once a simulator booted. Every call is logged.
+# boot (always loud, so a reader of it is seen), the second with the free CPU
+# from the file idle (default 80, quiet). Every call is logged.
 cat > "$STUB/top" <<'EOF'
 #!/bin/bash
 echo "$*" >> "$LAUF_STUB_DIR/top.log"
 echo "top $*" >> "$LAUF_STUB_DIR/order.log"
 idle="$(cat "$LAUF_STUB_DIR/idle" 2>/dev/null || echo 80)"
-[ -f "$LAUF_STUB_DIR/load-after-boot" ] && [ -f "$LAUF_STUB_DIR/booted-once" ] && idle=10
 echo "Load Avg: 30.00, 20.00, 10.00"
 echo "CPU usage: 80.00% user, 15.00% sys, 5.00% idle"
 echo "Load Avg: 30.00, 20.00, 10.00"
@@ -425,7 +419,7 @@ export MAER_ROLE_FENCE="$REAL/tools/fences/Tests/FenceTests/TextGate/PublicReadm
 export MAER_DECISION_FENCE="$REAL/tools/fences/Tests/FenceTests/Repository/CommentReader.swift"
 unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
-    "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
+    "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
     "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release" "$STUB/empty" \
     "$STUB/broken" "$STUB/nothing-ran" "$STUB/part-short" "$STUB/part-cut" "$STUB/part-red" "$STUB/part-stands" "$STUB/bench.log" "$STUB/bench-red" "$STUB/bench-abort" "$STUB/pin" "$STUB"/swift-* "$STUB/swift.log" "$STUB"/meanwhile* "$STUB/red-before-stand" \
     "$STUB/suite-gone" "$STUB/boot-fails" "$STUB"/start-fails*; }
@@ -930,34 +924,26 @@ if [ "$(nice_of "$kid")" = 20 ] && [ "$(nice_of "$sim")" = 10 ] && [ "$(nice_of 
     ok "39 never raises, nothing outside the tree"; else fail "39 never raises, nothing outside the tree" "kid=$(nice_of "$kid") sim=$(nice_of "$sim") window=$(nice_of "$window")/$window_before $(grep '^nice' "$STUB/xcodebuild.log")"; fi
 end_fakes
 
-# 40. The full run and the final run start only while the CPU stands free
-# enough over the window; they wait, with a limit, and stop with the free CPU
-# measured. The load at the start and at the end stands in the note as a
-# number. The selection does not wait.
-clear_stub; echo 10 > "$STUB/idle"
-out_full="$(LAUF_WARTE_S=2 bash scripts/lauf.sh voll 2>&1)"; rc_full=$?
-full_ran=0; [ -s "$STUB/xcodebuild.log" ] && full_ran=1
-clear_stub; echo 10 > "$STUB/idle"
-git notes --ref=lauf remove HEAD >/dev/null 2>&1
-out_final="$(LAUF_WARTE_S=2 bash scripts/lauf.sh abschluss 2>&1)"; rc_final=$?
-# The release build runs before; no test and no erase does.
-final_touched=0; { grep -q '^start' "$STUB/xcodebuild.log" 2>/dev/null || grep -q erase "$STUB/simctl.log" 2>/dev/null; } && final_touched=1
-final_note="$(git notes --ref=lauf show HEAD 2>/dev/null)"
-clear_stub; echo 10 > "$STUB/idle"; echo 1,50 > "$STUB/load"
-( sleep 2; echo 80 > "$STUB/idle" ) &
-bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc_wait=$?
-wait
-note="$(git notes --ref=lauf show HEAD 2>/dev/null | tail -1)"
-clear_stub; echo 10 > "$STUB/idle"
-LAUF_WARTE_S=2 bash scripts/lauf.sh auswahl --basis "$BASE" >/dev/null 2>&1; rc_sel=$?
-if [ $rc_full -ne 0 ] && [ $full_ran = 0 ] && echo "$out_full" | grep -q "CPU frei 10 %" \
-    && [ $rc_final -ne 0 ] && [ $final_touched = 0 ] && [ -z "$final_note" ] && echo "$out_final" | grep -q "CPU frei 10 %" \
-    && [ $rc_wait = 0 ] && echo "$note" | grep -qF "last_beginn=1.50" && echo "$note" | grep -qF "last_ende=1.50" \
-    && [ $rc_sel = 0 ]; then
-    ok "40 full and final run wait for a quiet machine, the load in the note"
-else
-    fail "40 full and final run wait for a quiet machine, the load in the note" "full rc=$rc_full ran=$full_ran / final rc=$rc_final touched=$final_touched note=$final_note / wait rc=$rc_wait note=$note / sel rc=$rc_sel"
-fi
+# 40. No run waits for a quiet machine, before the start or after a boot, and
+# none stops for it: with the CPU and the memory taken and the load far over
+# the cores the full and the final run begin at once, say what they measured,
+# once, and the note carries it (the split run: 193): free CPU, free memory and the load
+# at the start and at the end, with a dot.
+full_load() { echo 3 > "$STUB/idle"; echo 4 > "$STUB/mem"; echo 180,00 > "$STUB/load"; }
+LOUD_SAID='CPU frei 3 %, Speicher frei 4 %, Last 180.00'
+LOUD_NOTE='cpu_frei=3 speicher_frei=4 last_beginn=180.00 last_ende=180.00'
+loud=""
+for kind in voll abschluss; do
+    clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+    full_load
+    out="$(LAUF_WARTE_S=0 bash scripts/lauf.sh $kind 2>&1)"; rc=$?
+    note="$(git notes --ref=lauf show HEAD 2>/dev/null | tail -1)"
+    [ $rc = 0 ] && [ "$(echo "$out" | grep -cF "$LOUD_SAID")" = 1 ] && [ "$(wc -l < "$STUB/top.log" | tr -d ' ')" = 1 ] \
+        && ! echo "$out" | grep -q "laut" && echo "$note" | grep -qF "$LOUD_NOTE" || loud="$loud [$kind rc=$rc note=$note $(echo "$out" | tail -3)]"
+done
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+if [ -z "$loud" ]; then
+    ok "40 a run under full load begins at once and names the load"; else fail "40 a run under full load begins at once and names the load" "$loud"; fi
 
 # The final run resets the app instead of erasing the simulator.
 S27=AAAA2700-0000-0000-0000-000000000000; S18=BBBB1860-0000-0000-0000-000000000000
@@ -1403,29 +1389,6 @@ clear_stub
 if [ $rc = 0 ] && echo "$kept_note" | grep -q "art=abschluss" && [ $rc2 -ne 0 ] && [ -z "$stale_note" ]; then
     ok "76 an unlinked program is current by the stamp of the head"; else fail "76 an unlinked program is current by the stamp of the head" "rc=$rc rc2=$rc2 $out / $out2"; fi
 
-# 77. The final run boots each simulator, then waits for a quiet machine
-# before xcodebuild starts the app: the boot drives the load far up, and a
-# start of the app in that window can fail. A load that stays up after the
-# boot stops the run without a test.
-clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
-bash scripts/lauf.sh abschluss >/dev/null 2>&1; rc=$?
-order_ok="$(python3 -c "
-import sys
-lines = open(sys.argv[1]).read().splitlines()
-ok = True
-for udid in ('AAAA2700', 'BBBB1860'):
-    boot = next((i for i, l in enumerate(lines) if l.startswith('simctl bootstatus ' + udid)), None)
-    run = next((i for i, l in enumerate(lines) if l.startswith('xcodebuild start') and 'id=' + udid in l), None)
-    load = [i for i, l in enumerate(lines) if l.startswith('top ')]
-    ok = ok and boot is not None and run is not None and any(boot < i < run for i in load)
-print('ja' if ok else 'nein')" "$STUB/order.log" 2>/dev/null)"
-clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; touch "$STUB/load-after-boot"
-out="$(LAUF_WARTE_S=2 bash scripts/lauf.sh abschluss 2>&1)"; rc2=$?
-ran="$(grep -c '^start' "$STUB/xcodebuild.log" 2>/dev/null)"
-clear_stub
-if [ $rc = 0 ] && [ "$order_ok" = ja ] && [ $rc2 -ne 0 ] && [ "${ran:-0}" = 0 ] && echo "$out" | grep -q "nach dem Booten"; then
-    ok "77 the final run waits for a quiet machine after the boot"; else fail "77 the final run waits for a quiet machine after the boot" "rc=$rc order=$order_ok rc2=$rc2 ran=$ran $out"; fi
-
 # 78. The final run shuts each simulator down after its run: the next
 # simulator does not wait for it as a foreign one, and none stays booted.
 clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
@@ -1435,13 +1398,10 @@ clear_stub
 if [ $rc = 0 ] && [ "$left" = 0 ] && ! echo "$out" | grep -q "fremder Simulator"; then
     ok "78 each simulator is shut down after its run"; else fail "78 each simulator is shut down after its run" "rc=$rc left=$left $out"; fi
 
-# 79. No way out of the final run leaves its simulator booted: a load that
-# stays up after the boot, a reset that fails after the boot, and TERM or
-# INT during the run. The next run would wait for it as a foreign one.
+# 79. No way out of the final run leaves its simulator booted: a reset that
+# fails after the boot, and TERM or INT during the run. The next run would wait for it as a foreign one.
 booted_after() { cat "$STUB/booted" 2>/dev/null | grep -c . ; }
-clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; touch "$STUB/load-after-boot"
-LAUF_WARTE_S=2 bash scripts/lauf.sh abschluss >/dev/null 2>&1; loud=$?; loud_left="$(booted_after)"
-clear_stub; touch "$STUB/privacy-fails"
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; touch "$STUB/privacy-fails"
 bash scripts/lauf.sh abschluss >/dev/null 2>&1; reset=$?; reset_left="$(booted_after)"
 clear_stub
 # reason: started in the background and ended by the case, which reads what the run left.
@@ -1453,8 +1413,8 @@ LAUF_STUB_SLEEP=20 bash scripts/lauf.sh abschluss >/dev/null 2>&1 &
 run=$!; sleep 3; kill -INT "$run"; wait "$run" 2>/dev/null; int_left="$(booted_after)"
 pkill -f "$STUB/xcodebuild" 2>/dev/null
 clear_stub
-if [ $loud -ne 0 ] && [ "$loud_left" = 0 ] && [ $reset -ne 0 ] && [ "$reset_left" = 0 ] && [ "$term_left" = 0 ] && [ "$int_left" = 0 ]; then
-    ok "79 no way out of the final run leaves a simulator booted"; else fail "79 no way out of the final run leaves a simulator booted" "loud=$loud/$loud_left reset=$reset/$reset_left term=$term_left int=$int_left"; fi
+if [ $reset -ne 0 ] && [ "$reset_left" = 0 ] && [ "$term_left" = 0 ] && [ "$int_left" = 0 ]; then
+    ok "79 no way out of the final run leaves a simulator booted"; else fail "79 no way out of the final run leaves a simulator booted" "reset=$reset/$reset_left term=$term_left int=$int_left"; fi
 
 # 80. An entry of the list of product names in the underscore form names a
 # test hook, not a product name: the read stops.
@@ -1546,27 +1506,15 @@ if [ $r1 -ne 0 ] && [ $r2 -ne 0 ] && [ $r3 -ne 0 ] && [ $r4 -ne 0 ] \
     && [ -n "$tag_on" ] && [ -n "$notes_on" ] && on main; then
     ok "84 the switch of aufraeumen deletes no tag, no notes, no main"; else fail "84 the switch of aufraeumen deletes no tag, no notes, no main" "r=$r1$r2$r3$r4 / $o1 / $o2 / $o3 / $o4"; fi
 
-# 85. The gate reads the free CPU over the window and the free memory, not
-# the load: a load far over the cores with the CPU free (a backup waiting for
-# the disk, measured 02.12.2026) lets the full run start, with the load in the
-# note; too little free memory holds it with the CPU free; top is asked for
-# two samples 120 s apart, and the second one counts (the stub's first is
-# loud).
-clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; echo 30,00 > "$STUB/load"
-out_busy="$(LAUF_WARTE_S=2 bash scripts/lauf.sh voll 2>&1)"; rc_busy=$?
-note_busy="$(git notes --ref=lauf show HEAD 2>/dev/null | tail -1)"
-window="$(head -1 "$STUB/top.log" 2>/dev/null)"
-clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1; echo 10 > "$STUB/mem"
-out_mem="$(LAUF_WARTE_S=2 bash scripts/lauf.sh voll 2>&1)"; rc_mem=$?
-mem_ran=0; [ -s "$STUB/xcodebuild.log" ] && mem_ran=1
+# 85. top is asked for two samples, the second counts (the stub's first is
+# loud), and they lie a second apart: the measurement holds no run up.
 clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
-if [ $rc_busy = 0 ] && echo "$note_busy" | grep -qF "last_beginn=30.00" \
-    && echo " $window " | grep -qF " -l 2 " && echo " $window " | grep -qF " -s 120 " \
-    && [ $rc_mem -ne 0 ] && [ $mem_ran = 0 ] && echo "$out_mem" | grep -q "Speicher frei 10 %"; then
-    ok "85 the gate reads free CPU and memory, the load only goes into the note"
-else
-    fail "85 the gate reads free CPU and memory, the load only goes into the note" "busy rc=$rc_busy note=$note_busy window=$window / mem rc=$rc_mem ran=$mem_ran $out_mem"
-fi
+bash scripts/lauf.sh voll >/dev/null 2>&1; rc=$?
+window="$(head -1 "$STUB/top.log" 2>/dev/null)"
+note="$(git notes --ref=lauf show HEAD 2>/dev/null | tail -1)"
+clear_stub; git notes --ref=lauf remove HEAD >/dev/null 2>&1
+if [ $rc = 0 ] && echo " $window " | grep -qF " -l 2 " && echo " $window " | grep -qF " -s 1 " && echo "$note" | grep -qF "cpu_frei=80 speicher_frei=65"; then
+    ok "85 the machine is measured in a second"; else fail "85 the machine is measured in a second" "rc=$rc window=$window note=$note"; fi
 
 # 86. A secret interpolated into a string in the app is red: the deprecated
 # overload of Secret warns with its own message, and the run stops on that
@@ -3436,12 +3384,13 @@ if [ $rc_split_short = 3 ] && [ -z "$note_split_short" ] && echo "$out_split_sho
 if [ $rc_split_cut = 3 ] && [ -z "$note_split_cut" ]; then
     ok "192 a part without its closing line is not measured"; else fail "192 a part without its closing line is not measured" "rc=$rc_split_cut note=$note_split_cut $out_split_cut"; fi
 rm -f "$LAUF_ABLAGE"/rot-*.log
-clear_stub; afresh; echo NewTests >> "$STUB/suites"
+# Under full load, for which it does not wait either.
+clear_stub; afresh; full_load; echo NewTests >> "$STUB/suites"
 out_split="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split=$?
 parts_27="$(grep -E '^part (AAAA2700|C1F0240C)' "$STUB/xcodebuild.log" | sed 's/.* //' | sort | tr '\n' ' ')"
 parts_18="$(grep '^part BBBB1860' "$STUB/xcodebuild.log" | sed 's/.* //' | sort | tr '\n' ' ')"
 all_suites="MaerTests/AlphaTests MaerTests/BetaTests MaerTests/GammaTests MaerTests/NewTests "
-if [ $rc_split = 0 ] && split_note | grep -q "laufzeiten=27,18.6 ergebnis=gruen" && [ "$(grep -c '^split-build' "$STUB/xcodebuild.log")" = 1 ] \
+if [ $rc_split = 0 ] && split_note | grep "laufzeiten=27,18.6 ergebnis=gruen" | grep -qF "$LOUD_NOTE" && echo "$out_split" | grep -qF "$LOUD_SAID" && [ "$(grep -c '^split-build' "$STUB/xcodebuild.log")" = 1 ] \
     && [ "$parts_27" = "$all_suites" ] && [ "$parts_18" = "$all_suites" ] && [ -z "$(ls -A "$LAUF_ABLAGE" 2>/dev/null)" ] \
     && [ ! -s "$STUB/booted" ]; then
     ok "193 a green split run built once, ran every suite once per runtime and writes the final note"
@@ -3525,7 +3474,7 @@ out_after="$(bash scripts/lauf.sh nachlauf 2>&1)"; rc_after=$?; note_after="$(no
 ran_after="$(grep '^part ' "$STUB/xcodebuild.log" | awk '{ print substr($2, 1, 8) }' | sort | uniq -c | awk '{ printf "%s=%s ", $2, $1 }')$(grep '^part ' "$STUB/xcodebuild.log" | sed 's/.* //' | sort | uniq -c | awk '{ printf "%s=%s ", $2, $1 }')"
 out_dev="$(bash scripts/lauf.sh push dev 2>&1)"; rc_dev=$?
 if [ $rc_after = 0 ] && [ $rc_dev = 0 ] && [ "$ran_after" = "AAAA2700=1 BBBB1860=2 C1F0240C=1 MaerTests/FenceTests=2 MaerTests/FourButtonsTests=2 " ] \
-    && notes_of "$full_at" | grep -q "^lauf art=grundlage laufzeiten=27,18.6 ergebnis=rot .*gelaufen=27:4,18.6:4 rot=1 rote=27:FourButtonsTests/four()$" \
+    && notes_of "$full_at" | grep -q "^lauf art=grundlage laufzeiten=27,18.6 ergebnis=rot .*cpu_frei=80 speicher_frei=65 .*gelaufen=27:4,18.6:4 rot=1 rote=27:FourButtonsTests/four()$" \
     && echo "$note_after" | grep -q "^lauf art=korrektur laufzeiten=27,18.6 ergebnis=gruen .*voll=$full_at rote=27:FourButtonsTests/four() auswahl=FenceTests,FourButtonsTests$"; then
     ok "222 a corrected red case runs alone with the fences, and dev takes it"
 else fail "222 a corrected red case runs alone with the fences, and dev takes it" "rc=$rc_after push=$rc_dev ran=$ran_after full=$(notes_of "$full_at" | tail -1) note=$note_after $out_after $out_dev"; fi
