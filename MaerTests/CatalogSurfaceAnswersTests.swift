@@ -108,15 +108,21 @@ struct CatalogSurfaceAnswersTests {
     func aFailedDecadeIsAFailure() async throws {
         try Self.answerFromTheDay(.oldTimeRadio)
         let began = Date()
+        var said = 0
         func pass(_ askDecade: @escaping CatalogSourcePage.DecadeAsk) async throws -> String {
             let own = try OwnStockService()
             defer { own.remove() }
-            let before = Self.passes(of: .oldTimeRadio, by: "open", since: began).count
             await CatalogSourcePage(source: .oldTimeRadio, playerCoordinator: Self.coordinator(),
                                     store: FreeCatalogStore(online: { false }), stockService: own.service,
                                     clients: W.answering(), askDecade: askDecade).open()
-            await eventually("the line of the pass") { Self.passes(of: .oldTimeRadio, by: "open", since: began).count > before }
-            return try #require(Self.passes(of: .oldTimeRadio, by: "open", since: began).last)
+            // Each question goes through the whole log, so one answers both.
+            var lines: [String] = []
+            await eventually("the line of the pass") {
+                lines = Self.passes(of: .oldTimeRadio, by: "open", since: began)
+                return lines.count > said
+            }
+            said = lines.count
+            return try #require(lines.last)
         }
         let failed = try await pass { _, _ in throw W.offline }
         #expect(failed.contains(" failed=\(CatalogGenreAxis.decadeShelves.count) "), "\(failed)")

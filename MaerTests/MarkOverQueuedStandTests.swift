@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Synchronization
 import Testing
 @testable import Maer
 
@@ -50,7 +51,7 @@ struct MarkOverQueuedStandTests {
         provider.standQueue = { queue }
         server.server.reply { _ in
             var late = LoopbackServer.Answer.json("{}")
-            late.delay = .seconds(2)
+            late.delay = .seconds(1)
             return .answer(late)
         }
         let mark = Task { await provider.setPlayed(item, false) }
@@ -64,13 +65,21 @@ struct MarkOverQueuedStandTests {
 
     private static let episode = "abspod:show:left"
 
-    /// A server with no shows whose answer to a write comes after a second.
-    private nonisolated static func answers(_ write: LoopbackServer.Answer) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
+    /// A server with no shows. With `holds` its answer to the first write
+    /// comes after a second, so the case acts while that one is on its way;
+    /// what the app sends again is answered at once.
+    private nonisolated static func answers(_ write: LoopbackServer.Answer, holds: Bool = false) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
         var late = write
         late.delay = .seconds(1)
-        let answer = late
+        let first = late, isHeld = Mutex(holds)
         return { request in
-            if request.method == "PATCH" { return .answer(answer) }
+            if request.method == "PATCH" {
+                let holdsThis = isHeld.withLock { held in
+                    defer { held = false }
+                    return held
+                }
+                return .answer(holdsThis ? first : write)
+            }
             switch request.path {
             case "/api/me": return .answer(.json(#"{"mediaProgress":[]}"#))
             case "/api/libraries": return .answer(.json(#"{"libraries":[]}"#))
@@ -133,7 +142,7 @@ struct MarkOverQueuedStandTests {
     @Test("a mark whose request ends after its person left waits for them: not in the queue of the next one, not sent for them, and sent once they are back",
           .timeLimit(.minutes(1)), arguments: Next.allCases)
     func aMarkUnderWayWaitsForItsPerson(_ next: Next) async throws {
-        let server = try await LoopbackServer.start(Self.answers(.status(500)))
+        let server = try await LoopbackServer.start(Self.answers(.status(500), holds: true))
         defer { server.stop() }
         let device = Device(at: server)
         let mark = Task { await device.mark() }
@@ -160,7 +169,7 @@ struct MarkOverQueuedStandTests {
     @Test("the same person signs in again while their mark is on its way, a sign-out between or not: it waits in the queue and goes out",
           .timeLimit(.minutes(1)), arguments: [true, false])
     func aMarkOfTheSamePersonGoesOn(afterASignOut: Bool) async throws {
-        let server = try await LoopbackServer.start(Self.answers(.status(500)))
+        let server = try await LoopbackServer.start(Self.answers(.status(500), holds: true))
         defer { server.stop() }
         let device = Device(at: server)
         let mark = Task { await device.mark() }
@@ -180,7 +189,7 @@ struct MarkOverQueuedStandTests {
     @Test("a mark that lands after another person signed in leaves theirs in the queue, one set just now and one out of the queue",
           .timeLimit(.minutes(1)), arguments: [true, false])
     func aLateMarkLeavesTheNextOnes(outOfTheQueue: Bool) async throws {
-        let server = try await LoopbackServer.start(Self.answers(.json("{}")))
+        let server = try await LoopbackServer.start(Self.answers(.json("{}"), holds: true))
         defer { server.stop() }
         let device = Device(at: server)
         if outOfTheQueue { AppStorageKeys.set([Self.episode: true], for: AppStorageKeys.absPendingPlayedWrites) }
@@ -264,7 +273,7 @@ struct MarkOverQueuedStandTests {
     @Test("marks out of the queue that landed while their person left do not go out again once they are back; what was not sent, or was said since, does",
           .timeLimit(.minutes(1)), arguments: [Next.another, .signedOut], Meanwhile.allCases)
     func aLandedMarkGoesOutOnce(_ next: Next, meanwhile: Meanwhile) async throws {
-        let server = try await LoopbackServer.start(Self.answers(.json("{}")))
+        let server = try await LoopbackServer.start(Self.answers(.json("{}"), holds: true))
         defer { server.stop() }
         let device = Device(at: server)
         let both = [Self.episode: true, "abspod:show:second": true]

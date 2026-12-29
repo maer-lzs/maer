@@ -515,7 +515,7 @@ struct HeldHistoryTests {
             }
             guard isFirst else { return annas(request) }
             var late = LoopbackServer.Answer.status(404)
-            late.delay = .seconds(3)
+            late.delay = .seconds(1.5)
             return .answer(late)
         }
         let signIn = Task { try await device.signIn(at: server) }
