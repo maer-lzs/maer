@@ -269,6 +269,10 @@ Next yourself still ends the list when you skip to it.
 **A playlist goes into Up Next as its songs.** Wherever you queue a playlist
 of your music server, its songs now stand there one by one.
 
+**A downloaded album works without its server everywhere.** Shuffling it and
+adding it to a playlist of Mär on this device now take the songs from the
+download when the server does not answer.
+
 **What you start while a shuffle is still drawing keeps playing.** The shuffle
 no longer takes its place a moment later, and neither does a tile you tapped
 before it, nor an album of a free catalog whose songs came late.

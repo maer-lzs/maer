@@ -62,8 +62,16 @@ extension SourceFences {
                         ]),
             OneDecision("UpNextDoor.pool(", in: "Sources/ViewModels/UpNextDoor.swift",
                         askedIn: ["Sources/Views/Music/MusicView.swift": ["UpNextDoor.pool(for: item)"]]),
-            OneDecision("UpNextDoor.playlist(", in: "Sources/ViewModels/UpNextDoor.swift",
-                        askedIn: ["Sources/Views/Music/PlaylistCard.swift": ["UpNextDoor.playlist(itemId, server: serverPool)"]]),
+            // The songs of an album or a playlist, with its download behind a
+            // silent server.
+            OneDecision("CollectionSongs.serverPool(", in: "Sources/ViewModels/CollectionSongs.swift",
+                        askedIn: [
+                            "Sources/ViewModels/UpNextDoor.swift": ["CollectionSongs.serverPool($0)", "CollectionSongs.serverPool($0)"],
+                            "Sources/Views/Music/AddToPlaylistSheet.swift": ["CollectionSongs.serverPool(id, from: music, stored: stored)"],
+                            "Sources/Views/Music/MusicAlbumView.swift": ["CollectionSongs.serverPool(item.id)"],
+                            "Sources/Views/Music/MusicView.swift": ["CollectionSongs.serverPool(item.id)"],
+                            "Sources/Views/Music/PlaylistCard.swift": ["CollectionSongs.serverPool($0)"],
+                        ]),
             // Once per pass of the page, and for the card's shuffle and cover.
             OneDecision("RoutinePlayback.held(", in: "Sources/Providers/RoutinePlayback.swift",
                         askedIn: ["Sources/Views/Music/MusicLibraryPages.swift": ["RoutinePlayback.held($0, in: store)"],

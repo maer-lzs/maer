@@ -30,7 +30,7 @@ struct UpNextDoorTests {
         let queue = Self.queue(waiting: [old, "book-1"])
         await UpNextDoor.add([list, album], next: next, in: queue, isOnline: true,
                              coordinator: CoordinatorRig.make(provider: MockProvider()),
-                             server: { $0 == list ? .songs(Self.songs(prefix, 3)) : .empty }, stored: { _ in nil })
+                             server: { $0 == list ? .songs(Self.songs(prefix, 3)) : .empty })
         let put = ["\(prefix):song:0", "\(prefix):song:1", "\(prefix):song:2", album]
         #expect(queue.ids == (next ? put + [old, "book-1"] : [old, "book-1"] + put))
     }
@@ -39,8 +39,8 @@ struct UpNextDoorTests {
     func theTileGivesTheSongs() async {
         let playlist = InMemoryMusicServer.song("sub:playlist:p", "Mix"), album = InMemoryMusicServer.song("sub:album:a", "Debut")
         let server: UpNextDoor.Songs = { _ in .songs(Self.songs("sub", 2)) }
-        #expect(await UpNextDoor.pool(for: playlist, server: server, stored: { _ in nil }).items.map(\.id) == ["sub:song:0", "sub:song:1"])
-        #expect(await UpNextDoor.pool(for: album, server: server, stored: { _ in nil }).items.map(\.id) == ["sub:album:a"])
+        #expect(await UpNextDoor.pool(for: playlist, server: server).items.map(\.id) == ["sub:song:0", "sub:song:1"])
+        #expect(await UpNextDoor.pool(for: album, server: server).items.map(\.id) == ["sub:album:a"])
     }
 
     @Test("a playlist whose songs do not come says so and leaves the queue; one that lies on the device gives the songs of its download",
@@ -54,8 +54,10 @@ struct UpNextDoorTests {
                 ABSAudioTrack(index: $0, startOffset: Double($0), duration: 1, contentUrl: "\($0)", metadata: nil)
             }),
             userMediaProgress: nil)
+        let silent = InMemoryMusicServer()
+        silent.refuses = [.songs]
         await UpNextDoor.add(["sub:playlist:p"], next: false, in: queue, isOnline: false, coordinator: coordinator,
-                             server: { _ in .unavailable }, stored: { _ in downloaded ? detail : nil })
+                             server: { await CollectionSongs.serverPool($0, from: silent, stored: { _ in downloaded ? detail : nil }) })
         #expect(queue.ids == (downloaded ? ["book-1", "sub:song:0", "sub:song:1"] : ["book-1"]))
         #expect(coordinator.loadError == (downloaded ? nil : String(localized: "Not available offline")))
     }
@@ -69,7 +71,7 @@ struct UpNextDoorTests {
         let songs = Self.songs("sub", 5000)
         await UpNextDoor.add(["sub:playlist:p"], next: next, in: queue, isOnline: true,
                              coordinator: CoordinatorRig.make(provider: MockProvider()),
-                             server: { _ in .songs(songs + songs.prefix(3)) }, stored: { _ in nil })
+                             server: { _ in .songs(songs + songs.prefix(3)) })
         #expect(changes == 1, "the queue was written \(changes) times")
         let ids = songs.map(\.id)
         #expect(queue.ids == (next ? ids + ["book-1"] : ["book-1", "sub:song:7"] + ids.filter { $0 != "sub:song:7" }))

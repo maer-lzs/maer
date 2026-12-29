@@ -320,7 +320,7 @@ extension PlaylistCardSource {
             durationSeconds: PlaylistPresentation.knownSeconds(playlist.duration),
             detailRoute: .album(playlistLibraryItem(playlist)),
             open: { coordinator in await coordinator.open(item: playlistLibraryItem(playlist)) },
-            shufflePool: { await UpNextDoor.playlist(itemId, server: serverPool) },
+            shufflePool: { await serverPool(itemId) },
             // A drawn shuffle is the playlist heard: its moment for "Listen
             // Again" (an opened playlist has its stand).
             shuffleDraw: {

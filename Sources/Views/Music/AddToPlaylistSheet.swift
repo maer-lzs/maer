@@ -116,7 +116,7 @@ final class PlaylistPresenter: ObservableObject {
     @discardableResult
     func addToDevice(_ ids: [String], titles: [String: String], listId: String, listName: String,
                      server: ((String) -> any MusicProvider)? = nil, store: MaerPlaylists? = nil,
-                     stored: CollectionSongs.Stored = { UpNextDoor.downloaded($0) }) async -> Bool {
+                     stored: CollectionSongs.Stored = { CollectionSongs.downloaded($0) }) async -> Bool {
         let expanded = await Self.expandedForDevice(ids, titles: titles, server: server, stored: stored)
         guard expanded.unloaded == 0 else {
             Logger.library.error("PLAYLIST device add held: \(expanded.unloaded) of \(ids.count) titles gave no songs")
@@ -312,7 +312,7 @@ final class PlaylistPresenter: ObservableObject {
     /// `router` answers for the detail of a catalogue release.
     static func expandedForDevice(_ ids: [String], titles carried: [String: String] = [:],
                                   server: ((String) -> any MusicProvider)? = nil, router: ItemRouter = .live,
-                                  stored: CollectionSongs.Stored = { UpNextDoor.downloaded($0) })
+                                  stored: CollectionSongs.Stored = { CollectionSongs.downloaded($0) })
         async -> (ids: [String], titles: [String: String], unloaded: Int) {
         var out: [String] = []
         var titles = carried

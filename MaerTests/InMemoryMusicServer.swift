@@ -18,7 +18,7 @@ final class InMemoryMusicServer: MusicProvider {
         var songs: [String]
     }
 
-    enum Call: Hashable { case create, add, rename, remove, delete, artists, playlists, star, progress }
+    enum Call: Hashable { case create, add, rename, remove, delete, artists, playlists, star, progress, songs }
 
     /// The source its ids name: `sub` or `jf`.
     nonisolated let prefix: String
@@ -88,7 +88,13 @@ final class InMemoryMusicServer: MusicProvider {
         let held = songs[itemId] ?? []
         return held.indices.contains(trackIndex) ? held[trackIndex].id : nil
     }
-    func songItems(forItemId itemId: String) async -> [LibraryItem] { songs[itemId] ?? [] }
+    func songItems(forItemId itemId: String) async -> [LibraryItem] {
+        guard !refuses.contains(.songs) else {
+            MusicSongsFailure.log(itemId: itemId, refusal)
+            return []
+        }
+        return songs[itemId] ?? []
+    }
     func shuffleLibrarySongItems(limit: Int) async -> [LibraryItem] { Array(songs.values.flatMap { $0 }.prefix(limit)) }
     func playlistMosaicCoverIDs(forItemId itemId: String) async -> [String] { [] }
     func playlistArtistNames(forItemId itemId: String) async -> [String] { (songs[itemId] ?? []).compactMap(\.author) }
