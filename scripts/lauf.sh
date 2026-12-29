@@ -139,11 +139,13 @@ SIMS_27="${LAUF_SIMS_27:-$SIM_27_NAME $SIM_ARBEIT Maer-Journeys-iOS-27-0}"
 SIMS_18="${LAUF_SIMS_18:-$SIM_18_NAME Maer-Probe-18 Maer-Journeys-iOS-18-6}"
 SIM_DEVICES="${LAUF_SIM_DEVICES:-$HOME/Library/Developer/CoreSimulator/Devices}"
 SILENT_DEVICE="${LAUF_STILLES_GERAET:-BlackHole2ch_UID}"
+SILENT_DRIVER="${LAUF_STILLER_TREIBER:-/Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver}"
 ARCHIVE_ROOT="${LAUF_ARCHIVE:-$HOME/Library/Developer/Xcode/Archives}"
 NM="${LAUF_NM:-xcrun nm}"
 DEMANGLE="${LAUF_DEMANGLE:-xcrun swift-demangle --simplified}"
 STRINGS="${LAUF_STRINGS:-strings}"
 NOTES=refs/notes/lauf
+SERVER_NOTES=refs/notes/vom-server
 DOC_NOTES=refs/notes/dokumente
 DOC_LIST=docs/documents.txt
 # The one file of the project a version stamp changes beside documents.
@@ -323,10 +325,15 @@ print(*[d['state'] for devices in json.load(sys.stdin)['devices'].values() for d
     else say "die Protokolle von $1 bleiben: ${state:-unbekannt}"; fi
 }
 
+# A Mac without the driver of the silent device would play every run aloud,
+# or hang at the sound: no run starts there.
+silent_there() { [ -d "$SILENT_DRIVER" ] || stop "das stille Geraet fehlt auf diesem Mac: $SILENT_DRIVER" 2; }
+
 # Sound and microphone of a shut down simulator go to the silent device, so
 # no run plays through the Mac. An erase clears this; it is written after.
 silence() {
     local udid="$1" dir file
+    silent_there
     empty_logs "$udid"
     $SIMCTL shutdown "$udid" >/dev/null 2>&1
     dir="$SIM_DEVICES/$udid/data/var/run"
@@ -408,6 +415,9 @@ cleanup() {
     [ -n "$LOCK" ] && rm -rf -- "$LOCK"
     [ -n "${ZWISCHEN_WT:-}" ] && remove_throwaway "$ZWISCHEN_WT"
     STORE=""; CHILD=""; LOWER=""; BOOTED_SIM=""; LOCK=""; ZWISCHEN_WT=""
+    # A run split over simulators can stand on another Mac than the push:
+    # what it noted, green or red, goes to the server when it ends.
+    case "${kind:-}" in verteilt|nachlauf) [ -z "${UNSENT:-}" ] || { UNSENT=""; send_notes; };; esac
 }
 trap 'cleanup' EXIT
 trap 'block_cut; cleanup; exit 143' TERM INT
@@ -908,7 +918,21 @@ note_at() {
     tree="$(git rev-parse "$1^{tree}")" || stop "git rev-parse scheiterte: kein Vermerk ohne den Baum des Commits" 2
     line="lauf $2 baum=$tree datum=$(date +%Y-%m-%dT%H:%M:%S)${3:+ $3}"
     git notes --ref=lauf append -m "$line" "$1" || stop "git notes scheiterte: kein Vermerk" 2
+    UNSENT=1
     say "Vermerk: $line"
+}
+# The notes of the server beside the ones here. Two machines write notes, so
+# neither side is ahead of the other: a commit both noted keeps the lines of
+# both. Without a server, or without notes there, the ones here stay.
+take_notes() {
+    git fetch -q origin "+$NOTES:$SERVER_NOTES" 2>/dev/null || return 0
+    if ! git rev-parse -q --verify "$NOTES" >/dev/null; then git update-ref "$NOTES" "$SERVER_NOTES"; return; fi
+    git notes --ref=lauf merge -q -s union "$SERVER_NOTES" 2>/dev/null \
+        || { git notes --ref=lauf merge --abort 2>/dev/null; say "die Vermerke des Servers liessen sich nicht dazunehmen"; }
+}
+send_notes() {
+    take_notes
+    LAUF_PUSH=1 git push -q origin "$NOTES:$NOTES" 2>/dev/null || say "die Vermerke gingen nicht zum Server, der naechste Push nimmt sie mit"
 }
 note_head() { note_at HEAD "$@"; }
 
@@ -1889,7 +1913,6 @@ nacht)
     if note_ok "$at" abschluss 27,18.6 >/dev/null; then night "gruen an $(short "$at")"
     elif found="$(full_red "$at")" && [[ "$found" == "$at $at "* ]]; then night "ROT an $(short "$at"): ${found#* * }"
     else night "ohne Vermerk an $(short "$at"), Ende $rc: $(grep '^lauf: ' "$log" | tail -1)"; exit $rc; fi
-    LAUF_PUSH=1 git push -q origin "$NOTES:$NOTES" 2>/dev/null || night "die Notiz ging nicht zum Server"
     exit $rc
     ;;
 verteilt)
@@ -1910,6 +1933,7 @@ verteilt)
         note_kind=korrektur; measured_file="$BAU_ROOT/gemessen-nachlauf.json"
         rm -f "$measured_file"
     fi
+    silent_there
     space
     packages_or_stop
     release_keys_witness
@@ -2010,6 +2034,7 @@ nachtrag)
     ;;
 push)
     target="${1:-}"; shift || true
+    take_notes
     [ $# -eq 0 ] || stop "push nimmt keine weiteren Angaben: $*; Umschreiben ist verboten" 2
     branch="$(git branch --show-current)" || stop "git branch scheiterte: der Zweig ist nicht gemessen" 2
     [ -n "$branch" ] || stop "kein Zweig ausgecheckt" 2
