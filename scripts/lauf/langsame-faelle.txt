@@ -1,0 +1,64 @@
+# The cases known to take about three seconds or more, by their title. A
+# split run names every other one over three seconds at its end.
+C: the answer comes late, no tick before it
+German: category from the table, language as a name, episodes and rhythm in the page's language
+a book of many files crosses into files built before the expiry, and ends its queue nowhere between
+a book whose first file lies on the device goes over to a stream that breaks off, and plays on
+a broken, empty, blocked or missing feed leaves the page as it was
+a clean feed: publisher, details, description, website and the episodes, newest first, each with its own page in the same tab
+a decade that could not be asked counts as a failed shelf of its page
+a download folder that cannot be listed holds no track and leaves a line
+a file that failed is passed before its word is taken: playback comes back to its start and holds there with a hint, playing or paused
+a file that played and fails afterwards stops nothing
+a jump after a renewal plays at its target with the renewed access
+a jump has landed and its write is on its way: a file the queue passes meanwhile is not left out
+a jump into another file after the expiry plays at its target, and no other place is shown
+a jump into another file with an access nobody renews stops at its target
+a jump made while a failed track is asked again holds: the rebuilt queue starts there
+a jump on its way is refused in the end: the word that came meanwhile counts, the book holds at the file it left out
+a jump that waits for a stream gone silent comes back once its queue is let go: its place is kept at a stop, a later jump keeps its own
+a jump while the access has expired and nobody renewed it: the wait renews it, and it plays
+a large living feed that delivers slowly but steadily gets through the short silence
+a later broken local file, and the network goes before its start: stop with the offline hint
+a pause, a stop or another place while the source is asked wins: nothing is built for the place before
+a place heard while the mark is on its way stays queued
+a play after a pause across the expiry builds the stream with the renewed access
+a play after the end sounds from the beginning, and from the place chosen after it
+a play after the end tells the list of books nothing before it is heard, nor when nothing can be built
+a ready file whose stream breaks off with the expiry plays from its start at its turn
+a rebuild that waits gives way when playback goes back to a file it had left out
+a refusal for want of the consent has its own sentence and a line in the log with the host
+a renewed access the server refuses as well stops with a hint, never a silent playing
+a second tap on a chapter, the same or another, moves the place and is not told before it is heard
+a server that names a length and closes early ends as an incomplete track instead of without end
+a song heard to its end between two saves enters the history when the next one begins; a jump out of it does not enter it
+a stamp register of the wrong form is set aside by the next stamp, and the stamps begin anew; one of the right form stamps as before
+a stand that no expiry caused is shown as a wait and builds nothing; a pause ends it
+a station without a length writes live after the pause, without a full bar and without remaining time
+a track that the run-dry queue picks up in the same pass plays first; the halt before the track behind it comes at its end
+a wait whose access still holds builds nothing anew and asks the source only now and then
+after a chapter's end with nothing queued the person plays on, and the book's end finishes the book
+after the switch to the next track exactly one more track is asked
+an access that does not change: a jump in the file moves the stream and builds nothing
+an expired access: the file the queue ran past plays with the renewed one, without a hint; an access that did not change holds at its start
+back pressed twice quickly goes two songs back, and next plays both again in their order
+every call of a function with defaults from the subscription store passes its defaults on
+every rule of the drawn cover has a caller
+load error first: a plan that lands after the held load error appends nothing, and playback holds before it
+offline alone loses nothing: from 25 to 300, then the network, the server has 300
+playing on, the stream asks its next range after the expiry: it goes on at the same place
+point 24: a cancelled national fetch is no answer and is not logged as failed
+quiet playback: the tick does not rewrite the lock screen display and builds no artwork
+the app's door reaches a plain http address outside private ranges
+the line about the sealed addresses counts them and names none
+the queue passes a failed file of Gutenberg while www is asked: www down plays that file from the mirror, www up holds at its start
+the reconcile says in the log how many subscriptions it found, and that nobody takes what it offers
+the rhythm from fixed date series: daily, several times a week, weekly, every two weeks, monthly, nothing else
+the same title goes on after three expiries, each met by a jump
+the server names who was signed in while the next person signs in: their places wait for them, and the next person begins at none of them
+the tick keeps the place every five seconds and does not reload the widget; a jump and a new rate write the snapshot
+the word comes while a jump of the person is on its way, in the file behind or to another one: the jump stands and plays
+while a waiting stream is built anew no other place is shown than the one it stood at
+while the bookmarks do not read the place is owed; a server without bookmarks owes none
+while the title is loaded again: a second press is the same start, a pause keeps it silent, and a press after the pause plays
+www of Gutenberg answers while the write of a landed jump is on its way: playback goes on where it is, not where the jump landed

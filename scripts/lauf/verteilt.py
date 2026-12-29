@@ -24,7 +24,10 @@ counts as not measured. Ends with 0 when every part is green, 1 on a red,
 3 when a part was not measured. Prints one line per part and the counts.
 With LAUF_SUITEN, a file that names suites one per line (MaerTests/<Suite>),
 only their cases are split and counted; one the built suite does not hold is
-named, and the run is never green."""
+named, and the run is never green.
+Each part says how long its cases took, how long the run around them and how
+long the whole call. A case over three seconds that langsame-faelle.txt does
+not name is named at the end; it turns nothing red."""
 import glob, json, os, re, shutil, signal, subprocess, sys, threading, time
 
 # No cache beside the scripts: a new file there is an open tree.
@@ -46,6 +49,11 @@ LEFT_OUT = re.compile(r'➜ Test .+?[")] (?:skipped|was cancelled after \S+ seco
 # A case that is red, also in a suite that never came to its end.
 RED_CASE = re.compile(r'✘ Test (?!run with )(.+?) (?:recorded an issue|failed after)')
 SUITE = re.compile(r'([✔✘]) Suite "?([^"\n]+?)"? (?:passed|failed) after')
+# A case with its seconds; several arguments say their number in between.
+TOOK = re.compile(r'[✔✘] Test (".+?"|[^"\s]\S*\)) (?:with \d+ test cases? )?(?:passed|failed) after ([\d.]+) seconds')
+WHOLE = re.compile(r"[✔✘] Test run with .+? after ([\d.]+) seconds")
+SLOW_S = 3.0
+SLOW_KNOWN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "langsame-faelle.txt")
 # What xcodebuild says when the simulator did not start the app.
 NO_START = "Simulator device failed to launch"
 
@@ -125,6 +133,16 @@ def durations(bundle):
     return found
 
 
+def new_slow_ones(slow):
+    """The lines for the cases over the limit that the list does not name."""
+    try:
+        known = {line.strip() for line in open(SLOW_KNOWN, encoding="utf-8") if not line.startswith("#")}
+    except OSError:
+        known = set()
+    return [f"verteilt: neu ueber {SLOW_S:.0f} s: {case} {max(times.values()):.1f} s ({', '.join(sorted(times))})"
+            for case, times in sorted(slow.items(), key=lambda s: -max(s[1].values())) if case not in known]
+
+
 def main():
     products, store, kept, kept_green, tree = sys.argv[1:6]
     runtimes = [(a.split("=")[0], a.split("=")[1].split(",")) for a in sys.argv[6:]]
@@ -180,7 +198,7 @@ def main():
         before = {}
     if before.get("tree") != tree or before.get("cases") != len(cases):
         before = {"tree": tree, "cases": len(cases), "green": {}, "red": {}}
-    measured, lock = {}, threading.Lock()
+    measured, slow, lock = {}, {}, threading.Lock()
 
     def keep(runtime, green, red):
         with lock:
@@ -226,6 +244,13 @@ def main():
         left_out = LEFT_OUT.findall(text)
         for reason in sorted(set(left_out)):
             print(f"verteilt: Teil {name}: {left_out.count(reason)} ausgelassen: {reason or 'ohne Grund'}", flush=True)
+        took = [(case.strip('"'), float(seconds)) for case, seconds in TOOK.findall(text)]
+        with lock:
+            for case, seconds in took:
+                if seconds > SLOW_S: slow.setdefault(case, {})[runtime] = seconds
+        whole = WHOLE.findall(text)
+        if took and whole:
+            print(f"verteilt: Teil {name}: in den Faellen {sum(s for _, s in took):.0f} s, im Lauf {float(whole[-1]):.0f} s, im Aufruf {time.time() - began:.0f} s", flush=True)
         keep(runtime, green, red)
         print(f"verteilt: Teil {name}: {state}, Faelle {ran if ran is not None else '-'} von {want}, {time.time() - began:.0f} s", flush=True)
         if state == "gruen":
@@ -267,6 +292,7 @@ def main():
         print(f"verteilt: Laufzeit {runtime}: {green} von {len(cases)} Faellen", flush=True)
         if saw_red: result = 1 if result == 0 else result
         elif green != len(cases): result = 3
+    for line in new_slow_ones(slow): print(line, flush=True)
     if gone and result == 0: result = 3
     for runtime, seconds in measured.items():
         known.setdefault(runtime, {}).update(seconds)
