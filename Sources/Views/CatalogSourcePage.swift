@@ -909,16 +909,26 @@ struct CatalogShelfPage: View {
                 Logger.library.notice("FREECAT shelf=\(shelfKey, privacy: .public) source=\(source.rawValue, privacy: .public) page=\(page) raw=\(rawCount) loaded=\(fresh.count)")
                 if rawCount < pageSize { reachedEnd = true }
                 page += 1
-                var seen = Set(items.map(\.id))
-                let neu = fresh.filter { seen.insert($0.id).inserted }
-                items += neu
-                appended += neu.count
+                appended += append(fresh)
             }
         } catch {
             guard !error.isCancellation else { return }
-            Logger.library.error("FREECAT shelf=\(shelfKey, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
+            // Of a page cut short the books that came stand; the page is not
+            // passed, so asking for more asks it again.
+            let partial = error as? CatalogShelfSource.PartialPage
+            if let partial { append(CatalogShelfEntries.books(partial.books)) }
+            Logger.library.error("FREECAT shelf=\(shelfKey, privacy: .public) FAILED page=\(page) partial=\(partial != nil): \(FailureReason.of(partial?.cause ?? error), privacy: .public)")
             loadFailed = true
         }
+    }
+
+    /// Adds what the page does not show yet and answers how many.
+    @discardableResult
+    private func append(_ fresh: [LibraryItem]) -> Int {
+        var seen = Set(items.map(\.id))
+        let new = fresh.filter { seen.insert($0.id).inserted }
+        items += new
+        return new.count
     }
 }
 

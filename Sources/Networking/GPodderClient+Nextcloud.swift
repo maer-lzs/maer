@@ -78,9 +78,20 @@ extension GPodderClient {
         NextcloudServer.isDisabled(message) ? .accountDisabled : .signIn(401)
     }
 
-    /// Keeps a refusal and answers what it is said as.
+    /// Whether another password is stored for this sign-in by now: a late
+    /// answer to the one before says nothing about it.
+    private var isReplaced: Bool {
+        guard GPodderSync.baseURL(from: AppStorageKeys.gpodderServerURLValue) == config.baseURL,
+              AppStorageKeys.gpodderUsernameValue == config.username,
+              let stored = AppStorageKeys.gpodderStoredPassword else { return false }
+        return stored != config.password
+    }
+
+    /// Keeps a refusal, unless it is of a password replaced meanwhile, and
+    /// answers what it is said as.
     func refused(with body: Data) -> GPodderError {
         let message = NextcloudServer.message(body) ?? ""
+        guard !isReplaced else { return Self.refusalError(message) }
         AppStorageKeys.set([config.baseURL.absoluteString, config.username, message], for: AppStorageKeys.gpodderRefusedSignIn)
         return Self.refusalError(message)
     }

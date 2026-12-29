@@ -859,7 +859,7 @@ struct LibraryView: View {
             // Covers the case that the app was open the whole time while the
             // connection returned. Without this trigger the "offline" hint would
             // wrongly stay, though there is network again.
-            if isConnected && viewModel.isShowingOfflineCache {
+            if isConnected && viewModel.loadsOnceConnected {
                 Task { await viewModel.loadLibrary() }
             }
             if isConnected {

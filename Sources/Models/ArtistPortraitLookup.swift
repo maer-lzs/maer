@@ -103,15 +103,26 @@ nonisolated enum ArtistPortraitLookup {
     /// Generalized claim-image extraction (P18 portraits, P154 logos). The
     /// radio logo chain reuses the SAME parser.
     static func claimFileName(fromEntityData data: Data, entity: String, property: String) -> String? {
+        guard let value = claimValues(fromEntityData: data, entity: entity, property: property).first as? String,
+              !value.isEmpty else { return nil }
+        return value
+    }
+
+    /// The entities a property names, such as the countries something lies in.
+    static func claimEntities(fromEntityData data: Data, entity: String, property: String) -> [String] {
+        claimValues(fromEntityData: data, entity: entity, property: property).compactMap { ($0 as? [String: Any])?["id"] as? String }
+    }
+
+    /// What each claim of a property says, in their order; nil for one that
+    /// says no value.
+    private static func claimValues(fromEntityData data: Data, entity: String, property: String) -> [Any?] {
+        // bearable, because the caller asks before whether the answer reads
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let entities = root["entities"] as? [String: Any],
               let ent = entities[entity] as? [String: Any],
               let claims = ent["claims"] as? [String: Any],
-              let claim = claims[property] as? [[String: Any]],
-              let mainsnak = claim.first?["mainsnak"] as? [String: Any],
-              let datavalue = mainsnak["datavalue"] as? [String: Any],
-              let value = datavalue["value"] as? String, !value.isEmpty else { return nil }
-        return value
+              let claim = claims[property] as? [[String: Any]] else { return [] }
+        return claim.map { (($0["mainsnak"] as? [String: Any])?["datavalue"] as? [String: Any])?["value"] }
     }
 
     /// Commons serves a sized thumbnail via Special:FilePath. The file name

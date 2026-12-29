@@ -77,7 +77,8 @@ nonisolated enum RadioLogoLookup {
     /// radio word ("Radio") names no station and proves nothing.
     ///
     /// Whether the answer reads at all is asked before (`isReadable`).
-    static func matchedEntity(fromSearchData data: Data, stationName: String)
+    /// `excluding`: entities that turned out to be another station.
+    static func matchedEntity(fromSearchData data: Data, stationName: String, excluding: Set<String> = [])
         -> (id: String, label: String)? {
         // bearable, because the chain asks `isReadable` first and books no "none" for an answer that does not read
         guard let decoded = try? JSONDecoder().decode(SearchResponse.self, from: data) else { return nil }
@@ -85,7 +86,7 @@ nonisolated enum RadioLogoLookup {
         guard !wanted.isEmpty else { return nil }
         let radioWords = ["radio", "rundfunk", "horfunk"]
         for hit in decoded.search ?? [] {
-            guard let id = hit.id, let label = hit.label else { continue }
+            guard let id = hit.id, !excluding.contains(id), let label = hit.label else { continue }
             let have = fold(label)
             guard !have.isEmpty else { continue }
             if have == wanted { return (id, label) }
@@ -98,7 +99,13 @@ nonisolated enum RadioLogoLookup {
 
     /// Whether an entity states its countries and the station's is none of
     /// them: two countries can have a station of one name.
-    static func isAbroad(entityData data: Data, entity: String, countryCode: String?) -> Bool { false }
+    /// An unknown country on either side is no answer, and the name decides.
+    static func isAbroad(entityData data: Data, entity: String, countryCode: String?) -> Bool {
+        let code = countryCode?.trimmingCharacters(in: .whitespaces).uppercased() ?? ""
+        guard let home = WikidataCountries.entity(ofCode: code) else { return false }
+        let stated = ArtistPortraitLookup.claimEntities(fromEntityData: data, entity: entity, property: "P17")
+        return !stated.isEmpty && !stated.contains(home) && stated.allSatisfy(WikidataCountries.isCountry)
+    }
 
     /// The file-level witness, on the runtime stage that PERSISTS: the P154
     /// file must carry the

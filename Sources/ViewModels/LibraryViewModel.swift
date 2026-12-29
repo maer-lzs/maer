@@ -217,6 +217,11 @@ final class LibraryViewModel: ObservableObject {
     private let provider: any AudioProvider
     private var cachedItems: [LibraryItem] = []
     private var libraryId: String?
+    /// Whether the last load failed, so the list of the chosen library is
+    /// still to come; the return to the app loads it.
+    private var owesList = false
+    /// Whether the page waits for a connection to load its list.
+    var loadsOnceConnected: Bool { isShowingOfflineCache || owesList }
     #if DEBUG
     /// The library whose answer was taken over last, for witnesses.
     var _testLibraryId: String? { libraryId }
@@ -858,6 +863,7 @@ final class LibraryViewModel: ObservableObject {
         // no cache). With the cache-first render the network load runs silently.
         isLoading = entries.isEmpty
         errorMessage = nil
+        owesList = false
         defer { isLoading = false }
         let refreshStarted = Date()
         defer {
@@ -913,6 +919,7 @@ final class LibraryViewModel: ObservableObject {
             // Said here for every way below, since the books on screen can
             // hide it. A cancelled load is no failure.
             if !error.isCancellation {
+                owesList = true
                 Logger.library.error("LIBRARY load failed: \(FailureReason.of(error), privacy: .public)")
             }
             // Whose books stand on the screen; the read of the rows sets
@@ -1228,6 +1235,10 @@ final class LibraryViewModel: ObservableObject {
     /// reloading the whole book list or showing a spinner. Called e.g. when the
     /// app returns to the foreground.
     func refreshProgress() async {
+        // The last load brought no list: what stands is the kept one, or
+        // nothing, and only a whole load brings the chosen library.
+        // The kept books shown without a network have their own way back.
+        if owesList, !isShowingOfflineCache, !loadInFlight { return await loadLibrary() }
         guard !cachedItems.isEmpty, !loadInFlight else { return }
         let startLibrary = libraryId
         let turn = serverTurn
@@ -1292,7 +1303,10 @@ final class LibraryViewModel: ObservableObject {
         await rebuild(items: items, progress: progress)
         guard stillHolds() else { return }
         saveLibraryDiskCache(items: items, progress: progress)
-        if tookList { askSearchOnceWritten() }
+        if tookList {
+            noteOwners(of: Set(items.map(\.id)))
+            askSearchOnceWritten()
+        }
     }
 
     /// Whether a library without an available source keeps its cache: yes
@@ -1481,6 +1495,7 @@ final class LibraryViewModel: ObservableObject {
         pendingRebuild = nil
         Self.lastKnownLibraryId = nil
         isShowingOfflineCache = false
+        owesList = false
         // At once, not when a scroll rests: these books are no one's here.
         entries.removeAll { former.contains($0.id) }
         continueListening.removeAll { former.contains($0.id) }

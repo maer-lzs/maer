@@ -750,8 +750,11 @@ actor RadioLogoService {
         // Stage 1: Wikidata P154. Term variants (full name de/en, brand
         // stem) because the de full-name search missed real entries
         // ("90s90s"); the conservative fold-match guards each hit.
+        // A station of the same name in another country is passed over, and the
+        // next hit is asked.
+        var abroad = Set<String>()
         for term in RadioLogoLookup.searchTerms(for: name) {
-            for language in ["de", "en"] {
+            languages: for language in ["de", "en"] {
                 guard let searchURL = RadioLogoLookup.wikidataSearchURL(name: term, language: language)
                 else { continue }
                 let search = await fetch(searchURL)
@@ -762,43 +765,48 @@ actor RadioLogoService {
                     unsure = "wikidata-search"
                     continue
                 }
-                guard let match = RadioLogoLookup.matchedEntity(fromSearchData: searchData, stationName: name)
-                else { continue }
-                let entity = match.id
-                guard let entityURL = ArtistPortraitLookup.wikidataEntityURL(entity) else { break }
-                let entityResult = await fetch(entityURL)
-                if case .failed = entityResult { return .failed("wikidata-entity") }
-                if case .data(let entityData) = entityResult, !RadioLogoLookup.isReadable(entityData) {
-                    Logger.library.notice("RADIO logo chain: unreadable Wikidata entity answer")
-                    unsure = "wikidata-entity"
-                    break
-                }
-                if case .data(let entityData) = entityResult,
-                   let fileName = RadioLogoLookup.p154FileName(fromEntityData: entityData, entity: entity),
-                   // This stage PERSISTS, so it carries the
-                   // generator's name guard. A file answering for a
-                   // different house must fall through, not stick forever.
-                   RadioLogoLookup.fileCarriesLabel(fileName, label: match.label),
-                   // width 800, not the portrait default of 400: station
-                   // logos are often WIDE wordmarks (DLF Kultur measures
-                   // 960×110. At 400 the render's short side lands at ~46 px
-                   // and the quality gate would reject the very source this
-                   // stage is for; at 800 it clears 64 px with room).
-                   let thumb = ArtistPortraitLookup.commonsThumbURL(fileName: fileName, width: Self.commonsWidth) {
-                    // The render must serve before it counts; single
-                    // files fail MediaWiki's rasterisation while their
-                    // siblings pass, and a booked dead render showed
-                    // letters until the display had failed twice.
-                    switch await fetch(thumb) {
-                    case .data(let body) where RadioLogoLookup.usableLogo(body):
-                        return .hit(thumb, commonsFile: fileName, stage: "wikidata")
-                    case .failed:
-                        return .failed("wikidata-render")
-                    default:
-                        break
+                while let match = RadioLogoLookup.matchedEntity(fromSearchData: searchData, stationName: name, excluding: abroad) {
+                    let entity = match.id
+                    guard let entityURL = ArtistPortraitLookup.wikidataEntityURL(entity) else { break languages }
+                    let entityResult = await fetch(entityURL)
+                    if case .failed = entityResult { return .failed("wikidata-entity") }
+                    if case .data(let entityData) = entityResult, !RadioLogoLookup.isReadable(entityData) {
+                        Logger.library.notice("RADIO logo chain: unreadable Wikidata entity answer")
+                        unsure = "wikidata-entity"
+                        break languages
                     }
+                    if case .data(let entityData) = entityResult,
+                       RadioLogoLookup.isAbroad(entityData: entityData, entity: entity, countryCode: countryCode) {
+                        abroad.insert(entity)
+                        continue
+                    }
+                    if case .data(let entityData) = entityResult,
+                       let fileName = RadioLogoLookup.p154FileName(fromEntityData: entityData, entity: entity),
+                       // This stage PERSISTS, so it carries the
+                       // generator's name guard. A file answering for a
+                       // different house must fall through, not stick forever.
+                       RadioLogoLookup.fileCarriesLabel(fileName, label: match.label),
+                       // width 800, not the portrait default of 400: station
+                       // logos are often WIDE wordmarks (DLF Kultur measures
+                       // 960×110. At 400 the render's short side lands at ~46 px
+                       // and the quality gate would reject the very source this
+                       // stage is for; at 800 it clears 64 px with room).
+                       let thumb = ArtistPortraitLookup.commonsThumbURL(fileName: fileName, width: Self.commonsWidth) {
+                        // The render must serve before it counts; single
+                        // files fail MediaWiki's rasterisation while their
+                        // siblings pass, and a booked dead render showed
+                        // letters until the display had failed twice.
+                        switch await fetch(thumb) {
+                        case .data(let body) where RadioLogoLookup.usableLogo(body):
+                            return .hit(thumb, commonsFile: fileName, stage: "wikidata")
+                        case .failed:
+                            return .failed("wikidata-render")
+                        default:
+                            break
+                        }
+                    }
+                    break languages   // entity found but no P154 → deeper terms won't help this language pair
                 }
-                break   // entity found but no P154 → deeper terms won't help this language pair
             }
         }
         // Stage 2: homepage apple-touch-icon (first-party).

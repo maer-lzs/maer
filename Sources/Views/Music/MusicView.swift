@@ -699,10 +699,17 @@ struct CollectionMenuItems: View {
     }
 
     /// The songs of a pool; one without a song says why, as Shuffle does.
+    /// Songs whose account was left while they came are none of the person's
+    /// here any more.
     static func drawn(from pool: () async -> ShufflePool, isOnline: Bool, coordinator: PlayerCoordinator) async -> [LibraryItem] {
+        let accounts = DownloadManager.Accounts()
         let drawn = await pool()
         if drawn.items.isEmpty { ShufflePlayButton.sayEmpty(drawn, isOnline: isOnline, coordinator: coordinator) }
-        return drawn.items
+        let held = drawn.items.filter { accounts.hold(for: $0.id) }
+        if held.count < drawn.items.count {
+            Logger.library.notice("MUSIC songs dropped, their account was left while they came: \(drawn.items.count - held.count)")
+        }
+        return held
     }
 
     /// Puts a pool into the queue in its order, behind what plays now or at

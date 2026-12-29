@@ -291,6 +291,18 @@ Mär now waits for the network and goes on where it stood.
 the page of Subsonic or Jellyfin, an older choice of another device came back
 over it. Now the later one counts, as on the page of all sources.
 
+**A genre shelf of Project Gutenberg no longer ends early.** When one of its
+subjects did not load, the books that came stood there as if they were all. Now
+Mär says so and asks for the rest.
+
+**After a start without an answer from the server, your library loads by
+itself.** Come back to the app or to the network, and Mär fetches the list. Until
+now you had to tap Try Again.
+
+**A radio station no longer wears the logo of a station abroad.** Two countries
+can have a station of the same name, and Mär now looks at the country too. A
+logo that was already saved stays.
+
 **Downloads do what you tell them.** Cancel, pause and delete now hold at every
 moment, also between two files of a book. "Delete All Downloads" also ends
 running, paused and failed downloads. A book counts as downloaded only when

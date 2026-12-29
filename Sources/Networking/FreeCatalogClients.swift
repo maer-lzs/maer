@@ -835,8 +835,14 @@ nonisolated enum CatalogShelfSource {
             return .archive(docs: hit.docs, total: hit.total)
         case .gutenberg:
             let found = await topicsPage(terms: terms, page: page, keptStock: keptStock, keptIndex: keptIndex, askTopic: askTopic)
-            if let answer = found.answer { return answer }
-            throw found.failure ?? URLError(.cannotLoadFromNetwork)
+            guard let answer = found.answer else { throw found.failure ?? URLError(.cannotLoadFromNetwork) }
+            // The next page begins behind this one, so the books of a topic
+            // that failed would never come: the page is asked again.
+            if let failure = found.failure {
+                guard !failure.isCancellation, case .gutenberg(let books, _) = answer else { throw failure }
+                throw PartialPage(books: books, cause: failure)
+            }
+            return answer
         default:
             return .unsupported
         }
