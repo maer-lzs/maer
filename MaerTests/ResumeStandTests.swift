@@ -186,6 +186,33 @@ struct ResumeStandTests {
         #expect(Set(SyncOrigin.allCases.filter(\.needsOwnStand)) == [.pause, .stop, .background, .interruption, .wentBack])
     }
 
+    @Test("the plan: the timer of a device that owes no stand writes, queues and asks nothing, however far its place lies from the last written one")
+    func theTimerWithoutSoundWritesNothing() {
+        for state in SyncPlanTests.allStates {
+            var idle = state
+            idle.owesStand = false
+            let gate = SyncRules.plan(origin: .tick, state: idle).gate
+            #expect(gate == .belowThreshold || gate == .unresolvedStart, "\(gate) in \(idle)")
+        }
+        #expect(SyncRules.plan(origin: .tick, state: SyncPlanTests.state()).gate == .write, "a device that plays writes by the timer")
+    }
+
+    @Test("a silent device that follows another device's stand never writes it over a later one, by no tick", .heldTrack)
+    func theFollowedStandIsNotWritten() async throws {
+        let id = "resume-follow-\(UUID().uuidString)"
+        let server = SharedServer(file: try HeldTrack.address(), position: 5)
+        let silent = try await Self.device(server, id)
+        defer { silent.stop() }
+        // The jump of `followStoredStand`, then the other device plays on.
+        await silent.seek(to: 25, userInitiated: false)
+        try #require(silent.currentTime == 25 && !silent.isPlaying, "the precondition: the device followed without a sound")
+        try await server.updateProgress(itemId: id, currentTime: 45, duration: 60, isFinished: false)
+        let writes = server.writes
+        for _ in 0..<3 { await silent.syncProgress(.tick) }
+        #expect(server.writes == writes, "the timer wrote \(server.writes - writes) times without a sound")
+        #expect(server.position == 45, "the place of the playing device was overwritten: \(server.position)")
+    }
+
     /// A progress server two players share, as two devices share one.
     final class SharedServer: AudioProvider {
         let file: String
