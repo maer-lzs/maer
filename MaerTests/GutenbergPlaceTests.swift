@@ -191,6 +191,36 @@ struct GutenbergPlaceTests {
         #expect(work.places.place(work.id) == nil, "the place stayed")
     }
 
+    @Test("the person jumps in a title that stands still while its durations are estimated: the place is kept at once, and once they are real it is one stand of that moment, which no tick renews",
+          .heldTrack)
+    func aJumpWithoutSoundIsKept() async throws {
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
+        try #require(work.player.durationsEstimated && !work.player.isPlaying, "the precondition: estimated, and still")
+        let before = Date().timeIntervalSince1970 * 1000
+        await work.player.seek(to: 2_090.44)
+        #expect(ListeningStore.position(work.id) == nil, "a stand from estimated durations")
+        #expect(work.places.place(work.id)?.track == 5, "the jump is lost when the app ends now")
+        work.reads.open()
+        #expect(await work.player.realDurationsForAMark(work.id))
+        let stand = try #require(ListeningStore.mark(work.id), "the jump is lost")
+        #expect(abs(stand.position - 2_090.44) < 1 && stand.updatedAtMs >= before, "\(stand)")
+        for _ in 0..<3 { await work.player.syncProgress(.tick) }
+        #expect(ListeningStore.mark(work.id)?.updatedAtMs == stand.updatedAtMs, "a tick without sound dated the place anew")
+    }
+
+    @Test("a silent title that follows another device while its durations are estimated writes nothing of its own, then or later", .heldTrack)
+    func aFollowedPlaceIsNoStand() async throws {
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
+        await work.player.seek(to: 2_090.44, userInitiated: false)
+        #expect(work.places.place(work.id) == nil, "another device's place is kept as the own one")
+        work.reads.open()
+        #expect(await work.player.realDurationsForAMark(work.id))
+        for _ in 0..<3 { await work.player.syncProgress(.tick) }
+        #expect(ListeningStore.position(work.id) == nil, "another device's place went out as the own one")
+    }
+
     @Test("taking real durations that differ from the estimate: the stand is the place over the real parts, not the estimated time", .heldTrack)
     func adoptionWithOtherDurations() async throws {
         // Parts three and four at 40 kbit/s: 400 s each instead of the
