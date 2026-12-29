@@ -31,6 +31,7 @@ extension SourceFences {
         /// it, or a large view that asks it a second time, changes a count.
         static let largeCoverStock: [String: (count: Int, reason: String)] = [
             "BookDetailScreen.swift": (1, reason: "the hero cover of a title's page"),
+            "BookGridComponents.swift": (1, reason: "a cell that stands large on the page of an author or a series"),
             "PlayerScreen.swift": (1, reason: "the full player's cover"),
             "PlayerViewModel+NowPlaying.swift": (4, reason: "the lock screen's cover, a LibriVox book's fallback without a feed cover, the kept picture it shows while the feed is asked, and the entry's cover when a song's own does not load"),
             "MusicAlbumView.swift": (1, reason: "the album page's cover"),

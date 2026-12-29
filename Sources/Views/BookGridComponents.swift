@@ -235,7 +235,8 @@ struct BookGridCell: View {
     /// The cover's address and the one of the same cover that may lie on the
     /// device already: a large cell asks the cover as the server keeps it.
     static func cover(of id: String, isLarge: Bool, router: ItemRouter) -> (url: URL?, held: URL?) {
-        (router.coverURL(id), nil)
+        let small = router.coverURL(id)
+        return isLarge ? (router.largeCoverURL(id) ?? small, small) : (small, nil)
     }
 
     var body: some View {
@@ -243,13 +244,15 @@ struct BookGridCell: View {
         // navigationPath, e.g. tapping a media tab, pops the detail cleanly
         // back to the library root. Target: the shared
         // navigationDestination(for: String.self) in LibraryView.
+        let cover = Self.cover(of: entry.id, isLarge: isLarge, router: router)
         NavigationLink(value: entry.id) {
             VStack(alignment: .leading, spacing: 6) {
                 BookCoverView(
-                    url: router.coverURL(entry.id),
+                    url: cover.url,
                     progress: entry.progress,
                     itemId: entry.id,
-                    size: width
+                    size: width,
+                    held: cover.held
                 )
                 // Layout-shift: a UNIFORM text block. Title reserves both
                 // lines, author/status lines always exist (empty when absent),

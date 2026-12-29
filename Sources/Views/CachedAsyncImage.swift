@@ -40,6 +40,9 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     /// Target thumbnail size in pixels (nil → default ~400 px). Set higher for
     /// larger covers (e.g. 800 px) without decoding the full image.
     var thumbnailMaxPixel: CGFloat? = nil
+    /// The same cover under another address, shown from the device until the
+    /// one of `url` comes, or when it does not (`Artwork.standIn`).
+    private var held: URL?
     /// The builder always receives the pixel size alongside the image.
     /// This view is the only place that HAS it: everything downstream is
     /// handed a SwiftUI `Image`, which does not report its dimensions,
@@ -63,12 +66,13 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     /// of the image actually being shown, so a thumbnail reports the
     /// thumbnail's size; the proportion is the same either way, and the
     /// proportion is what the decision reads.
-    init(url: URL?, useThumbnail: Bool = false, thumbnailMaxPixel: CGFloat? = nil,
+    init(url: URL?, useThumbnail: Bool = false, thumbnailMaxPixel: CGFloat? = nil, held: URL? = nil,
          @ViewBuilder sized: @escaping (Image, CGSize) -> Content,
          @ViewBuilder placeholder: @escaping () -> Placeholder) {
         self.url = url
         self.useThumbnail = useThumbnail
         self.thumbnailMaxPixel = thumbnailMaxPixel
+        self.held = held
         self.sizedContent = sized
         self.placeholder = placeholder
     }
@@ -102,6 +106,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
             // the new url's thumbnail frame-1 where cached, cold cells show
             // the placeholder (honest) instead of a wrong cover.
             if uiImage != nil { uiImage = nil }
+            if let url, let standIn = await Artwork.standIn(for: url, held: held), !Task.isCancelled { uiImage = standIn }
             // A thumbnail cell is a row or a tile that scrolls past: it
             // stays a moment before a cover is fetched from the network
             // (`TileDwell`). A full image is a page a person opened, and
@@ -113,7 +118,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     /// Synchronous hit against the in-memory thumbnail cache (thumbnail cells only).
     private var warmThumbnail: UIImage? {
         guard uiImage == nil, useThumbnail, let url else { return nil }
-        return Artwork.cachedThumbnail(for: url, maxPixel: thumbnailMaxPixel)
+        return Artwork.cachedThumbnail(for: url, maxPixel: thumbnailMaxPixel) ?? held.flatMap { Artwork.cachedThumbnail(for: $0) }
     }
 
     /// The view asks the ONE door; cache tiers, coalescing, the placeholder

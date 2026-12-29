@@ -43,7 +43,8 @@ series now shows each book with a large cover, its title and the time left, one
 below the other, and several side by side on the iPad. Under the name you read
 how many there are and how many you finished. On an author's page the book you
 are listening to comes first; a series keeps its order. Books you finished are
-now only a little paler, so you still recognise their covers.
+now only a little paler, so you still recognise their covers. The large covers
+are loaded in full size, and without a connection the small ones stand there.
 
 **Pages take the colour of their cover.** Podcasts, albums, playlists, folders,
 artists, stations and series from the Internet Archive now fade from the colour

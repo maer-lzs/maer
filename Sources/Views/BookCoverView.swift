@@ -25,6 +25,12 @@ struct BookCoverView: View {
     /// The cover alone as a detail page's card (`coverCard()`); the bar
     /// below stays outside it.
     var asCard = false
+    /// The small form of the same cover, for a large one among others on a
+    /// scrolling page: it stands there until the large one comes. Such a
+    /// page keeps many covers, so each is made at `shelfPixel`, not whole.
+    var held: URL? = nil
+    /// Sharp at the width of a phone.
+    private static let shelfPixel: CGFloat = 1200
     /// The kind of this cover in a mixed row (`stackedKind`), nil elsewhere.
     @Environment(\.coverGlyphKind) private var kind
 
@@ -52,7 +58,8 @@ struct BookCoverView: View {
             } else {
                 // Small cells get the cheap thumbnail tier; large
                 // presentations (detail cover ≥ ~300 pt) the full image.
-                CachedAsyncImage(url: url, useThumbnail: size <= 200) { image, pixels in
+                CachedAsyncImage(url: url, useThumbnail: size <= 200 || held != nil,
+                                 thumbnailMaxPixel: held == nil ? nil : Self.shelfPixel, held: held) { image, pixels in
                     // Small cells sit in scrolling grids, so they take the
                     // cheap backdrop; a large cover is alone on its surface
                     // and can afford the blurred enlargement.
