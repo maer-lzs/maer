@@ -13,12 +13,13 @@ nonisolated enum CoverGroundRule {
 
     /// Whether the picture's average carries a colour. Red, green, blue in 0...1.
     static func hasColour(_ rgb: [Double]) -> Bool {
-        true
+        guard rgb.count >= 3, let high = rgb.prefix(3).max(), let low = rgb.prefix(3).min(), high > 0.05 else { return false }
+        return (high - low) / high >= colourless
     }
 
     /// How strong the grey lines of a page stand on its ground: the system's
     /// own grey is too weak on a colour.
-    static let secondaryOpacity = 0.6
+    static let secondaryOpacity = 0.8
 
     /// Where the colour stands how strong, from the top (0) to the bottom (1).
     static func stops(dark: Bool) -> [(location: Double, opacity: Double)] {
@@ -35,6 +36,19 @@ nonisolated enum CoverGroundRule {
     /// dark text in the picture's own brightness, a dark one mixed with white
     /// until the text reads.
     static func tone(_ rgb: [Double], dark: Bool) -> [Double] {
-        rgb
+        guard rgb.count >= 3 else { return rgb }
+        if dark { return Array(TextContrast.darkenedForWhite(Array(rgb.prefix(3)) + [1]).prefix(3)) }
+        let own = rgb.prefix(3).map { min(1, $0 / darkening) }
+        func mixed(_ share: Double) -> [Double] { own.map { $0 + (1 - $0) * share } }
+        func reads(_ c: [Double]) -> Bool { TextContrast.luminance(red: c[0], green: c[1], blue: c[2]) >= leastLuminance }
+        guard !reads(own) else { return own }
+        // The luminance grows with the share of white; the smallest share
+        // that reaches it keeps the most colour.
+        var low = 0.0, high = 1.0
+        for _ in 0..<30 {
+            let mid = (low + high) / 2
+            if reads(mixed(mid)) { high = mid } else { low = mid }
+        }
+        return mixed(high)
     }
 }

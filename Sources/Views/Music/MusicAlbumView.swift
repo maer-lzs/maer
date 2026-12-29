@@ -268,7 +268,7 @@ struct MusicAlbumView: View {
                 Section {
                     Text(albumNotes)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.groundGrey)
                         .lineLimit(notesExpanded ? nil : 4)
                         .onTapGesture { withAnimation { notesExpanded.toggle() } }
                         .listRowSeparator(.hidden)
@@ -276,6 +276,7 @@ struct MusicAlbumView: View {
             }
         }
         .untitledDetailPage()
+        .coverGround(isPlaylist ? .mosaic(mosaicCoverURLs, id: item.id) : .cover(router.coverURL(item.id)))
         // Download, favorite and the playlist's own actions stand in the
         // page's one menu.
         .pageActions(isPlaylist ? "playlist-actions" : "album-actions",
@@ -433,10 +434,10 @@ struct MusicAlbumView: View {
             }
         } lines: {
             if let artist = item.author {
-                Text(artist).foregroundStyle(.secondary)
+                Text(artist).foregroundStyle(.groundGrey)
             }
             if !metaLine.isEmpty {
-                Text(metaLine).font(.caption).foregroundStyle(.secondary)
+                Text(metaLine).font(.caption).foregroundStyle(.groundGrey)
             }
             // What the menu changes, seen in the head (`DetailStates`).
             AlbumHeadStates(itemId: item.id, favorite: isAlbum && starred)

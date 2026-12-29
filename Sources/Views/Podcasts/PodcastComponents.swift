@@ -221,7 +221,7 @@ struct RecentShowTile: View {
             // The newest episode's date, through the one rule for episode dates.
             Text(EpisodeDateLine.text(ms: info.lastUpdated))
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.groundGrey)
                 .lineLimit(1)
         }
     }
@@ -303,7 +303,7 @@ struct OriginCapsule: View {
         .padding(.horizontal, compact ? 4 : 6)
         .padding(.vertical, compact ? 0 : 2)
         .background(.quaternary, in: Capsule())
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.groundGrey)
         .accessibilityLabel(Text(verbatim: text))
     }
 }
@@ -802,7 +802,7 @@ struct PodcastSubscribeButton: View {
         if PodcastSubscribeBadge.isSubscribed(feedURL) {
             Label("Subscribed", systemImage: "checkmark.circle.fill")
                 .font(.headline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.groundGrey)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(Capsule().fill(.quaternary))

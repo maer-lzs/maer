@@ -73,7 +73,7 @@ extension SourceFences {
                           "Sources/Views/StatsView.swift": 1]),
             Form(name: "a line that keeps its room when its text is short", pattern: #"reservesSpace: true"#,
                  offender: "Text(title).lineLimit(2, reservesSpace: true)",
-                 places: ["Sources/Views/BookGridComponents.swift": 3,
+                 places: ["Sources/Views/BookGridComponents.swift": 2,
                           "Sources/Views/MediaRowContent.swift": 3,
                           "Sources/Views/MediaTile.swift": 3,
                           "Sources/Views/Music/MusicLibraryPages.swift": 2,

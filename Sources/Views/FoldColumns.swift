@@ -161,7 +161,7 @@ struct DetailListColumns<Header: View, Rows: View>: View {
                 .reportsBottomBarScroll()
                 .leadingColumnRoom(height: geo.size.height, top: Self.headTop)
             } trailing: { _ in
-                List { rows().rowsTakeTheFoldGutter() }
+                List { rows().rowsTakeTheFoldGutter().listRowBackground(Color.clear) }
                     .listStyle(.plain)
                     .barAwareList()
                     .reportsBottomBarScroll()
@@ -172,7 +172,7 @@ struct DetailListColumns<Header: View, Rows: View>: View {
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                rows()
+                rows().listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .barAwareList()

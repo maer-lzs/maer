@@ -144,7 +144,7 @@ struct MediaTile<Corner: View, CoverOverride: View>: View {
                     // without a subtitle are equally tall.
                     Text(subtitle ?? " ")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.groundGrey)
                         .lineLimit(1, reservesSpace: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     // The library card's time line, same rule.
@@ -153,7 +153,7 @@ struct MediaTile<Corner: View, CoverOverride: View>: View {
                     if let meta {
                         Text(meta.isEmpty ? " " : meta)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.groundGrey)
                             .lineLimit(1, reservesSpace: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

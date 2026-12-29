@@ -187,7 +187,7 @@ struct BookDetailScreen: View {
                     authorPortrait
                     Text(author)
                         .font(.subheadline)
-                        .foregroundStyle(AnyShapeStyle(.secondary))
+                        .foregroundStyle(AnyShapeStyle(.groundGrey))
                 }
             }
         }
@@ -195,7 +195,7 @@ struct BookDetailScreen: View {
         if !status.isEmpty {
             Text(verbatim: status)
                 .font(.caption)
-                .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.secondary))
+                .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.groundGrey))
         }
     }
 
@@ -431,7 +431,7 @@ struct BookDetailScreen: View {
                     .font(.headline)
                 Text(htmlPlainText(description))
                     .font(.body)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.groundGrey)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal)
@@ -478,35 +478,16 @@ struct BookDetailScreen: View {
                 // No more black at the very top (starts directly with the cover
                 // color), fades softly to black just below the buttons and stays
                 // black after that.
-                LinearGradient(
-                    stops: [
-                        .init(color: colorLoader.topAccent, location: 0.00),
-                        .init(color: colorLoader.topAccent.opacity(0.85), location: 0.45),
-                        .init(color: .black.opacity(0.75), location: 0.85)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
+                CoverGround(color: colorLoader.topAccent, whiteText: true)
             } else {
-                // Carry the cover color theme into the side-by-side layout.
-                // Fading into the SYSTEM tone: black in dark mode, white in
-                // light mode (adaptive text stays readable on the pastel top).
-                LinearGradient(
-                    stops: [
-                        .init(color: colorLoader.topAccent.opacity(systemColorScheme == .dark ? 0.7 : 0.45), location: 0.0),
-                        .init(color: systemColorScheme == .dark ? .black : .white, location: 0.55)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
+                // The side-by-side layouts write adaptive text.
+                CoverGround(color: colorLoader.topAccent)
             }
 
             if layout == .twoColumns {
-                twoColumnLayoutView
+                twoColumnLayoutView.readsOnCoverGround()
             } else if useSideBySideLayout {
-                sideBySideLayoutView
+                sideBySideLayoutView.readsOnCoverGround()
             } else {
                 ScrollView {
                     VStack(spacing: 20) {
@@ -579,7 +560,7 @@ struct BookDetailScreen: View {
                     Task { await restartFromBeginning() }
                 }
                 .font(.footnote)
-                .foregroundStyle(withPadding ? AnyShapeStyle(.white.opacity(0.7)) : AnyShapeStyle(.secondary))
+                .foregroundStyle(withPadding ? AnyShapeStyle(.white.opacity(0.7)) : AnyShapeStyle(.groundGrey))
             }
         }
     }
@@ -640,10 +621,10 @@ struct BookDetailScreen: View {
                 Spacer()
                 Text("\(chapters.count)")
                     .font(.subheadline)
-                    .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.groundGrey))
                 Image(systemName: "chevron.right")
                     .font(.caption)
-                    .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.groundGrey))
             }
             .padding(.vertical, 12)
             .padding(.horizontal, 16)
@@ -724,7 +705,7 @@ struct BookDetailScreen: View {
         HStack(alignment: .top, spacing: 12) {
             Text(label)
                 .font(.caption)
-                .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.secondary))
+                .foregroundStyle(isHero ? AnyShapeStyle(.white.opacity(0.6)) : AnyShapeStyle(.groundGrey))
                 .frame(width: infoLabelWidth, alignment: .leading)
             Text(value)
                 .font(.subheadline)
@@ -861,7 +842,7 @@ private struct DownloadWholeLine: View {
         if downloadStock.downloadedItemIds.contains(itemId) {
             Text("The download is complete.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.groundGrey)
                 .padding(.horizontal)
                 .accessibilityIdentifier("book-download-whole")
         }
@@ -895,7 +876,7 @@ private struct BookDownloadCapsule: View {
             downloadManager.deleteDownload(itemId: itemId)
         } label: {
             Image(systemName: "trash")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.groundGrey)
                 .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
                 .contentShape(Rectangle())
         }
@@ -948,7 +929,7 @@ private struct BookDownloadCapsule: View {
                         Task { await start() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.groundGrey)
                             .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
                             .contentShape(Rectangle())
                     }
@@ -980,7 +961,7 @@ private struct BookDownloadCapsule: View {
                                 .tint(AppTheme.accent)
                             Text(progress, format: .percent.precision(.fractionLength(0)))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.groundGrey)
                                 .monospacedDigit()
                                 .frame(width: percentWidth, alignment: .trailing)
                         }
@@ -991,7 +972,7 @@ private struct BookDownloadCapsule: View {
                         .accessibilityLabel(Text("Pause Download"))
                         Button { downloadManager.cancelDownload(itemId: itemId) } label: {
                             Image(systemName: "xmark.circle")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.groundGrey)
                         }
                         .accessibilityLabel(Text("Cancel Download"))
                     }
@@ -1003,7 +984,7 @@ private struct BookDownloadCapsule: View {
                     HStack(spacing: 8) {
                         // Unknown total → no bar frozen at 0%, just the label.
                         if progress < 0 {
-                            Text("Paused").font(.subheadline).foregroundStyle(.secondary)
+                            Text("Paused").font(.subheadline).foregroundStyle(.groundGrey)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
                             ProgressView(value: progress)
@@ -1016,7 +997,7 @@ private struct BookDownloadCapsule: View {
                         }
                         Button { downloadManager.cancelDownload(itemId: itemId) } label: {
                             Image(systemName: "xmark.circle")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.groundGrey)
                         }
                         .accessibilityLabel(Text("Cancel Download"))
                     }
@@ -1134,7 +1115,7 @@ struct DetailChapterList: View {
                         if let time = ChapterModel.timeLine(chapter) {
                             Text(time)
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.groundGrey)
                         }
                     }
                     Spacer()
@@ -1144,7 +1125,7 @@ struct DetailChapterList: View {
                     } else {
                         Text(durationText(chapter))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.groundGrey)
                     }
                 }
             }

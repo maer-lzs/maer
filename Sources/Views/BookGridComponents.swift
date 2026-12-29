@@ -228,6 +228,9 @@ struct BookGridCell: View {
     let width: CGFloat
     let playerCoordinator: PlayerCoordinator
     let libraryViewModel: LibraryViewModel
+    /// One of a few on a page of its own (`BookShelfPage`): larger words,
+    /// and no author under a title whose page names them.
+    var isLarge = false
 
     var body: some View {
         // Value-based navigation (instead of closure-based) so a reset of the
@@ -248,18 +251,20 @@ struct BookGridCell: View {
                 // stop jumping while scrolling (variable-height stutter,
                 // Apple Forums 685461).
                 Text(entry.item.title)
-                    .font(.caption)
+                    .font(isLarge ? .headline : .caption)
                     .foregroundStyle(.primary)
-                    .lineLimit(2, reservesSpace: true)
-                Text(entry.item.author ?? " ")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1, reservesSpace: true)
+                    .lineLimit(2, reservesSpace: !isLarge)
+                if !isLarge {
+                    Text(entry.item.author ?? " ")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1, reservesSpace: true)
+                }
                 // The time line is ALWAYS filled. Remaining when
                 // started, total runtime otherwise (evenly dense grid, no
                 // grow-in jank: only the text changes, never the height).
                 Text(bookTimeLine(progress: entry.progress, duration: entry.item.media?.duration))
-                    .font(.caption2)
+                    .font(isLarge ? .subheadline : .caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1, reservesSpace: true)
             }

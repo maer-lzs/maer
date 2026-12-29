@@ -28,7 +28,9 @@ enum PodcastEpisodeOrder {
     /// also where the page groups the parts of a work; none once it is
     /// heard, and none in a show without episodes.
     nonisolated static func newestToHear(_ show: PodcastShow, isPlayed: (LibraryItem) -> Bool) -> LibraryItem? {
-        ordered(show, newestFirst: false).first
+        let newest = show.episodes.map { podcastLibraryItem(show: show, episode: $0) }
+            .max { ($0.addedAt ?? 0) < ($1.addedAt ?? 0) }
+        return newest.flatMap { isPlayed($0) ? nil : $0 }
     }
 
     /// The mode a show's stored sort is read in, as its page reads it: a

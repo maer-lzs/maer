@@ -1078,6 +1078,7 @@ struct ArchiveSeriesPage: View {
             }
         }
         .untitledDetailPage()
+        .coverGround(.cover(router.coverURL(itemId)))
         // Queueing the whole release belongs in the page's menu; a single
         // track carries its own buttons in its row.
         .pageActions("album-actions") {
@@ -1169,7 +1170,7 @@ struct ArchiveSeriesPage: View {
             .coverCard()
         } lines: {
             if let author = detail.media.metadata?.authorName {
-                Text(verbatim: author).font(.subheadline).foregroundStyle(.secondary)
+                Text(verbatim: author).font(.subheadline).foregroundStyle(.groundGrey)
             }
             // The honest second line. The count the tile could not carry
             // without a second fetch: tracks, episodes or chapters by what
@@ -1181,7 +1182,7 @@ struct ArchiveSeriesPage: View {
                 case .chapters: Text("\(tracks.count) chapters")
                 }
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(.groundGrey)
             // The rights as the book page names them; the source link
             // stands under the description.
             CatalogRightsSection(itemId: itemId, year: detail.media.metadata?.publishedYear?.value,
@@ -1193,7 +1194,7 @@ struct ArchiveSeriesPage: View {
                 Text(verbatim: FreeCatalog.tidiedDescription(
                     htmlPlainText(description),
                     title: detail.media.metadata?.title ?? ""))
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(.groundGrey)
                     .lineLimit(6)
             }
             sourceLines
@@ -1224,7 +1225,7 @@ struct ArchiveSeriesPage: View {
                     }
                     if let line = Self.missingSongsLine(count: missingSongs) {
                         Text(verbatim: line)
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(.groundGrey)
                             .accessibilityIdentifier("album-songs-missing")
                     }
                 }
@@ -1357,7 +1358,7 @@ struct ArchiveSeriesPage: View {
         } label: {
             HStack(spacing: 10) {
                 Text(verbatim: "\(index + 1)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.caption.monospacedDigit()).foregroundStyle(.groundGrey)
                     .frame(width: numberWidth, alignment: .trailing)
                 // The name's housekeeping head (series shorthand,
                 // date, running number) is taken OFF the title. But the
@@ -1377,7 +1378,7 @@ struct ArchiveSeriesPage: View {
                     if let meta = episodeMetaLine(airDate: episode.airDate,
                                                   duration: track.duration) {
                         Text(verbatim: meta)
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.groundGrey)
                     }
                     if lastHeardIndex == index {
                         Text("Last heard")

@@ -452,10 +452,7 @@ struct RadioFeaturedCard: View {
         // cadenced chain, so the accent lands when the two-stage artwork's
         // final image does. Favicon-only stations take theirs directly.
         .task(id: station.id) {
-            let url = await RadioLogoService.shared.logoURL(
-                stationID: station.id, name: RadioMapping.displayName(station.name), countryCode: station.countryCode,
-                homepage: station.homepage, stream: station.streamURL)
-                ?? station.faviconURL.flatMap { URL(string: $0) }.flatMap { RadioLogoService.mayLoad($0) ? $0 : nil }
+            let url = await RadioArtwork.logoURL(of: station)
             await colorLoader.load(from: url)
             // The ground colour comes from the logo's bottom edge;
             // Whether it may fill the surface depends on DOMINANCE.

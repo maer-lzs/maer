@@ -73,25 +73,25 @@ struct CatalogRightsSection: View {
         switch rights {
         case .jamendo:
             Label("Creative Commons, via Jamendo", systemImage: "checkmark.seal")
-                .font(font).foregroundStyle(.secondary)
+                .font(font).foregroundStyle(.groundGrey)
         case .stated(let licence):
             Label(licence, systemImage: "checkmark.seal")
-                .font(font).foregroundStyle(.secondary)
+                .font(font).foregroundStyle(.groundGrey)
         case .publicDomain:
             Label("Public domain", systemImage: "checkmark.seal")
-                .font(font).foregroundStyle(.secondary)
+                .font(font).foregroundStyle(.groundGrey)
         case .termsApply(let year):
             // A fact about TERMS, never a verdict about this title: the
             // answer differs by country, and the device region is not the
             // listener's jurisdiction.
             Label(String(localized: "Recording from \(year). Sound recordings are free after 50 years in Switzerland, 70 in the EU and 100 in the USA."),
                   systemImage: "clock")
-                .font(font).foregroundStyle(.secondary)
+                .font(font).foregroundStyle(.groundGrey)
                 .fixedSize(horizontal: false, vertical: true)
         case .unknown:
             Label("Rights status not stated by the source",
                   systemImage: "questionmark.circle")
-                .font(font).foregroundStyle(.secondary)
+                .font(font).foregroundStyle(.groundGrey)
         }
     }
 }
@@ -132,7 +132,7 @@ struct LibriVoxTakeoverSection: View {
             importSection
             if librariesFailed {
                 Text("The library could not be reached. Check the server and try again.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.groundGrey)
                 RetryPill(identifier: "catalog-libraries-retry") { Task { await loadLibraries() } }
             }
         }
@@ -159,7 +159,7 @@ struct LibriVoxTakeoverSection: View {
                                     lineWidth: 3, tint: .accentColor)
                     .frame(width: ringSide, height: ringSide)
                 Text("Downloading part \(section) of \(of)…")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.groundGrey)
                 Button("Cancel", role: .cancel) { importer.cancel() }
                     .font(.caption)
             }
@@ -172,7 +172,7 @@ struct LibriVoxTakeoverSection: View {
                 .font(.caption).foregroundStyle(.green)
         case .duplicate(let existing) where importer.activeBookId == item.id:
             Label("Already in that library: \(existing)", systemImage: "info.circle")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.groundGrey)
         case .failed(let message) where importer.activeBookId == item.id:
             // The retry path. Back to the menu on demand.
             VStack(spacing: 6) {
@@ -185,7 +185,7 @@ struct LibriVoxTakeoverSection: View {
             if importer.busy {
                 // A second import while one runs: clear refusal, no ghost UI.
                 Label("Another import is already running.", systemImage: "hourglass")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.groundGrey)
             } else if offers.any {
                 // Only what can be delivered: no book, no entry, and no
                 // menu without one.

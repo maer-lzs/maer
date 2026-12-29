@@ -89,7 +89,7 @@ extension SourceFences {
             Decision(call: ".padding(.leading, 24) .padding(.trailing, FoldSplit.pageGutter)", callers: 1),
             Decision(call: ".padding(.leading, FoldSplit.pageGutter) .padding(.trailing, 20)", callers: 1),
             Decision(call: "EdgeInsets(top: 8, leading: FoldSplit.pageGutter, bottom: 8, trailing: 20)", callers: 1),
-            Decision(call: "List { rows().rowsTakeTheFoldGutter() }", callers: 1),
+            Decision(call: "List { rows().rowsTakeTheFoldGutter()", callers: 1),
             // The search says so before the page it opens is pushed, so back leads into it.
             Decision(call: "searchReturn.opensPage() push(route, to: selectedMediaType)", callers: 1),
             Decision(call: "LibraryListRoute.bookTabEntries.map", callers: 1),

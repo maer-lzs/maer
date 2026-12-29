@@ -47,11 +47,13 @@ extension SourceFences {
             OneDecision("PodcastFolder.ruleIds(", in: "Sources/Models/PodcastFolder.swift",
                         askedIn: ["Sources/Providers/RoutinePlayback.swift": ["PodcastFolder.ruleIds(itemIds)"]]),
             // The covers of a device list: its card, its page, its tile, its
-            // row and the folder's tile and page. A page draws them all.
+            // row, the folder's tile and page, and the ground of the pages. A page
+            // draws them all.
             OneDecision("PlaylistCardSource.deviceCovers(", in: "Sources/Views/Music/PlaylistCard.swift",
                         askedIn: [
                             "Sources/Views/Music/MusicLibraryPages.swift": ["PlaylistCardSource.deviceCovers(playlist, router: router, limit: .max)"],
                             "Sources/Views/Music/PlaylistNameList.swift": ["PlaylistCardSource.deviceCovers(list, router: router)"],
+                            "Sources/Views/CoverGround.swift": ["PlaylistCardSource.deviceCovers(list, router: router)"],
                             "Sources/Views/Music/OwnListTile.swift": ["PlaylistCardSource.deviceCovers(list, router: router)"],
                             "Sources/Views/Podcasts/PodcastFolderViews.swift": ["PlaylistCardSource.deviceCovers(folder, router: router)",
                                                                                 "PlaylistCardSource.deviceCovers(folder, router: router, limit: .max)"],

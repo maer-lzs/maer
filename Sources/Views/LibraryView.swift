@@ -409,7 +409,14 @@ struct LibraryView: View {
                     // the sort/filter control that moved with it).
                     AllBooksPage(viewModel: viewModel,
                                  playerCoordinator: playerCoordinator)
-                case .author, .series, .genre:
+                case .author, .series:
+                    BookShelfPage(
+                        title: route.title,
+                        entries: entries(for: route),
+                        playerCoordinator: playerCoordinator,
+                        libraryViewModel: viewModel
+                    )
+                case .genre:
                     BrowseBooksScreen(
                         title: route.title,
                         entries: entries(for: route),
@@ -2019,7 +2026,7 @@ struct LibraryView: View {
         case .allBooks, .groups, .localFiles, .history, .downloads: []
         // The books of one author, of one series, of one genre: asked in
         // ONE place, next to the groups their page counts.
-        case .author(let name): LibraryViewModel.books(of: .authors, named: name, in: viewModel.entries)
+        case .author(let name): BookShelfRule.startedFirst(LibraryViewModel.books(of: .authors, named: name, in: viewModel.entries))
         case .series(let name): LibraryViewModel.books(of: .series, named: name, in: viewModel.entries)
         case .genre(let name):  LibraryViewModel.books(of: .genres, named: name, in: viewModel.entries)
         }

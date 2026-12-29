@@ -169,7 +169,7 @@ struct PodcastFolderTile: View {
                 .lineLimit(2)
             Text("\(folder.itemIds.count) shows")
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.groundGrey)
         }
         .frame(width: side, alignment: .leading)
     }
@@ -278,6 +278,7 @@ struct PodcastFolderPage: View {
             if gone { dismiss() }
         }
         .untitledDetailPage()
+        .coverGround(.list(store.playlist(id: folderId), id: folderId, router: router))
         .pageActions("podcast-folder-actions", shown: store.playlist(id: folderId) != nil) {
             Button {
                 editing = store.playlist(id: folderId)
@@ -329,7 +330,7 @@ struct PodcastFolderPage: View {
                         .coverCard()
                 } lines: {
                     (Text("\(folder.itemIds.count) shows") + Text(verbatim: " · ") + Text("\(newCount) new episodes"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.groundGrey)
                 } actions: {
                     HStack(spacing: 12) {
                         DetailMainButton(title: String(localized: "Play"), systemImage: "play.fill") {
@@ -349,7 +350,7 @@ struct PodcastFolderPage: View {
                 if let line = PodcastFolderPlay.line(for: settings.start) {
                     Text(line)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.groundGrey)
                         .padding(.horizontal)
                 }
             }

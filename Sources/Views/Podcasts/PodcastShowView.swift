@@ -178,8 +178,12 @@ struct PodcastShowView: View {
         guard preferences.unplayedOnly else { return sortedItems }
         return sortedItems.filter { item in
             if item.id == playerCoordinator.activeItem?.id { return true }
-            return PodcastProgressStore.shared.state(for: item) != .played
+            return !Self.isPlayed(item)
         }
+    }
+
+    private static func isPlayed(_ item: LibraryItem) -> Bool {
+        PodcastProgressStore.shared.state(for: item) == .played
     }
 
     /// Bulk mark every episode of this show as played/unplayed.
@@ -312,6 +316,7 @@ struct PodcastShowView: View {
             }
         }
         .untitledDetailPage()
+        .coverGround(.cover((liveShow?.artworkURL ?? catalogSeed?.artworkURL).flatMap { URL(string: $0) }))
         // The show's settings stand in the page's one menu; a pushed page
         // carries its own actions and no app settings cog.
         .pageActions("show-actions", shown: caps.showsSettingsSheet || shareOffer != nil) {
@@ -518,9 +523,9 @@ struct PodcastShowView: View {
     private var showCountLine: some View {
         if let s = liveShow {
             HStack(spacing: 12) {
-                Text("\(s.episodes.count) episodes").font(.caption).foregroundStyle(.secondary)
+                Text("\(s.episodes.count) episodes").font(.caption).foregroundStyle(.groundGrey)
                 if let lang = s.language, !lang.isEmpty {
-                    Text(lang.uppercased()).font(.caption).foregroundStyle(.secondary)
+                    Text(lang.uppercased()).font(.caption).foregroundStyle(.groundGrey)
                 }
                 if PodcastExplicit.marks(show: s.explicit) {
                     ExplicitMark()
@@ -573,7 +578,7 @@ struct PodcastShowView: View {
                 .accessibilityIdentifier("show-cover")
         } lines: {
             if let author = liveShow?.author ?? catalogSeed?.author, !author.isEmpty {
-                Text(author).font(.subheadline).foregroundStyle(.secondary)
+                Text(author).font(.subheadline).foregroundStyle(.groundGrey)
             }
             // Provenance on the show page (origin-carried).
             if liveShow?.origin != nil { OriginCapsule() }
@@ -583,7 +588,7 @@ struct PodcastShowView: View {
                 if let description = liveShow?.description, !description.isEmpty {
                     Text(htmlPlainText(description))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.groundGrey)
                         .lineLimit(descriptionExpanded ? nil : 3)
                         .multilineTextAlignment(.leading)
                         .onTapGesture { withAnimation { descriptionExpanded.toggle() } }
@@ -592,6 +597,7 @@ struct PodcastShowView: View {
             }
         } actions: {
             VStack(spacing: 12) {
+                newestEpisodeButton
                 showLinks
                 subscriptionControl
                     .font(.subheadline)
@@ -617,6 +623,19 @@ struct PodcastShowView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This removes the podcast and its listening history from the server for everyone.")
+        }
+    }
+
+    /// Plays the newest episode, where it was left when it is begun. It is
+    /// gone once that episode is heard.
+    @ViewBuilder
+    private var newestEpisodeButton: some View {
+        if let show = liveShow,
+           let newest = PodcastEpisodeOrder.newestToHear(show, isPlayed: Self.isPlayed) {
+            DetailMainButton(title: String(localized: "Newest episode"), systemImage: "play.fill") {
+                Task { await playerCoordinator.open(item: newest) }
+            }
+            .accessibilityIdentifier("show-newest-episode")
         }
     }
 
@@ -707,7 +726,7 @@ struct PodcastShowView: View {
                     }
                 } else if available.isEmpty {
                     Text("All feed episodes are on the server.")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+                        .font(.footnote).foregroundStyle(.groundGrey).padding(.horizontal)
                 } else {
                     RowHeading.plain("Available episodes")
                     LazyVStack(spacing: 0) {
@@ -804,7 +823,7 @@ struct PodcastShowView: View {
                 .disabled(loadingHistory)
                 .padding(.horizontal)
                 if let historyResult {
-                    Text(historyResult).font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+                    Text(historyResult).font(.footnote).foregroundStyle(.groundGrey).padding(.horizontal)
                 }
             }
         }

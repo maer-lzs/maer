@@ -172,6 +172,9 @@ struct DetailMainButton: View {
             .padding(.vertical, 12)
             .foregroundStyle(.primary)
         }
+        // The style of the page would draw glyph and word in the area's
+        // colour, which does not read on the colour of every cover.
+        .buttonStyle(.plain)
         .modifier(AdaptiveGlassBackground(shape: Self.shape))
     }
 }

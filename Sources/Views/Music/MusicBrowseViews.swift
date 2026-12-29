@@ -245,6 +245,7 @@ struct MusicArtistView: View {
                 similarSection
         }
         .untitledDetailPage()
+        .coverGround(.cover(ArtistImagePolicy.rendered(serverImageURL: info?.imageURL, webImageURL: nil, webEnabled: false)))
         .task(id: artist.id) {
             await loadAlbums()
             let read = await music.artistInfo(artistId: artist.id)
@@ -309,7 +310,11 @@ struct MusicArtistView: View {
                             .frame(maxWidth: .infinity)
                             .coverCard()
                             .padding(.horizontal)
-                    } placeholder: { EmptyView() }
+                    } placeholder: {
+                        // An empty view never appears, and the load starts
+                        // with the appearance.
+                        Color.clear.frame(height: 1)
+                    }
                 }
             } lines: {
                 EmptyView()
@@ -317,7 +322,7 @@ struct MusicArtistView: View {
                 if let bio {
                     Text(bio)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.groundGrey)
                         .lineLimit(bioExpanded ? nil : 3)
                         .padding(.horizontal)
                         .onTapGesture { withAnimation { bioExpanded.toggle() } }
@@ -343,17 +348,17 @@ struct MusicArtistView: View {
                         HStack(spacing: 12) {
                             Text("\(index + 1)")
                                 .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.groundGrey)
                                 .frame(width: rankWidth, alignment: .trailing)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(entry.item.title).lineLimit(1)
                                 if let album = entry.albumName {
-                                    Text(album).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(album).font(.caption).foregroundStyle(.groundGrey).lineLimit(1)
                                 }
                             }
                             Spacer()
                             Image(systemName: "play.circle")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.groundGrey)
                         }
                         .padding(.horizontal)
                         .padding(.vertical, 6)
@@ -452,7 +457,7 @@ struct MusicPlaylistsView: View {
                     // A count the server did not state stays away instead
                     // of reading as an empty list.
                     if let count = source.songCount, count > 0 {
-                        Text("\(count)").foregroundStyle(.secondary)
+                        Text("\(count)").foregroundStyle(.groundGrey)
                     }
                 }
             }

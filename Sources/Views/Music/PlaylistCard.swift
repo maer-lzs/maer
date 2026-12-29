@@ -81,8 +81,8 @@ struct PlaylistCard: View {
     /// The playlist's most frequent artists as ONE truncating line
     /// (empty = no data → blank, height reserved so the card never jiggles).
     @State private var artistNames: [String] = []
-    /// The mixed card color comes from the BOTTOM (big) mosaic
-    /// cover. It borders the text block (color continuity).
+    /// The card's colour comes from the first cover, which every mosaic
+    /// draws at its bottom, where the text block begins.
     @StateObject private var colorLoader = CoverColorLoader()
     // EXACT height parity with the Featured-card anatomy.
     @ScaledMetric(relativeTo: .subheadline) private var pillReserve: CGFloat = 40
@@ -108,10 +108,8 @@ struct PlaylistCard: View {
         source.covers?() ?? coverURLs
     }
 
-    /// Deterministic per-id tint as the instant fallback; the extracted
-    /// bottom-cover color takes over once loaded.
     private var tint: Color {
-        colorLoader.hasAccent ? colorLoader.accent : PlaylistArtwork.color(for: source.id)
+        PlaylistArtwork.color(for: source.id, covers: colorLoader)
     }
 
     var body: some View {

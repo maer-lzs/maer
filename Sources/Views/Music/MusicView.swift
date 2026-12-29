@@ -562,7 +562,7 @@ struct AlbumCell: View {
                 // jump while scrolling).
                 Text(item.title).font(.subheadline)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
-                Text(item.author ?? " ").font(.caption).foregroundStyle(.secondary)
+                Text(item.author ?? " ").font(.caption).foregroundStyle(.groundGrey)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
             }
             .frame(width: width, alignment: .leading)

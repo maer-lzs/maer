@@ -33,21 +33,18 @@ struct RadioStationDetailView: View {
         // In a wide window the head stands beside the station's facts,
         // divided at the fold (`DetailScrollColumns`).
         DetailScrollColumns(spacing: 20) {
-            // In one column the station's picture is a wide banner across
-            // the page; in the leading column a square as large as the room
-            // allows.
+            // The logo as a square card on the page's ground, like an
+            // album's cover.
             DetailHeader(title: station.name, textInset: 16) { side in
                 RadioArtwork(stationID: station.id,
                              faviconURL: station.faviconURL.flatMap { URL(string: $0) },
                              name: station.name, countryCode: station.countryCode, homepage: station.homepage, stream: station.streamURL,
-                             isHero: true)
-                    .frame(maxWidth: side ?? .infinity)
-                    .frame(height: side ?? 220)
+                             isPage: true)
+                    .frame(width: side ?? 240, height: side ?? 240)
                     .coverCard()
-                    .padding(.horizontal, side == nil ? 16 : 0)
             } lines: {
                 if let sub = subtitle {
-                    Text(sub).font(.subheadline).foregroundStyle(.secondary)
+                    Text(sub).font(.subheadline).foregroundStyle(.groundGrey)
                 }
             } actions: {
                 stationControls
@@ -78,6 +75,7 @@ struct RadioStationDetailView: View {
             .frame(maxWidth: .infinity)
         }
         .untitledDetailPage()
+        .coverGround(.logo(station, area: MediaType.radio.tint.mix(with: .black, by: 0.4)))
         .pageActions("station-actions", shown: shareOffer != nil) {
             if let shareOffer { SharedLinkButton(offer: shareOffer, title: station.name) }
         }
@@ -181,7 +179,7 @@ struct RadioStationDetailView: View {
 
     private func factRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .top) {
-            Text(label).foregroundStyle(.secondary)
+            Text(label).foregroundStyle(.groundGrey)
             Spacer()
             Text(value).multilineTextAlignment(.trailing)
         }
@@ -221,7 +219,7 @@ struct RadioStationDetailView: View {
             .padding(.horizontal)
             if choosable {
                 Text("Applies the next time you play this station.")
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+                    .font(.caption).foregroundStyle(.groundGrey).padding(.horizontal)
             }
         }
     }
@@ -234,7 +232,7 @@ struct RadioStationDetailView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(stream.qualityLabel).foregroundStyle(.primary)
                 if !detail.isEmpty {
-                    Text(detail).font(.caption2).foregroundStyle(.secondary)
+                    Text(detail).font(.caption2).foregroundStyle(.groundGrey)
                 }
             }
             Spacer()

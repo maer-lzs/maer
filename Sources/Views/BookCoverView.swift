@@ -66,9 +66,9 @@ struct BookCoverView: View {
         .frame(width: size, height: size)
         .coverShape(asCard: asCard)
         // Finished books are visually "ticked off" in addition to the
-        // checkmark. Desaturated and slightly dimmed.
-        .saturation(progress?.countsAsFinished == true ? 0 : 1)
-        .opacity(progress?.countsAsFinished == true ? 0.55 : (unavailable ? 0.5 : 1))
+        // checkmark: a little paler, the picture stays recognisable.
+        .saturation(progress?.countsAsFinished == true ? FinishedCover.saturation : 1)
+        .opacity(unavailable ? 0.5 : (progress?.countsAsFinished == true ? FinishedCover.opacity : 1))
         // The one stack at the top right carries finished, availability and
         // the download state together, so no corner holds two marks over
         // each other. The bottom right keeps room for the install
@@ -99,6 +99,13 @@ struct BookCoverView: View {
                     .foregroundStyle(.secondary)
             )
     }
+}
+
+/// How pale the cover of a finished title stands, in one place; the mark on
+/// it and the word under it say the rest.
+nonisolated enum FinishedCover {
+    static let saturation = 0.7
+    static let opacity = 0.85
 }
 
 /// THE progress bar under a book's cover, in the grids and on the book

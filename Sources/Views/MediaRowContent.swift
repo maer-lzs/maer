@@ -82,7 +82,7 @@ struct MediaRowContent<CoverOverride: View>: View {
                 // weak scroll bump, Apple Forums 685461).
                 Text((eyebrow ?? " ").uppercased())
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.groundGrey)
                     .lineLimit(1, reservesSpace: true)
                 Text(title)
                     .font(.subheadline.weight(.medium))
@@ -96,13 +96,13 @@ struct MediaRowContent<CoverOverride: View>: View {
                     if showsPlayedCheck {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.groundGrey)
                     }
                     if showsOriginCapsule { OriginCapsule(compact: true) }
                     if let sourceCapsule { OriginCapsule(compact: true, text: sourceCapsule, systemImage: nil) }
                     Text(meta ?? " ")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.groundGrey)
                         .lineLimit(1, reservesSpace: true)
                 }
                 .padding(.top, 1)

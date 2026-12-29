@@ -38,6 +38,23 @@ every text size, and VoiceOver names it.
 episodes now stands at the top right, above the lock and every other mark, and
 it stays on small covers.
 
+**The books of an author, large and in a row.** The page of an author or a
+series now shows each book with a large cover, its title and the time left, one
+below the other, and several side by side on the iPad. Under the name you read
+how many there are and how many you finished. On an author's page the book you
+are listening to comes first; a series keeps its order. Books you finished are
+now only a little paler, so you still recognise their covers.
+
+**Pages take the colour of their cover.** Podcasts, albums, playlists, folders,
+artists, stations and series from the Internet Archive now fade from the colour
+of their picture, as books and episodes already did. A station shows its logo
+as a card, without the wide field of colour around it, and an artist's page
+shows the picture your server has.
+
+**The newest episode is one tap away.** The page of a podcast has a button that
+plays the newest episode, or goes on where you stopped in it. Once you have
+heard it, the button is gone.
+
 **Folders and playlists fill their picture.** With two covers a folder or a
 playlist showed an empty field. Now two covers share the picture and four stand
 as a grid, in the car too.

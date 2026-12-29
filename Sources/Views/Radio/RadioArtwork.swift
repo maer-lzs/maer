@@ -32,6 +32,9 @@ struct RadioArtwork: View {
     var stream: String? = nil
     /// Hero = the big player cover; otherwise a row/tile thumbnail.
     var isHero = false
+    /// The square of a station's own page, which a person opened: it asks
+    /// the network at once, as the hero does.
+    var isPage = false
     /// Card context. The tile frame (inset + material) stays
     /// for small tiles where it serves transparent PNGs, but on a featured
     /// card the surface runs to the card's edge and sits on the CARD's own
@@ -80,8 +83,8 @@ struct RadioArtwork: View {
         // keying on nil made every logo-less tile share one task identity.
         .task(id: stationID) {
             // A tile stays a moment before it asks the network
-            // (`TileDwell`); the hero is a page a person opened.
-            if isHero { await resolve() } else { await TileDwell.standing { await resolve() } }
+            // (`TileDwell`); a page a person opened asks at once.
+            if isHero || isPage { await resolve() } else { await TileDwell.standing { await resolve() } }
         }
     }
 
@@ -132,6 +135,21 @@ struct RadioArtwork: View {
         let value = RadioTileGround.luminance(of: image)
         luminanceCache.setObject(NSNumber(value: value), forKey: image)
         return value
+    }
+
+    /// The address of the picture a station's square ends on: the chain's
+    /// logo, else the catalog's icon. The card and the station's page take
+    /// their colour from it.
+    static func logoURL(of station: RadioStation) async -> URL? {
+        await RadioLogoService.shared.logoURL(
+            stationID: station.id, name: RadioMapping.displayName(station.name), countryCode: station.countryCode,
+            homepage: station.homepage, stream: station.streamURL)
+            ?? iconURL(of: station)
+    }
+
+    /// The icon the catalog names, where its service may be asked.
+    static func iconURL(of station: RadioStation) -> URL? {
+        station.faviconURL.flatMap { URL(string: $0) }.flatMap { RadioLogoService.mayLoad($0) ? $0 : nil }
     }
 
     /// Load order: **Wikidata P154 is the PRIMARY source on every

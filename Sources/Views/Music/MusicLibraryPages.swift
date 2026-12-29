@@ -246,13 +246,13 @@ struct MusicSongRow: View {
                         }
                         Text(entry.albumName ?? " ")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.groundGrey)
                             .lineLimit(1, reservesSpace: true)
                     }
                 }
                 Spacer()
                 Image(systemName: "play.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.groundGrey)
             }
             .padding(.horizontal)
             .padding(.vertical, 6)
@@ -1006,7 +1006,7 @@ struct MaerPlaylistPage: View {
                     Section {
                         Label { Text(verbatim: reason) } icon: { Image(systemName: "doc.on.doc") }
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.groundGrey)
                     }
                 }
                 // A title whose server is not set up here is hidden, not
@@ -1036,12 +1036,13 @@ struct MaerPlaylistPage: View {
                     Text(MaerPlaylistFooter.text(anyMusicServer: !PlaylistPresenter.servers(for: []).isEmpty,
                                                  routine: playlist.isRoutine))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.groundGrey)
                 }
             }
         }
         .environment(\.editMode, $editMode)
         .untitledDetailPage()
+        .coverGround(.list(playlist, id: playlistId, router: router))
         // The page's actions stand in one place, its menu; editing too.
         .pageActions("maer-playlist-actions") {
             Button {
@@ -1095,7 +1096,7 @@ struct MaerPlaylistPage: View {
                 .coverCard()
         } lines: {
             Text("\(PlaylistShown.entries(playlist.itemIds) { store.resolution(of: $0, in: playlist).reason }.count) tracks")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.groundGrey)
         } actions: {
             HStack(spacing: 12) {
                 DetailMainButton(title: String(localized: "Play"), systemImage: "play.fill") {

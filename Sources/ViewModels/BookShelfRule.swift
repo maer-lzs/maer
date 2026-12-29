@@ -10,11 +10,13 @@ nonisolated enum BookShelfRule {
     /// The books of an author with the ones being heard in front, the last
     /// heard first; the rest keeps its order.
     static func startedFirst(_ entries: [LibraryEntry]) -> [LibraryEntry] {
-        entries
+        let running = entries.filter { $0.progress?.isStarted == true }
+            .sorted { ($0.progress?.lastUpdate ?? 0) > ($1.progress?.lastUpdate ?? 0) }
+        return running + entries.filter { $0.progress?.isStarted != true }
     }
 
     static func finished(_ entries: [LibraryEntry]) -> Int {
-        0
+        entries.count { $0.progress?.countsAsFinished == true }
     }
 
     static let minSide: CGFloat = 280
@@ -23,7 +25,7 @@ nonisolated enum BookShelfRule {
 
     /// One book a row on a phone, more beside each other where they fit.
     static func columns(width: CGFloat) -> Int {
-        1
+        max(1, WholeNumber.of(Double((width - margin * 2 + spacing) / (minSide + spacing))) ?? 1)
     }
 
     static func side(width: CGFloat) -> CGFloat {

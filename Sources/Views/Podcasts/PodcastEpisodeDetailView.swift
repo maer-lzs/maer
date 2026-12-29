@@ -129,15 +129,7 @@ struct PodcastEpisodeDetailView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                stops: [
-                    .init(color: colorLoader.topAccent, location: 0.0),
-                    .init(color: colorLoader.topAccent.opacity(0.6), location: 0.35),
-                    .init(color: .black.opacity(0.85), location: 0.8)
-                ],
-                startPoint: .top, endPoint: .bottom
-            )
-            .ignoresSafeArea()
+            CoverGround(color: colorLoader.topAccent, whiteText: true)
 
             // In a wide window the head stands beside notes and chapters,
             // divided at the fold (`DetailScrollColumns`).

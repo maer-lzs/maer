@@ -16,7 +16,7 @@ struct PopularityBars: View {
         HStack(alignment: .bottom, spacing: height * 0.18) {
             ForEach(1...3, id: \.self) { step in
                 Capsule()
-                    .fill(step <= level ? AnyShapeStyle(.secondary) : AnyShapeStyle(.quaternary))
+                    .fill(step <= level ? AnyShapeStyle(.groundGrey) : AnyShapeStyle(.quaternary))
                     .frame(width: height * 0.28, height: height * CGFloat(step) / 3)
             }
         }
@@ -161,7 +161,7 @@ struct TrackRowLabel: View {
             // fold too).
             Text("\(number)")
                 .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.groundGrey)
                 .frame(width: numberWidth, alignment: .leading)
         case .cover(let url, let placeholder):
             CachedAsyncImage(url: url, useThumbnail: true) { image in
@@ -181,14 +181,14 @@ struct TrackRowLabel: View {
     @ViewBuilder private var secondLine: some View {
         if let unavailable {
             Text(verbatim: unavailable)
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.groundGrey)
         } else if origin != nil || artist != nil {
             HStack(spacing: 6) {
                 if let origin {
                     OriginCapsule(compact: true, text: origin, systemImage: nil)
                 }
                 if let artist {
-                    Text(verbatim: artist).font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: artist).font(.caption).foregroundStyle(.groundGrey)
                 }
             }
         }
@@ -204,7 +204,7 @@ struct TrackRowLabel: View {
             if let duration {
                 Text(duration)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.groundGrey)
             }
         }
     }
