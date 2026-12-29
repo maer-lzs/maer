@@ -144,8 +144,8 @@ final class PlayerCoordinator: ObservableObject {
     /// Set while the end of a title opens the next one, across the titles
     /// it skips (`advance(to:)`).
     @Published private(set) var isAdvancing = false
-    /// Titles whose stream failed before they played: the advance passes
-    /// them for the rest of the process, until the person opens one (that
+    /// Titles that did not open, or whose stream failed before they played:
+    /// the advance passes them for the rest of the process, until the person opens one (that
     /// one) or the network changes (all).
     private(set) var unstartable: Set<String> = []
     /// Orders of Up Next whose stream failed before they played. When the
@@ -1527,8 +1527,8 @@ final class PlayerCoordinator: ObservableObject {
     }
 
     /// Opens what the end of a title resolved. A title that does not start
-    /// ends nothing: its open said why, it leaves both lists and the
-    /// advance goes on to the one after it, at most `unstartedSkipLimit`
+    /// ends nothing: its open said why, it is passed (`passesUnopened`) and
+    /// the advance goes on to the one after it, at most `unstartedSkipLimit`
     /// in a row. Measured: one dead catalogue title ended a shuffle with
     /// seven titles left, and the mini player with it.
     private func advance(to first: LibraryItem) async {
@@ -1549,8 +1549,19 @@ final class PlayerCoordinator: ObservableObject {
                                return Self.started(item.id, activeBefore: before, activeAfter: self.activeItem?.id,
                                                    loading: self.isLoading, running: self.orders.running)
                            },
-                           leave: { self.leaveBothLists($0) },
+                           leave: { self.passesUnopened($0) },
                            after: { self.resolveAdvance(after: $0) })
+    }
+
+    /// A title the advance could not open. The server may answer again, so an
+    /// order the person placed stays in Up Next and is passed, as one whose
+    /// stream fails (`passesTheOrder`); a title its catalog no longer has, and
+    /// one of the playing list, leaves.
+    private func passesUnopened(_ id: String) {
+        guard orders.contains(id), !DeadCatalogItems.isDead(id) else { return leaveBothLists(id) }
+        unstartable.insert(id)
+        context.remove(id)
+        Logger.player.notice("ADVANCE passes item=\(id, privacy: .private(mask: .hash)): it did not open, it stays in Up Next")
     }
 
     /// The advance's walk, apart from the session so a witness can drive

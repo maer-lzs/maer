@@ -225,7 +225,7 @@ struct OvertakenOpenTests {
         #expect(coordinator.activeItem?.id == (meeting == .whileItLoads ? nil : ended), "the bar holds \(coordinator.activeItem?.id ?? "nothing")")
     }
 
-    @Test("a title that follows by itself and cannot be fetched leaves Up Next, and the next one starts")
+    @Test("a title that follows by itself and cannot be fetched is passed and stays in Up Next, and the next one starts")
     func aFailedFollowerGivesWay() async throws {
         let host = try TitleHost()
         defer { host.remove() }
@@ -235,7 +235,7 @@ struct OvertakenOpenTests {
         coordinator.viewModel?.onBookFinished?(ended)
         await eventually("the title after it is open") { coordinator.viewModel?.item?.id == after && !coordinator.isAdvancing }
         #expect(host.asked.contains(follower) && coordinator.activeItem?.id == after)
-        #expect(!coordinator.orders.contains(follower), "the title that failed stays in Up Next")
+        #expect(coordinator.orders.contains(follower), "the title that failed is gone from Up Next")
     }
 
     /// A title that stands, and two that wait in Up Next.
