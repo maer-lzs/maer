@@ -153,6 +153,14 @@ json.dump({"values": [{"enabledTests": [{"identifier": f"MaerTests/{s}/{c}()"} f
         echo "✘ Test run with $given tests in 1 suite failed after 0.1 seconds with 1 issue."
         echo "end 0 65" >> "$log"; exit 65
     fi
+    # With the file slow the cases say what they took: one the list names,
+    # one it does not, one of several arguments and a quick one.
+    if [ -f "$LAUF_STUB_DIR/slow" ]; then
+        echo "✔ Test \"$(sed -n '/^[^#]/{p;q;}' "$LAUF_STUB_DIR/slow")\" passed after 9.0 seconds."
+        echo "✔ Test \"a case that \\\"waits\\\" long\" passed after 4.2 seconds."
+        echo "✔ Test \"one of several\" with 3 test cases passed after 5.5 seconds."
+        echo "✔ Test \"a quick one\" passed after 2.9 seconds."
+    fi
     echo "✔ Test run with $given tests in 1 suite passed after 0.1 seconds."
     exit 0
 fi
@@ -3395,6 +3403,14 @@ if [ $rc_split = 0 ] && split_note | grep "laufzeiten=27,18.6 ergebnis=gruen" | 
     && [ ! -s "$STUB/booted" ]; then
     ok "193 a green split run built once, ran every suite once per runtime and writes the final note"
 else fail "193 a green split run built once, ran every suite once per runtime and writes the final note" "rc=$rc_split 27=$parts_27 18=$parts_18 booted=$(cat "$STUB/booted" 2>/dev/null) $out_split"; fi
+# A case over three seconds that the list does not name is said at the end,
+# and turns nothing red; each part says where its time went.
+clear_stub; afresh; cp scripts/lauf/langsame-faelle.txt "$STUB/slow"
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_way=$?
+if [ $rc_way = 0 ] && [ "$(echo "$said" | grep '^verteilt: neu ueber 3 s: ' | sed 's/.* s: //' | tr '\n' '|')" = 'one of several 5.5 s (18.6, 27)|a case that \"waits\" long 4.2 s (18.6, 27)|' ] \
+    && [ "$(echo "$said" | grep -cE '^verteilt: Teil [^ ]+: in den Faellen 22 s, im Lauf 0 s, im Aufruf [0-9]+ s$')" = 3 ]; then
+    ok "248 a new slow case is named at the end of a split run, and turns nothing red"
+else fail "248 a new slow case is named at the end of a split run, and turns nothing red" "rc=$rc_way $said"; fi
 clear_stub; afresh; echo open > open.txt
 out_split_dirty="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_dirty=$?; rm -f open.txt
 : > "$STUB/suites"
