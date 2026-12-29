@@ -35,6 +35,8 @@ extension SourceFences {
             let frames = ["FoldColumns {", "DetailListColumns {", "DetailScrollColumns("].map { count($0, page) }.reduce(0, +)
             if frames != 1 { found.append("\(frames) frames at the fold") }
             if count(".coverCard()", page) != 1 { found.append("the cover stands without the one card") }
+            if count(".coverGround(", page) + count("CoverGround(", page) == 0 { found.append("the page takes no ground from its cover") }
+            if count("LinearGradient(", page) > 0 { found.append("a ground of its own") }
             if count("untitledDetailPage()", page) != 1 { found.append("the page names itself in the top bar") }
             for (needle, what) in [("DetailHeader(title: nil", "the head goes unnamed"), ("EditButton()", "editing stands in the top bar"),
                                    (".borderedProminent", "a second form of the main button"), ("playCapsule", "the capsule as main button"),
@@ -54,6 +56,7 @@ extension SourceFences {
             Fence.eachFile(pages, offenders: [
                 show.replacing("DetailListColumns {", with: "VStack {"), show.replacing(".coverCard()", with: ""),
                 show.replacing(".untitledDetailPage()", with: ".navigationTitle(show.title)"),
+                show.replacing(".coverGround(", with: ".background("), show.appending("\nLinearGradient(colors: [])"),
                 show.appending("\nEditButton()"), show.appending("\n.buttonStyle(.borderedProminent)"),
             ], rule: Self.findings)
         }
@@ -86,7 +89,7 @@ extension SourceFences {
         /// one draws its own.
         static let stock: [String: (heads: Int, buttons: Int, links: Int)] = [
             "Sources/Views/BookDetailScreen.swift": (3, 2, 0), "Sources/Views/Music/MusicAlbumView.swift": (1, 2, 0),
-            "Sources/Views/Music/MusicBrowseViews.swift": (1, 0, 0), "Sources/Views/Podcasts/PodcastShowView.swift": (1, 0, 1),
+            "Sources/Views/Music/MusicBrowseViews.swift": (1, 0, 0), "Sources/Views/Podcasts/PodcastShowView.swift": (1, 1, 1),
             "Sources/Views/Podcasts/PodcastEpisodeDetailView.swift": (1, 1, 1), "Sources/Views/Radio/RadioStationDetailView.swift": (1, 1, 1),
             "Sources/Views/CatalogSourcePage.swift": (1, 1, 0), "Sources/Views/Music/MusicLibraryPages.swift": (1, 1, 0),
             folder: (1, 1, 0),

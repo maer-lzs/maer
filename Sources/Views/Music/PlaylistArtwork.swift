@@ -87,4 +87,11 @@ struct PlaylistArtwork: View {
     nonisolated static func color(for id: String) -> Color {
         Color(hue: StableHash.hue(for: id), saturation: 0.5, brightness: 0.55)
     }
+
+    /// THE colour of a list, on its card and on its page alike: the one of
+    /// its mosaic's first cover, and its own tint until that is there and
+    /// without a cover.
+    static func color(for id: String, covers loader: CoverColorLoader) -> Color {
+        loader.hasAccent ? loader.accent : color(for: id)
+    }
 }

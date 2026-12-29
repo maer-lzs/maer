@@ -24,6 +24,13 @@ enum PodcastEpisodeOrder {
         return PodcastWorkOrder.ordered(chronological) { $0.title }
     }
 
+    /// The episode of the button „Newest episode“: the newest by its date,
+    /// also where the page groups the parts of a work; none once it is
+    /// heard, and none in a show without episodes.
+    nonisolated static func newestToHear(_ show: PodcastShow, isPlayed: (LibraryItem) -> Bool) -> LibraryItem? {
+        ordered(show, newestFirst: false).first
+    }
+
     /// The mode a show's stored sort is read in, as its page reads it: a
     /// show on Audiobookshelf or followed here is a followed show, any
     /// other one is browsed.
