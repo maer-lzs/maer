@@ -4061,15 +4061,16 @@ elsewhere() { # <words>: a note of another machine at the first commit
         && git -c core.hooksPath=/dev/null push -q origin refs/notes/lauf:refs/notes/lauf 2>/dev/null ) || wrong="$wrong [the other machine did not send: $1]"
 }
 stamped_full senden 9.3; here_and_there || wrong="$wrong [the full run did not send]"
+noted="$(git rev-parse refs/notes/lauf)"; git update-ref -d refs/notes/lauf
+said="$(bash scripts/lauf.sh push zweig 2>&1)"; rc=$?
+{ [ $rc = 0 ] && here_and_there && [ "$(git ls-remote origin refs/heads/senden | cut -f1)" = "$(git rev-parse HEAD)" ]; } || wrong="$wrong [push: rc=$rc $said]"
+[ "$(git rev-parse -q --verify refs/notes/lauf)" ] || git update-ref refs/notes/lauf "$noted"
 elsewhere "lauf from=elsewhere"; change Sources/Models/PlaybackSkip.swift "// sent" "A correction beside another machine"; clear_stub
 said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?
 { [ $rc = 0 ] && here_and_there && notes_of HEAD | grep -q "art=korrektur" && notes_of "$BASE" | grep -q "from=elsewhere"; } || wrong="$wrong [beside: rc=$rc $said]"
 elsewhere "lauf from=again"; red_full senden-rot
 { here_and_there && notes_of HEAD | grep -q "ergebnis=rot" && notes_of "$BASE" | grep -q "from=again"; } || wrong="$wrong [red: $(notes_of HEAD)]"
-git checkout -q senden; noted="$(git rev-parse refs/notes/lauf)"; git update-ref -d refs/notes/lauf
-said="$(bash scripts/lauf.sh push zweig 2>&1)"; rc=$?
-{ [ $rc = 0 ] && here_and_there && [ "$(git ls-remote origin refs/heads/senden | cut -f1)" = "$(git rev-parse HEAD)" ]; } || wrong="$wrong [push: rc=$rc $said]"
-[ "$(git rev-parse -q --verify refs/notes/lauf)" ] || git update-ref refs/notes/lauf "$noted"
+git checkout -q senden
 change Sources/Models/PlaybackSkip.swift "// alone" "A correction without a server"; clear_stub; git remote set-url origin "$WORK/none.git"
 said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?; git remote set-url origin "$WORK/origin.git"
 { [ $rc = 0 ] && notes_of HEAD | grep -q "art=korrektur" && echo "$said" | grep -q "gingen nicht zum Server"; } || wrong="$wrong [alone: rc=$rc $said]"
