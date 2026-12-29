@@ -1,6 +1,6 @@
 # Changelog
 
-## v3.20 (Build 81)
+## v3.20 (Build 82)
 
 **Your listening time counts only what you heard.** Every jump and every start
 added up to a second to the statistics; now none does. What was counted before

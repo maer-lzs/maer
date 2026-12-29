@@ -18,7 +18,7 @@ Mär started as a private replacement for a client that regularly lost playback 
 
 ## Screenshots
 
-Version 3.20 (81) in the simulator, with real titles and covers. Books and music come from test servers (Audiobookshelf and Navidrome), podcasts and stations from public sources.
+Version 3.20 (82) in the simulator, with real titles and covers. Books and music come from test servers (Audiobookshelf and Navidrome), podcasts and stations from public sources.
 
 | Home | Audiobooks | Podcasts | Podcast page | Album |
 |---|---|---|---|---|
