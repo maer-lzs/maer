@@ -4076,25 +4076,26 @@ said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?; git remote set-url origin "
 { [ $rc = 0 ] && notes_of HEAD | grep -q "art=korrektur" && echo "$said" | grep -q "gingen nicht zum Server"; } || wrong="$wrong [alone: rc=$rc $said]"
 rules_verdict "261 a run sends its notes beside those of another machine, and a push takes them in"
 # 262. The last line of a note is the last word, so the notes of another
-# machine come in by their date: a green one from before does not cover the
-# red one of here, a red one from before does not hold the green one of here,
-# and a line both sides hold stands once.
+# machine come in by their date: a green one from before does not lift the
+# full run of here that blocks, a block from before does not hold the green
+# one of here, and a line both sides hold stands once.
 wrong=""
 far_note() { # <fields before the tree> [fields after the date]: from the other machine, at this commit, years ago
-    ( cd "$other" && git fetch -q "$REPO" HEAD && tree="$(git rev-parse 'FETCH_HEAD^{tree}')" && git fetch -q origin "+refs/notes/lauf:refs/notes/lauf" && git notes --ref=lauf append -m "lauf $1 baum=$tree datum=2020-01-01T10:00:00 $2" "$here" \
+    ( cd "$other" && git fetch -q "$REPO" HEAD && tree="$(git rev-parse 'FETCH_HEAD^{tree}')" && git fetch -q origin "+refs/notes/lauf:refs/notes/lauf" && git notes --ref=lauf append -m "lauf $1 baum=$tree datum=2020-01-01T10:00:00${2:+ $2}" "$here" \
         && git -c core.hooksPath=/dev/null push -q origin refs/notes/lauf:refs/notes/lauf ) >/dev/null 2>&1 || wrong="$wrong [the other machine did not send: $1]"
 }
-taken_in() { # <what> <end of nachtrag>: a push takes the notes in, whatever it says itself, and nachtrag asks the last word
+taken_in() { # <what> <end of nachtrag> [its words]: a push takes the notes in, whatever it says itself, and nachtrag asks the last word
     said="$(bash scripts/lauf.sh push zweig 2>&1)"; notes_of HEAD | grep -q "datum=2020" || wrong="$wrong [$1: not taken in: $said]"
     [ "$(notes_of HEAD | grep '^lauf ' | head -1 | grep -c 'datum=2020')" = 1 ] || wrong="$wrong [$1: the old line is not the first: $(notes_of HEAD)]"
     [ -z "$(notes_of HEAD | grep . | sort | uniq -d)" ] || wrong="$wrong [$1: a line stands twice: $(notes_of HEAD)]"
     said="$(bash scripts/lauf.sh nachtrag 2>&1)"; rc=$?
-    [ $rc = "$2" ] || wrong="$wrong [$1: nachtrag rc=$rc $said]"
+    { [ $rc = "$2" ] && echo "$said" | grep -q "${3:-}"; } || wrong="$wrong [$1: nachtrag rc=$rc $said]"
 }
-git remote set-url origin "$WORK/none.git"; red_full wort-rot; git remote set-url origin "$WORK/origin.git"; here="$(git rev-parse HEAD)"
-far_note "art=abschluss laufzeiten=27,18.6 ergebnis=gruen" "zaeune=7 regeln=7"; clear_stub; taken_in "an old green" 1
+fresh_branch wort-rot; git commit -q --no-verify --allow-empty -m "A commit whose full run was cut short"; here="$(git rev-parse HEAD)"
+git notes --ref=lauf append -m "lauf art=sperre laufzeiten=27,18.6 ergebnis=rot baum=$(git rev-parse 'HEAD^{tree}') datum=$(date +%Y-%m-%dT%H:%M:%S)" HEAD 2>/dev/null
+far_note "art=abschluss laufzeiten=27,18.6 ergebnis=gruen" "zaeune=7 regeln=7"; clear_stub; taken_in "an old green" 1 "(gesperrt)"
 stamped_full wort-gruen 9.4; here="$(git rev-parse HEAD)"
-far_note "art=grundlage laufzeiten=27,18.6 ergebnis=rot" "gelaufen=27:4,18.6:4 rote=MaerTests/AlphaTests"
+far_note "art=sperre laufzeiten=27,18.6 ergebnis=rot"
 git notes --ref=lauf append -m "lauf here=too datum=$(date +%Y-%m-%dT%H:%M:%S)" HEAD 2>/dev/null; clear_stub; taken_in "an old red" 0
 rules_verdict "262 the notes of another machine come in by their date, each line once"
 git checkout -q dev; git branch -q -D ohne-ton senden senden-rot wort-rot wort-gruen; restore_dev; git fetch -q origin
