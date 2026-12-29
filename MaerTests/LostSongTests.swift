@@ -390,6 +390,45 @@ struct LostSongTests {
         #expect(list.coordinator.orders.ids == Array(list.songs.dropFirst()), "Up Next lost \(4 - list.coordinator.orders.ids.count) songs")
     }
 
+    nonisolated enum Before: CaseIterable, Sendable { case theTitleEnds, theSongIsLost }
+
+    @Test("songs of Up Next their server does not open are passed and stay in the list, behind a title that ended and behind a lost song", .ownStores,
+          arguments: Before.allCases)
+    func aRefusedOrderStays(_ before: Before) async throws {
+        let list = try List(5, lost: before == .theSongIsLost ? [1: .gone, 2: .refused, 3: .refused] : [1: .refused, 2: .refused])
+        defer { list.end() }
+        let refused = before == .theSongIsLost ? [1, 2, 3] : [1, 2]
+        let next = refused.count + 1
+        list.songs[1...next].forEach { list.coordinator.orders.playLast($0) }
+        await Reachability.$assumed.withValue(true) {
+            await list.coordinator.open(item: TitleHost.item(list.songs[0]))
+            list.coordinator.viewModel?.onBookFinished?(list.songs[0])
+            await eventually("the song behind them stands in the player") { list.stands == next && !list.coordinator.isChangingTitle }
+        }
+        #expect(list.stands == next, "song \(list.stands ?? -1) stands in the player")
+        #expect(refused.allSatisfy { list.coordinator.orders.ids.contains(list.songs[$0]) }, "Up Next lost songs: \(list.coordinator.orders.ids.count) are left")
+        #expect(list.host.asked.filter { $0 == list.songs[2] }.count == 1, "a song that did not open was asked again at once")
+    }
+
+    @Test("a title its catalog no longer has leaves Up Next as before, and a refused song of a playing list leaves that list", .ownStores)
+    func whatIsGoneLeaves() async throws {
+        let list = try List(3, lost: [1: .refused])
+        defer { list.end() }
+        let dead = "ia:gone-\(UUID().uuidString)"
+        list.host.refuses.insert(dead)
+        DeadCatalogItems.note(.dead, for: dead)
+        try #require(FreeCatalog.isCatalogId(dead) && DeadCatalogItems.isDead(dead), "the precondition: the catalog said that it is gone")
+        await list.plays()
+        try #require(list.stands == 0, "the precondition: the first song stands in the player")
+        list.coordinator.orders.playLast(dead)
+        await Reachability.$assumed.withValue(true) {
+            list.coordinator.viewModel?.onBookFinished?(list.songs[0])
+            await eventually("the third song stands in the player") { list.stands == 2 && !list.coordinator.isChangingTitle }
+        }
+        #expect(!list.coordinator.orders.ids.contains(dead), "a title that is gone for good stays in Up Next")
+        #expect(!list.coordinator.context.ids.contains(list.songs[1]))
+    }
+
     @Test("without a network the list stays at its song")
     func aListWithoutANetworkStays() async throws {
         let list = try List(3, lost: [0: .gone])
