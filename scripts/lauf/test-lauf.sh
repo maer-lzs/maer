@@ -456,7 +456,8 @@ export LAUF_TOP="$STUB/top" LAUF_MEMORY_PRESSURE="$STUB/memory_pressure"
 export LAUF_SWIFT="$STUB/swift" LAUF_XCODEBUILD="$STUB/xcodebuild" LAUF_SIMCTL="$STUB/simctl" LAUF_SYSCTL="$STUB/sysctl" LAUF_STUB_DIR="$STUB"
 export LAUF_ABLAGE="$DEV/ablage" LAUF_BAU="$DEV/bau" LAUF_TEMP_ROOTS="$TEMP/" LAUF_MIN_GB=0
 export LAUF_WARTE_S=4 LAUF_TICK_S=1
-export LAUF_SIM_DEVICES="$DEV/devices" LAUF_STILLES_GERAET=Witness_Silent_UID
+export LAUF_SIM_DEVICES="$DEV/devices" LAUF_STILLES_GERAET=Witness_Silent_UID LAUF_STILLER_TREIBER="$DEV/silent.driver"
+mkdir -p "$LAUF_STILLER_TREIBER"
 export LAUF_ARCHIVE="$DEV/archives"
 # The copied hooks read the list of names and the shapes of a decision from
 # the fences of the real tree; without the second every push of a witness
@@ -4040,6 +4041,40 @@ for bench in green red; do
     else { [ $rc = 1 ] && [ $rc_push != 0 ] && [ "$lines" = "abschluss:gruen pruefstand:rot " ] && echo "$push" | grep -q "Pruefstaende der Skripte sind rot: a_red_case_of_lauf\|Pruefstaende der Skripte sind rot: a red case of lauf"; } || wrong="$wrong [red: rc=$rc push=$rc_push $lines $said $push]"; fi
 done
 rules_verdict "258 the testbeds hold no note of the app, and red ones hold their scripts"
+# 260. A machine without the driver of the silent device starts nothing: no
+# build and no simulator, for the split run and for the selection.
+wrong=""; stamped_full ohne-ton 9.2; change Sources/Models/PlaybackSkip.swift "// quiet" "A change before a machine without the driver"
+for way in verteilt auswahl; do
+    clear_stub; said="$(LAUF_STILLER_TREIBER="$DEV/none.driver" bash scripts/lauf.sh $way 2>&1)"; rc=$?
+    { [ $rc = 2 ] && [ ! -e "$STUB/xcodebuild.log" ] && ! grep -q '^boot' "$STUB/simctl.log" 2>/dev/null && echo "$said" | grep -q "stille Geraet fehlt.*none.driver"; } || wrong="$wrong [$way: rc=$rc $(ls "$STUB") $said]"
+done
+rules_verdict "260 without the driver of the silent device no run starts"
+# 261. The runs that measure the app send their notes themselves, green and
+# red, beside the ones another machine left on the server meanwhile; a push
+# takes the ones of the server in. A server out of reach leaves the run and
+# its note as they are, and says so.
+wrong=""; here_and_there() { [ "$(git ls-remote origin refs/notes/lauf | cut -f1)" = "$(git rev-parse refs/notes/lauf)" ]; }
+other="$WORK/other"; git clone -q "$WORK/origin.git" "$other" 2>/dev/null
+( cd "$other"; git config user.email w@example.org; git config user.name w ) || wrong="$wrong [no second machine]"
+elsewhere() { # <words>: a note of another machine at the first commit
+    ( cd "$other" && git fetch -q origin "+refs/notes/lauf:refs/notes/lauf" 2>/dev/null; git notes --ref=lauf append -m "$1" "$BASE" 2>/dev/null \
+        && git -c core.hooksPath=/dev/null push -q origin refs/notes/lauf:refs/notes/lauf 2>/dev/null ) || wrong="$wrong [the other machine did not send: $1]"
+}
+stamped_full senden 9.3; here_and_there || wrong="$wrong [the full run did not send]"
+elsewhere "lauf from=elsewhere"; change Sources/Models/PlaybackSkip.swift "// sent" "A correction beside another machine"; clear_stub
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?
+{ [ $rc = 0 ] && here_and_there && notes_of HEAD | grep -q "art=korrektur" && notes_of "$BASE" | grep -q "from=elsewhere"; } || wrong="$wrong [beside: rc=$rc $said]"
+elsewhere "lauf from=again"; red_full senden-rot
+{ here_and_there && notes_of HEAD | grep -q "ergebnis=rot" && notes_of "$BASE" | grep -q "from=again"; } || wrong="$wrong [red: $(notes_of HEAD)]"
+git checkout -q senden; noted="$(git rev-parse refs/notes/lauf)"; git update-ref -d refs/notes/lauf
+said="$(bash scripts/lauf.sh push zweig 2>&1)"; rc=$?
+{ [ $rc = 0 ] && here_and_there && [ "$(git ls-remote origin refs/heads/senden | cut -f1)" = "$(git rev-parse HEAD)" ]; } || wrong="$wrong [push: rc=$rc $said]"
+[ "$(git rev-parse -q --verify refs/notes/lauf)" ] || git update-ref refs/notes/lauf "$noted"
+change Sources/Models/PlaybackSkip.swift "// alone" "A correction without a server"; clear_stub; git remote set-url origin "$WORK/none.git"
+said="$(bash scripts/lauf.sh verteilt 2>&1)"; rc=$?; git remote set-url origin "$WORK/origin.git"
+{ [ $rc = 0 ] && notes_of HEAD | grep -q "art=korrektur" && echo "$said" | grep -q "gingen nicht zum Server"; } || wrong="$wrong [alone: rc=$rc $said]"
+rules_verdict "261 a run sends its notes beside those of another machine, and a push takes them in"
+git checkout -q dev; git branch -q -D ohne-ton senden senden-rot; restore_dev; git fetch -q origin
 git checkout -q dev; git branch -q -D einmal einmal-fremd einmal-rot einmal-bekannt vorher-gesagt bett-green bett-red; restore_dev; reset_base; all_suites
 
 unset LAUF_SIMS_27 LAUF_SIMS_18
