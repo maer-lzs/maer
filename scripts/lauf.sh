@@ -83,9 +83,10 @@
 # Every run: at least LAUF_MIN_GB GiB free (25), waits while a foreign simulator
 # is booted, no parallel testing, nice 10 for xcodebuild and the processes of
 # its simulator, no access file, the store of the run
-# removed afterwards (green, red or aborted), the build state kept. The full
-# and the final run wait for a quiet machine: at least 50 % CPU free over
-# 120 s and at least 20 % memory free; the load stands in the note only.
+# removed afterwards (green, red or aborted), the build state kept. No run
+# waits for a quiet machine: the full and the final run measure the free CPU,
+# the free memory and the load once and carry them in the note, so a red can
+# be weighed; nachlauf asks a red again that only the load made.
 # A suite asked for by name that did not run is named and the run is not
 # green: a wrong name, or a suite inside another one, runs nothing without a
 # word. A simulator that does not boot, or does not start the app, gets one
@@ -116,9 +117,6 @@ SYSCTL="${LAUF_SYSCTL:-sysctl}"
 TOP="${LAUF_TOP:-top}"
 MEMORY_PRESSURE="${LAUF_MEMORY_PRESSURE:-memory_pressure}"
 MIN_GB="${LAUF_MIN_GB:-25}"
-FENSTER_S="${LAUF_FENSTER_S:-120}"
-CPU_FREI_MIN="${LAUF_CPU_FREI:-50}"
-SPEICHER_FREI_MIN="${LAUF_SPEICHER_FREI:-20}"
 ABLAGE_ROOT="${LAUF_ABLAGE:-$HOME/Developer/maer-lauf/ablage}"
 BAU_ROOT="${LAUF_BAU:-$HOME/Developer/maer-lauf/bau}"
 TEMP_ROOTS="${LAUF_TEMP_ROOTS:-/private/tmp/ /tmp/ /private/var/folders/ /var/folders/}"
@@ -204,11 +202,11 @@ for devices in json.load(sys.stdin)['devices'].values():
 # (16,83); the note keeps a dot.
 load_now() { $SYSCTL -n vm.loadavg | LC_ALL=C awk '{print $2}' | tr , .; }
 
-# The free CPU in whole percent over the window: top takes two samples
-# FENSTER_S apart, the second averages the window; the first counts since
-# the boot and is not read. -1 when top answers nothing.
+# The free CPU in whole percent: top takes two samples a second apart, the
+# second averages that second; the first counts since the boot and is not
+# read. -1 when top answers nothing.
 cpu_free() {
-    $TOP -l 2 -n 0 -s "$FENSTER_S" 2>/dev/null | LC_ALL=C awk '/CPU usage/ { v = $7 }
+    $TOP -l 2 -n 0 -s 1 2>/dev/null | LC_ALL=C awk '/CPU usage/ { v = $7 }
         END { sub(/%/, "", v); sub(/,/, ".", v); if (v == "") print -1; else print int(v) }'
 }
 # The free memory in whole percent, as memory_pressure prints it; -1 when it
@@ -218,25 +216,17 @@ memory_free() {
         END { sub(/%/, "", v); if (v == "") print -1; else print int(v) }'
 }
 
-# Waits while the machine is loud: less than CPU_FREI_MIN percent CPU free
-# over the window, or less than SPEICHER_FREI_MIN percent memory free. Stops
-# with both measured once the wait is over. A run under heavy load measures
-# nothing, red or green. The space is held before, by space().
-wait_for_quiet() {
-    local start=$SECONDS waited said="" cpu mem load state when="${1:-}"
-    while :; do
-        cpu="$(cpu_free)"; mem="$(memory_free)"; load="$(load_now)"
-        if [ "$cpu" -ge "$CPU_FREI_MIN" ] && [ "$mem" -ge "$SPEICHER_FREI_MIN" ]; then
-            [ -z "$when" ] && LOAD_START="$load"
-            return 0
-        fi
-        waited=$((SECONDS - start))
-        state="CPU frei $cpu % ueber $FENSTER_S s (verlangt $CPU_FREI_MIN), Speicher frei $mem % (verlangt $SPEICHER_FREI_MIN), Last $load"
-        [ "$waited" -ge "$WARTE_S" ] && stop "die Maschine ist laut${when:+ $when}: $state, Abbruch nach $waited s" 5
-        [ -z "$said" ] && { say "die Maschine ist laut: $state, ich warte"; said=1; }
-        sleep "$TICK_S"
-    done
+# Measures the machine once at the start of a run, says it and keeps it for the
+# note. It holds nothing up and stops nothing.
+machine_now() {
+    CPU_START="$(cpu_free)"; MEMORY_START="$(memory_free)"; LOAD_START="$(load_now)"
+    say "die Maschine am Start: CPU frei $CPU_START %, Speicher frei $MEMORY_START %, Last $LOAD_START"
 }
+# The fields of the note with what machine_now measured; none without it.
+machine_fields() {
+    [ -z "$LOAD_START" ] || echo "cpu_frei=$CPU_START speicher_frei=$MEMORY_START last_beginn=$LOAD_START last_ende=$(load_now)"
+}
+CPU_START=""; MEMORY_START=""
 LOAD_START=""
 
 # The runtime of a simulator, as its key in the list of devices.
@@ -919,9 +909,10 @@ note_head() { note_at HEAD "$@"; }
 # were all green and that stopped only afterwards is a ground without a red
 # case (ergebnis=offen, rote=keine). <what rote.py read>
 note_full_red() {
-    local how=rot
+    local how=rot machine
     case "$1" in *" rote=keine") how=offen;; esac
-    note_head "art=grundlage laufzeiten=27,18.6 ergebnis=$how" "$1"
+    machine="$(machine_fields)"
+    note_head "art=grundlage laufzeiten=27,18.6 ergebnis=$how" "${machine:+$machine }$1"
 }
 # The same for verteilt, from its lines, what it kept and the logs of its red
 # parts.
@@ -944,7 +935,7 @@ note_second_red() { # <cases on 27>
 # A full run that was red, or whose suite did not come to its end, and that
 # left no ground blocks (art=sperre): nachlauf does not reach past it for an
 # older one, whose selection need not hold what was red here. Only once a case
-# began: a halt before the first one (space, build, a loud Mac) blocks
+# began: a halt before the first one (space, build) blocks
 # nothing. The next whole run at this commit or a later one lifts it.
 block_ground() { # <log>...
     grep -qE '(◇|✔|✘|➜) Test ("|[A-Za-z_`]+[^ ]*\()' "$@" 2>/dev/null || return 0
@@ -1231,7 +1222,7 @@ write_note() {
     [ -n "$RED_BEFORE" ] && more="vorher_rot=$RED_BEFORE"
     [ -n "$BENCH_NOTE" ] && more="${more:+$more }pruefstaende=$BENCH_NOTE"
     [ -n "$FENCES_RAN" ] && more="${more:+$more }zaeune=$FENCES_RAN regeln=$RULES_RAN"
-    [ -n "$LOAD_START" ] && more="${more:+$more }last_beginn=$LOAD_START last_ende=$(load_now)"
+    [ -n "$LOAD_START" ] && more="${more:+$more }$(machine_fields)"
     [ -n "$FULL_RUN" ] && more="${more:+$more }seit=$SINCE voll=$FULL_RUN rote=${RED_CASES:-keine} auswahl=$CHOSEN"
     note_head "art=$1 laufzeiten=$2 ergebnis=gruen" "$more"
 }
@@ -1613,7 +1604,7 @@ auswahl|voll)
         note_measured auswahl keine
         exit 0
     fi
-    [ "$kind" = voll ] && wait_for_quiet
+    [ "$kind" = voll ] && machine_now
     wait_for_foreign "$SIM_ARBEIT"
     silence "$SIM_ARBEIT"
     # git: without a base both testbeds run.
@@ -1669,7 +1660,7 @@ abschluss)
     packages_or_stop
     release_keys_witness
     release_symbols
-    wait_for_quiet
+    machine_now
     for pair in "27:$SIM_27_NAME" "18.6:$SIM_18_NAME"; do
         runtime="${pair%%:*}"; name="${pair#*:}"
         udid="$(sim_id "$name")" || stop "kein Simulator $name; einmal anlegen mit simctl create" 2
@@ -1690,10 +1681,6 @@ abschluss)
             silence "$udid"
             boot_sim "$udid" || boot_again "$udid" "$name"
         fi
-        # The boot drives the load far up for minutes, and a start of the app
-        # in that window can fail; xcodebuild starts the app only once it is
-        # quiet.
-        wait_for_quiet "nach dem Booten von $name"
         say "voller Lauf auf $runtime ($name)"
         # The run boots the simulator itself, so it shuts it down again,
         # green or red: the next one would wait for it as foreign.
@@ -1800,7 +1787,7 @@ verteilt)
     packages_or_stop
     release_keys_witness
     release_symbols
-    LOAD_START="$(load_now)"
+    machine_now
     ids_27=""; ids_18=""
     for name in $SIMS_27; do udid="$(sim_id "$name")" || stop "kein Simulator $name" 2; ids_27="$ids_27 $udid"; done
     for name in $SIMS_18; do udid="$(sim_id "$name")" || stop "kein Simulator $name" 2; ids_18="$ids_18 $udid"; done
@@ -1828,9 +1815,6 @@ verteilt)
         reset_app "$udid" "$udid"
     done
     say "gebaut und $(echo $BOOTED_SIM | wc -w | tr -d ' ') Simulatoren bereit nach $SECONDS s"
-    # The boots drive the load for a while; under it cases fail and the
-    # system's own services do not answer.
-    FENSTER_S="${LAUF_FENSTER_S:-30}" wait_for_quiet "nach dem Booten"
     still_measured || stop "der Baum hat sich waehrend des Baus geaendert: kein Vermerk" 1
     if [ "$kind" = nachlauf ]; then only="$STORE/suiten.txt"; printf '%s\n' "${args[@]#-only-testing:}" > "$only"; else SUITE_RUNS=1; fi
     LAUF_SUITEN="$only" python3 -I "$ROOT_OF_SCRIPT/lauf/verteilt.py" "$BAU_ROOT/verteilt/Build/Products" "$STORE" "$BAU_ROOT/dauern.json" \
@@ -2018,7 +2002,7 @@ wiederhole)
     else
         packages_or_stop
     fi
-    wait_for_quiet
+    machine_now
     wait_for_foreign "$SIM_ARBEIT"
     silence "$SIM_ARBEIT"
     run_tests "$SIM_ARBEIT" "-only-testing:MaerTests/$target" -test-iterations "$count"; rc=$?
