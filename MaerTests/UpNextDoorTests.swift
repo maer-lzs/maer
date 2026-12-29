@@ -62,6 +62,20 @@ struct UpNextDoorTests {
         #expect(coordinator.loadError == (downloaded ? nil : String(localized: "Not available offline")))
     }
 
+    @Test("songs that come after their server was left do not join the queue, and nothing is said of an empty playlist; those of another server do")
+    func aServerLeftMeanwhile() async {
+        AppStorageKeys.subsonicServerURLValue = "https://one.example"
+        AppStorageKeys.subsonicUsernameValue = "anna"
+        let queue = Self.queue(waiting: ["book-1"])
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        await UpNextDoor.add(["sub:playlist:p", "jf:playlist:p"], next: false, in: queue, isOnline: true, coordinator: coordinator, server: { id in
+            AppStorageKeys.subsonicServerURLValue = "https://two.example"
+            return .songs(Self.songs(id.hasPrefix("sub") ? "sub" : "jf", 2))
+        })
+        #expect(queue.ids == ["book-1", "jf:song:0", "jf:song:1"], "the songs of the server left wait in the queue")
+        #expect(coordinator.loadError == nil)
+    }
+
     @Test("a playlist of thousands of songs changes the queue once, each song standing once", arguments: [true, false])
     func aLongListIsOneChange(next: Bool) async {
         let queue = Self.queue(waiting: ["book-1", "sub:song:7"])

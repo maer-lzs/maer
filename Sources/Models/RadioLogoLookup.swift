@@ -96,6 +96,10 @@ nonisolated enum RadioLogoLookup {
         return nil
     }
 
+    /// Whether an entity states its countries and the station's is none of
+    /// them: two countries can have a station of one name.
+    static func isAbroad(entityData data: Data, entity: String, countryCode: String?) -> Bool { false }
+
     /// The file-level witness, on the runtime stage that PERSISTS: the P154
     /// file must carry the
     /// matched label. "Reset Media.svg" does not carry "Reshet", and a

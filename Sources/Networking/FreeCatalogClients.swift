@@ -185,6 +185,13 @@ nonisolated enum CatalogShelfSource {
         case unsupported
     }
 
+    /// A page of a Gutenberg shelf on which one topic failed beside others
+    /// that answered: the books that came, and why the page is not whole.
+    struct PartialPage: Error {
+        let books: [GutenbergClient.Book]
+        let cause: any Error
+    }
+
     /// What a shelf query answered, in the ONE shape the day store keeps.
     /// Two kinds of stock behind it, so both lists are optional and only the
     /// one the source serves is filled.

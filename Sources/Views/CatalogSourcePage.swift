@@ -800,6 +800,8 @@ struct CatalogShelfPage: View {
     @ObservedObject var stockService = CatalogStockService.shared
     /// Who answers for the shelves of archive.org; a witness hands in its own.
     var ask = CatalogShelfSource.network
+    /// Who answers for the topics of Gutenberg; a witness hands in its own.
+    var askTopic = CatalogShelfSource.gutendex
     private let switches = CatalogSourceSwitches()
     private var sourceIsOn: Bool { switches.isOn(source) }
 
@@ -892,7 +894,7 @@ struct CatalogShelfPage: View {
                     source: source, shelf: shelfKey, languages: SuggestionLanguages.current(),
                     rows: pageSize, page: page,
                     keptStock: await stockService.awaitStock(source.rawValue),
-                    keptIndex: stockService.index(source.rawValue), ask: ask) {
+                    keptIndex: stockService.index(source.rawValue), askTopic: askTopic, ask: ask) {
                 case .archive(let docs, _):
                     rawCount = docs.count
                     // Same gate as the row: de-duplication + denylist,

@@ -149,6 +149,19 @@ struct GPodderNextcloudTests {
         }
     }
 
+    @Test("the refusal of a password that was replaced meanwhile says nothing about the new one; the one of the password in use is kept",
+          arguments: ["gp-value-8", "gp-value-7"])
+    func aLateRefusalLeavesTheNewSignIn(inUse: String) async throws {
+        let host = try await NextcloudHost.start(.init(taken: "gp-value-8"))
+        defer { host.stop() }
+        host.signIn()
+        AppStorageKeys.setGpodderPassword(inUse)
+        try await client(host, password: "gp-value-8", byPerson: true).login()
+        await #expect(throws: GPodderError.self) { _ = try await client(host).subscriptions() }
+        try #require(host.now.refusals == 1, "the precondition: the server refused the password before")
+        #expect(GPodderClient.isRefused(client(host).config) == (inUse == "gp-value-7"))
+    }
+
     @Test("a disabled account is called so and no wrong password, also where the server is asked for the first time", arguments: [true, false])
     func aDisabledAccount(isKnown: Bool) async throws {
         let host = try await NextcloudHost.start()

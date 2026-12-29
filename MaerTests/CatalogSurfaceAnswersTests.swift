@@ -337,6 +337,34 @@ struct CatalogSurfaceAnswersTests {
         }
     }
 
+    /// The last tile asks for more once it appears, so the page goes on by itself.
+    @Test("a Gutenberg shelf on whose page one topic failed shows the books that came, does not end there and asks the same page again")
+    func aPartialPageIsAskedAgain() async throws {
+        let own = try OwnStockService()
+        defer { own.remove() }
+        AppStorageKeys.store.set(true, forKey: ExternalSources.gutenberg.storageKey)
+        let key = try #require(CatalogGenreAxis.librivoxShelves.map(\.key).first { CatalogGenreAxis.subjects(forShelf: $0).count > 2 })
+        let failing = CatalogGenreAxis.subjects(forShelf: key)[0]
+        let pages = Mutex<[Int]>([])
+        let page = CatalogShelfPage(source: .gutenberg, shelfKey: key, playerCoordinator: Self.coordinator(),
+                                    stockService: own.service, askTopic: { topic, page in
+            if topic == failing {
+                let asked = pages.withLock { $0.append(page); return $0.count }
+                if asked == 1 { throw W.offline }
+                return ([], nil)
+            }
+            let book = GutenbergClient.Book(id: 900_001, title: "Work", authors: nil, languages: ["en"],
+                                            formats: ["audio/mpeg": "https://www.gutenberg.org/files/900001/mp3/900001-01.mp3",
+                                                      "image/jpeg": "https://www.gutenberg.org/cache/epub/900001/pg900001.cover.medium.jpg"],
+                                            subjects: nil)
+            return (page == 1 ? [book] : [], nil)
+        })
+        let shown = ViewWindow(NavigationStack { page }, size: CGSize(width: 390, height: 800))
+        defer { shown.close() }
+        await eventually("the topic that failed is asked again") { pages.withLock { $0.count } > 1 }
+        #expect(pages.withLock { Array($0.prefix(2)) } == [1, 1], "the books of the failed topic are passed over")
+    }
+
     // MARK: A source that is off, and measures that follow the text size
 
     @Test("a title whose source is switched off says so and offers no retry; any other failure keeps its retry")

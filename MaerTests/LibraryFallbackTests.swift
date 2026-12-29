@@ -133,6 +133,29 @@ struct LibraryFallbackTests {
         #expect(shown(model) == ["b2"] && model.errorMessage == nil)
     }
 
+    @Test("after a load that failed, the return to the app loads the list, and the page says nothing any more: at a start over the kept books, and after another library was chosen without a network",
+          arguments: [true, false])
+    func aReturnLoadsWhatFailed(atStart: Bool) async throws {
+        AppStorageKeys.set("one", for: AppStorageKeys.selectedLibraryId)
+        let database = OwnDatabase.make()
+        try await Self.keep(["b1"], of: "one", in: database)
+        let provider = MockProvider()
+        provider.itemsByLibrary = ["one": ["b1", "b2"].map(Self.item), "two": [Self.item("b2")]]
+        let model = LibraryViewModel(provider: provider, database: database)
+        if !atStart {
+            await model.loadLibrary()
+            await model._testAwaitCacheWrite()
+            AppStorageKeys.set("two", for: AppStorageKeys.selectedLibraryId)
+        }
+        provider.listFailure = atStart ? ListNotRead() : URLError(.notConnectedToInternet)
+        await model.loadLibrary()
+        try #require(shown(model) == (atStart ? ["b1"] : []) && model.errorMessage != nil, "the precondition: the load failed")
+        provider.listFailure = nil
+        await model.refreshProgress()
+        #expect(shown(model) == (atStart ? ["b1", "b2"] : ["b2"]), "the page stays on what the failed load left")
+        #expect(model.errorMessage == nil, "the page still says \(model.errorMessage ?? "-")")
+    }
+
     /// Sixty books of the library chosen second, of which the first page
     /// stands on the screen: a list that broke off is shown and not kept, so
     /// the rows still hold the library before.

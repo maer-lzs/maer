@@ -123,6 +123,27 @@ struct CatalogAnswersTests {
         #expect(CatalogShelfSource.storedDay(source: .gutenberg, defaults: own.defaults).count == 1, "the precondition: a whole answer is kept")
     }
 
+    @Test("a page of a Gutenberg shelf with a topic that failed beside others says so and hands over the books that came; a cancelled one is no page", arguments: [URLError.Code.timedOut, .cancelled])
+    func aPartialPageSaysSo(_ code: URLError.Code) async throws {
+        let shelf = try Self.shelf()
+        let failing = shelf.terms[0]
+        func page(_ ask: @escaping CatalogShelfSource.TopicAsk) async throws -> [Int] {
+            let answer = try await CatalogShelfSource.page(source: .gutenberg, shelf: shelf.key, languages: [], rows: 30, askTopic: ask)
+            guard case .gutenberg(let books, _) = answer else { return [] }
+            return books.map(\.id)
+        }
+        #expect(try await page { _, _ in ([Self.book(1)], nil) } == [1], "the precondition: a whole page is an answer")
+        let error = await #expect(throws: (any Error).self, "a page without one of its topics reads as whole") {
+            _ = try await page { topic, _ in
+                if topic == failing { throw URLError(code) }
+                return ([Self.book(1)], nil)
+            }
+        }
+        let partial = error as? CatalogShelfSource.PartialPage
+        #expect(partial?.books.map(\.id) == (code == .cancelled ? nil : [1]))
+        #expect(error?.isCancellation == (code == .cancelled))
+    }
+
     /// Counts the questions per topic; one topic fails until it is let.
     nonisolated private final class Topics: Sendable {
         private let state = Mutex((asked: [String](), fails: true))

@@ -56,6 +56,24 @@ struct BooksMissingFromTheListTests {
                 "nobody knows any more whose book it is")
     }
 
+    @Test("a book that a quiet refresh brings is known by its server, as one of a full load")
+    func aRefreshNamesTheOwner() async throws {
+        let saved = ABSServerSwitchTests.Saved()
+        defer { saved.restore() }
+        AppStorageKeys.noteABSSignIn("https://one.example", nowMs: 1)
+        let tag = UUID().uuidString
+        let (first, added) = ("li_first-\(tag)", "li_added-\(tag)")
+        let provider = MockProvider()
+        provider.items = [CatalogDatabaseTests.item(first, title: "First")]
+        let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
+        await model.loadLibrary()
+        try #require(ItemOwnerShelf.app?.read().value?.owner(of: first) == "https://one.example", "the precondition: a full load names its server")
+        provider.items.append(CatalogDatabaseTests.item(added, title: "Added"))
+        await model.refreshProgress()
+        try #require(model.entries.contains { $0.id == added }, "the precondition: the refresh brought its list")
+        #expect(ItemOwnerShelf.app?.read().value?.owner(of: added) == "https://one.example", "nobody knows whose book it is")
+    }
+
     /// One course: heard on while the server has no such book any more, its
     /// answer to the place, a whole list without the book, the next start.
     /// Nothing sounds: the title is really loaded, its engine is not needed.

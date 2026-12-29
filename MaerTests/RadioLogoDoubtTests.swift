@@ -188,6 +188,46 @@ struct RadioLogoDoubtTests {
         #expect(said.hasPrefix("TREFFER stufe=homepage"), "\(said)")
     }
 
+    /// Two stations of one name, the Spanish one named first; each entity
+    /// states its countries as Wikidata does.
+    nonisolated private static func namesakes(_ icon: Data) -> RadioLogoService.Wire {
+        wire { url in
+            if url.host == "www.wikidata.org" {
+                func entity(_ id: String, _ file: String, _ countries: [String]) -> Data {
+                    let stated = countries.map { #"{"mainsnak":{"datavalue":{"value":{"id":"\#($0)"}}}}"# }.joined(separator: ",")
+                    return Data(#"{"entities":{"\#(id)":{"claims":{"P154":[{"mainsnak":{"datavalue":{"value":"\#(file)"}}}],"P17":[\#(stated)]}}}}"#.utf8)
+                }
+                if url.path.contains("Q100") { return (200, entity("Q100", "Zzzwave FM es.svg", ["Q29", "Q228"])) }
+                if url.path.contains("Q200") { return (200, entity("Q200", "Zzzwave FM ro.svg", ["Q218"])) }
+                return (200, Data(#"{"search":[{"id":"Q100","label":"Zzzwave FM"},{"id":"Q200","label":"Zzzwave FM"}]}"#.utf8))
+            }
+            return url.host == "commons.wikimedia.org" ? (200, icon) : (200, bare)
+        }
+    }
+
+    @Test("of two stations of one name Wikidata gives the logo of the one in the station's country; one abroad gives none, and without a known country the first counts",
+          arguments: [("RO", "ro"), ("es", "es"), ("AD", "es"), (nil, "es"), ("", "es"), ("GP", "es"), ("FR", nil)] as [(String?, String?)])
+    func aNamesakeAbroadGivesNoLogo(country: String?, logo: String?) async {
+        let service = RadioLogoService(wire: Self.namesakes(Self.png()), suite: "radio-doubt-\(UUID().uuidString)")
+        let said = await service.auditChain(name: "Zzzwave FM", countryCode: country, homepage: "https://www.radio.test/", stream: nil)
+        #expect(said.contains("datei=Zzzwave FM") == (logo != nil), "\(said)")
+        if let logo { #expect(said.contains("Zzzwave FM \(logo).svg"), "\(said)") }
+    }
+
+    @Test("an entity counts as abroad only where all its countries are known and none is the station's")
+    func whatIsAbroad() {
+        func abroad(_ countries: [String], _ code: String?) -> Bool {
+            let stated = countries.map { #"{"mainsnak":{"datavalue":{"value":{"id":"\#($0)"}}}}"# }.joined(separator: ",")
+            let data = Data(#"{"entities":{"Q1":{"claims":{"P17":[\#(stated)]}}}}"#.utf8)
+            return RadioLogoLookup.isAbroad(entityData: data, entity: "Q1", countryCode: code)
+        }
+        #expect(abroad(["Q29"], "RO") && abroad(["Q29", "Q228"], "ro"))
+        #expect(!abroad(["Q29", "Q218"], "RO") && !abroad([], "RO") && !abroad(["Q29"], nil) && !abroad(["Q29"], "ZZ"))
+        // A state of the past, or a part of a kingdom, is no known country.
+        #expect(!abroad(["Q713750"], "DE") && !abroad(["Q29999"], "NL") && !abroad(["Q55"], "NL"))
+        #expect(!abroad(["Q142"], "GP"), "an overseas part of a country lies in it")
+    }
+
     @Test("a name of the table counts in its own country; without a known country the name decides")
     func theTableKnowsItsCountries() throws {
         let spanish = try #require(RadioLogoData.commonsFile(forName: "Europa FM"), "the name left the table: choose another one")
