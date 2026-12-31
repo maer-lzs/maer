@@ -16,6 +16,8 @@ Mär started as a private replacement for a client that regularly lost playback 
 
 **Home:** <https://maer.fm> · **Source:** <https://github.com/maer-lzs/maer> · **Community:** <https://www.reddit.com/r/maer_fm/>
 
+**Beta:** Want to try the next version early? Join the public beta on [TestFlight](https://testflight.apple.com/join/KqwzHRz9) (iOS 18 or later).
+
 ## Screenshots
 
 Version 3.5 (56) in the simulator, against real sources (an Audiobookshelf and a gonic test instance, public podcast feeds and radio stations), German interface.

@@ -16,6 +16,8 @@ Entstanden als privater Ersatz für einen Client, der beim Gerätewechsel regelm
 
 **Zuhause:** <https://maer.fm> · **Quelltext:** <https://github.com/maer-lzs/maer> · **Gemeinschaft:** <https://www.reddit.com/r/maer_fm/>
 
+**Beta:** Du willst die nächste Version vorab testen? Mach bei der öffentlichen Beta auf [TestFlight](https://testflight.apple.com/join/KqwzHRz9) mit (ab iOS 18).
+
 ## Screenshots
 
 Version 3.5 (56) im Simulator, an echten Quellen (eine Audiobookshelf- und eine gonic-Testinstanz, öffentliche Podcast-Feeds und Radiosender), deutsche Oberfläche.
